@@ -350,14 +350,18 @@ Auf **Profil → Abo** (Web-App und Mac-App) wählt man Monatlich/Jährlich und 
 
 **2. Produkte und Preise**
 
-**Product catalog → Add product** – zwei Produkte mit je zwei Preisen (wiederkehrend, Währung EUR). Den **Lookup key** findest du beim Preis unter den erweiterten Optionen („More options“ / „Advanced“) – er muss genau so heißen, daran findet die App den Preis:
+**Product catalog → Add product** – drei Produkte mit je zwei Preisen (wiederkehrend, Währung EUR). Den **Lookup key** findest du beim Preis unter den erweiterten Optionen („More options“ / „Advanced“) – er muss genau so heißen, daran findet die App den Preis:
 
 | Produkt | Preis | Abrechnung | Lookup key |
 |---|---|---|---|
 | Lunaxora Pro | 23,99 € | monatlich | `pro_month` |
 | Lunaxora Pro | 239,90 € | jährlich | `pro_year` |
-| Lunaxora Business | 29,99 € | monatlich | `business_month` |
-| Lunaxora Business | 299,00 € | jährlich | `business_year` |
+| Lunaxora Business | 150,00 € | monatlich | `business_month` |
+| Lunaxora Business | 1.500,00 € | jährlich | `business_year` |
+| Lunaxora Teams | 349,00 € | monatlich | `teams_month` |
+| Lunaxora Teams | 3.490,00 € | jährlich | `teams_year` |
+
+Die Beträge müssen zu `PRICES` in `src/features/plan/plan-logic.ts` passen (Stand 24.11.2026). „Weitere Firma“ (9,99 €) hat noch keinen Stripe-Preis.
 
 Preis ändern: in Stripe einen neuen Preis anlegen und den Lookup key mit „Transfer lookup key“ übernehmen – bestehende Abos behalten ihren alten Preis. Dann auch `PRICES` in `src/features/plan/plan-logic.ts` anpassen (Anzeige in der App).
 
@@ -366,7 +370,7 @@ Preis ändern: in Stripe einen neuen Preis anlegen und den Lookup key mit „Tra
 **Settings → Billing → Customer portal** → aktivieren und einstellen:
 
 - **Cancel subscriptions:** an, „At end of billing period“ (Pro bleibt bis zum Ende der bezahlten Zeit).
-- **Switch plans:** an – beide Produkte mit allen vier Preisen hinzufügen (so geht der Wechsel Pro ↔ Business und Monat ↔ Jahr).
+- **Switch plans:** an – alle drei Produkte mit allen sechs Preisen hinzufügen (so geht der Wechsel Pro ↔ Business ↔ Teams und Monat ↔ Jahr).
 - **Update payment methods** und **Invoice history:** an.
 - Unten Datenschutz- und AGB-Link eintragen → **Save**.
 
@@ -659,6 +663,34 @@ In der **iPhone- und Android-App** kauft man das Abo als **Kauf in der App** (ex
 - Klappt etwas nicht: Logs der Funktion `store` (z. B. `apple_auth` = Schlüssel falsch, `google_auth` = Dienstkonto fehlen Rechte).
 
 **Noch offen:** Store-Zahlungen landen noch nicht in `kosten.zahlungen` (Einnahmen je Kunde, Abschnitt 16) – die Beträge stehen in den Berichten von App Store Connect und Play Console.
+
+## 21. Termine im Arbeitsplan an Leute geben
+
+Im Arbeitsplan (Team → Arbeitsplan → „Eintragen“) wählt die Leitung jetzt **Einsatz** (Arbeitszeit) oder **Termin** (z. B. Besichtigung, Kundengespräch, Steuerberater) und gibt ihn einer oder mehreren Personen – Mitarbeitern, Mitgründern oder sich selbst. Es ist ein normaler Termin: Er steht auch unter **Termine** („Übernimmt: …“), im fertigen Plan, im Plan-Bild und im PDF und auf der Startseite bei „Dein Tag im Team“.
+
+1. Skript [`migrations/20261209090000_termine_zuweisen.sql`](migrations/20261209090000_termine_zuweisen.sql) im SQL Editor ausführen (Voraussetzung: alle Skripte bis `20261202090000_teamleiter_einsatz.sql`). Es legt die Spalte `appointments.assignees` an und den Trigger `nexora_appointment_assignees`.
+2. Regeln (prüft die Datenbank): Wem ein Termin gegeben wird, bestimmt nur, wer **Personal** verwaltet – nur Leute aus derselben Firma, nur mit Business oder Teams. Den Termin selbst anlegen oder ändern braucht wie bisher **Termine bearbeiten**. Termine ohne Zuweisung bleiben, wie sie sind.
+
+## 22. Das andere Gerät abmelden (Profil → Geräte)
+
+Mit Abo läuft ein Konto auf einem iPhone und einem Mac gleichzeitig. Unter **Profil → Geräte** steht jetzt neben dem jeweils anderen Gerät **„Abmelden“** – z. B. meldet man vom Mac aus das iPhone ab (oder umgekehrt). Das abgemeldete Gerät merkt es bei der nächsten Prüfung (beim Öffnen, zurück in die App, spätestens nach einer Minute), meldet sich selbst ab und zeigt auf der Anmeldeseite „Du wurdest von einem anderen Gerät abgemeldet“. Danach ist der Platz frei für ein neues Gerät.
+
+1. Skript [`migrations/20261210090000_geraet_abmelden.sql`](migrations/20261210090000_geraet_abmelden.sql) im SQL Editor ausführen (Voraussetzung: `20261124090000_zwei_geraete.sql`). Es legt die Spalte `account_devices.session_id`, die Tabelle `account_device_signouts` (RLS an, kein direkter Zugriff) und die Funktion `device_sign_out_other` an und ersetzt `device_claim`, `device_status` und `device_release`.
+2. Regeln (prüft die Datenbank): Abmelden darf nur ein Gerät, das selbst einen Platz hat – ein gesperrtes drittes Gerät kann niemanden abmelden. Die eigene Sitzung wird nie beendet. Die Sitzung des abgemeldeten Geräts wird zusätzlich beim Server beendet (`auth.sessions`); klappt das nicht, reicht die Prüfung in der App. Eine neue Anmeldung auf dem abgemeldeten Gerät (neue Sitzung) klappt ganz normal.
+
+## 23. Wichtige Nummern (Dokumente → Nummern)
+
+Unter **Dokumente** gibt es oben den Umschalter **Dateien | Nummern** (`src/features/vault/numbers-*.ts(x)`, Route `/dokumente?ansicht=nummern`). Unter **Nummern** speichert man, was man sich sonst merken muss: Steuernummer, USt-IdNr., Wirtschafts-IdNr., Betriebsnummer, Kundennummern bei Lieferanten, Versicherungs- und Vertragsnummern. Jeder Eintrag hat eine **Bezeichnung** (Pflicht, höchstens 80 Zeichen), die **Nummer** (Pflicht, höchstens 120 Zeichen) und eine **Notiz** (optional, höchstens 1.000 Zeichen). Anlegen, bearbeiten, löschen und mit **Kopieren** in die Zwischenablage – höchstens 500 Nummern je Firma. Wie bei den Dateien gilt: **Nur Inhaber und Mitgründer** sehen den Bereich, Mitarbeiter nie (prüft die Datenbank).
+
+1. Skript [`migrations/20261211090000_nummern.sql`](migrations/20261211090000_nummern.sql) im SQL Editor ausführen (Voraussetzung: alle Skripte bis `20261207090000_dokumente.sql`). Es legt die Tabelle `business_numbers` mit Row Level Security an (Firma = `user_id`, wird mit der Firma bzw. dem Konto gelöscht). Server-Funktionen müssen nicht neu eingespielt werden.
+
+**Prüfen nach dem Einrichten:**
+```sql
+select relrowsecurity from pg_class where relname = 'business_numbers';                 -- true
+select count(*) from pg_policies where policyname like 'business_numbers_%';             -- 4
+```
+
+Passwörter und PINs gehören auch hier nicht hin – die App warnt, wenn in Bezeichnung oder Notiz „Passwort“ oder „PIN“ steht.
 
 ## Sicherheit
 

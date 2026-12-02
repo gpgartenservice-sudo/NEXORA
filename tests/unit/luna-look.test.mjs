@@ -118,3 +118,22 @@ test('Design: Akzentfarbe + Luna gespeichert, aber kein Pro-Design', () => {
   // kurzzeitig gespeichert: Lunas Farbe → wird zur Akzentfarbe
   assert.equal(readDesign({ luna: { color: '#ff7ab6', hat: 'crown' } }).accent, '#FF7AB6');
 });
+
+test('Luna je nach Abo: Stufe, Reihenfolge, Verwandlung', async () => {
+  const { lunaTierOf, tierAtLeast, upgradeFrom, LUNA_ROLES } = await import('../../src/features/assistant/luna-look.ts');
+  assert.equal(lunaTierOf('free'), 'free');
+  assert.equal(lunaTierOf(null), 'free');
+  assert.equal(lunaTierOf('trial'), 'pro', 'Testphase zeigt die Pro-Optik');
+  assert.equal(lunaTierOf('pro'), 'pro');
+  assert.equal(lunaTierOf('business'), 'business');
+  assert.equal(lunaTierOf('teams'), 'teams');
+  assert.equal(tierAtLeast('teams', 'business'), true);
+  assert.equal(tierAtLeast('pro', 'business'), false);
+  assert.equal(tierAtLeast('free', 'free'), true);
+  assert.equal(upgradeFrom('trial', 'pro'), 'free', 'nach dem Test von Gratis aus verwandeln');
+  assert.equal(upgradeFrom(null, 'teams'), 'free');
+  assert.equal(upgradeFrom('pro', 'business'), 'pro');
+  assert.equal(upgradeFrom('business', 'teams'), 'business');
+  assert.equal(upgradeFrom('business', 'pro'), 'free', 'kein „Aufstieg“ nach unten');
+  assert.equal(LUNA_ROLES.business, 'Büroleitung');
+});

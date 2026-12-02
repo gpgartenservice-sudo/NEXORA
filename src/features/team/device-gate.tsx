@@ -1,11 +1,21 @@
-import { MonitorSmartphone } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { LogOut, MonitorSmartphone } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Colors, Spacing } from '@/constants/theme';
-import { checkThisDevice, deviceKind, KIND_LABEL, signOutHere, type DeviceStatus } from '@/lib/device';
+import {
+  checkThisDevice,
+  deviceKind,
+  KIND_LABEL,
+  rememberSignedOutNotice,
+  signedOutNotice,
+  signOutHere,
+  takeSignedOutNotice,
+  type DeviceStatus,
+} from '@/lib/device';
 
 const CHECK_EVERY_MS = 60_000;
 
@@ -13,12 +23,14 @@ const CHECK_EVERY_MS = 60_000;
  * Pro/Business/Testphase: ein Konto läuft auf einem iPhone und einem Mac gleichzeitig.
  * Ist der Platz schon von einem anderen Gerät der gleichen Art belegt, zeigt dieses Gerät
  * den Hinweis, sich dort zuerst abzumelden (geprüft beim Öffnen, zurück in die App, jede Minute).
+ * Hat das andere Gerät dieses abgemeldet (Profil → Geräte), meldet es sich hier selbst ab.
  */
 export function DeviceGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<DeviceStatus>({ active: true, limited: false, devices: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const last = useRef(0);
+  const leaving = useRef(false);
 
   const check = useCallback(async () => {
     if (Date.now() - last.current < 3000) return;
@@ -45,7 +57,42 @@ export function DeviceGate({ children }: { children: ReactNode }) {
     };
   }, [check]);
 
+  // von einem anderen Gerät abgemeldet: hier abmelden, die Anmeldeseite zeigt den Hinweis
+  useEffect(() => {
+    if (!status.signedOut || leaving.current) return;
+    leaving.current = true;
+    void (async () => {
+      await rememberSignedOutNotice(signedOutNotice(status.by));
+      const result = await signOutHere().catch(() => 'signed-out' as const);
+      leaving.current = false;
+      if (result === 'switched') {
+        // weiter mit dem nächsten Konto auf diesem Gerät – der Hinweis gilt dann nicht
+        await takeSignedOutNotice();
+        last.current = 0;
+        void check();
+        router.replace('/home');
+        return;
+      }
+      router.replace('/');
+    })();
+  }, [status.signedOut, status.by, check]);
+
   if (status.active) return <>{children}</>;
+
+  if (status.signedOut) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.box}>
+          <View style={styles.icon}>
+            <LogOut size={32} color={Colors.accent} strokeWidth={1.6} />
+          </View>
+          <Text style={styles.title}>Du wurdest abgemeldet</Text>
+          <Text style={styles.text}>{signedOutNotice(status.by)}</Text>
+          <ActivityIndicator color={Colors.accent} />
+        </View>
+      </View>
+    );
+  }
 
   const retry = async () => {
     setBusy(true);

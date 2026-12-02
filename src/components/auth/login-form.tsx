@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,7 @@ import { validateEmail } from '@/lib/validation';
 
 import { PasswordField } from './password-field';
 import { TextField } from './text-field';
-import { claimThisDevice } from '@/lib/device';
+import { claimThisDevice, takeSignedOutNotice } from '@/lib/device';
 
 type Errors = { email?: string; password?: string };
 
@@ -25,6 +25,16 @@ export function LoginForm() {
   const [failure, setFailure] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
+  // „Du wurdest von einem anderen Gerät abgemeldet“ – einmal zeigen
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void takeSignedOutNotice().then((text) => alive && setNotice(text));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const submit = async () => {
     const next: Errors = {
@@ -62,6 +72,8 @@ export function LoginForm() {
 
   return (
     <View style={styles.form}>
+      {notice && <Notice tone="info">{notice}</Notice>}
+
       <TextField
         label="E-Mail"
         value={email}

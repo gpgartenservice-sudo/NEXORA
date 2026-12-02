@@ -21,7 +21,8 @@ import { Colors } from '@/constants/theme';
 import { useDesign } from '@/features/design/design-context';
 
 import { hatFrame, LunaHatArt } from './luna-hat';
-import { DEFAULT_LUNA, hatHidesAntenna, lunaPalette, type LunaHat, type LunaLook } from './luna-look';
+import { DEFAULT_LUNA, hatHidesAntenna, lunaPalette, type LunaHat, type LunaLook, type LunaTier } from './luna-look';
+import { LunaTierBack, LunaTierFront, lunaTierGlow, LunaTierSurface, useLunaTier, useLunaTierMotion } from './luna-tier';
 import {
   gestureLine,
   GESTURE_MS,
@@ -59,6 +60,8 @@ type Props = {
    * (wenn der Auftritt selbst von außen kommt, z. B. Luna fliegt ins Bild)
    */
   greet?: boolean | number;
+  /** Optik je nach Abo (Glanz, Ring, Monde …, siehe luna-tier.tsx); Standard: aus dem eigenen Abo */
+  tier?: LunaTier;
 };
 
 const EYE = '#F2FFF9';
@@ -142,6 +145,7 @@ export function NexyAvatar({
   look,
   hat: hatProp,
   greet,
+  tier: tierProp,
 }: Props) {
   const reduce = useReducedMotion();
   const moving = animate && !reduce;
@@ -818,6 +822,9 @@ export function NexyAvatar({
   const design = useDesign();
   const pal = lunaPalette(color ?? design.accent);
   const detail = S >= 26; // Bäckchen, Antenne, Mund, Hut und Accessoires erst ab dieser Größe
+  const planTier = useLunaTier();
+  const tier = tierProp ?? planTier;
+  const tierMotion = useLunaTierMotion(tier, moving);
   const chosen = look ?? design.luna;
   const wear = detail ? { ...chosen, hat: hatProp ?? chosen.hat } : DEFAULT_LUNA;
   const hat = wear.hat;
@@ -981,6 +988,8 @@ export function NexyAvatar({
           <SoundRing key={i} index={i} size={S} level={voice} breathe={breathe} color={pal.accent} />
         ))}
       <Animated.View style={[StyleSheet.absoluteFill, bodyStyle]}>
+        {/* Abo-Optik hinten: Sterne, hintere Ringhälfte, Monde hinter Luna */}
+        <LunaTierBack tier={tier} size={S} motion={tierMotion} />
         {/* Antenne (unter den meisten Hüten nicht zu sehen) */}
         {detail && !hatHidesAntenna(hat) && (
           <Animated.View
@@ -1016,7 +1025,7 @@ export function NexyAvatar({
             {
               borderRadius: S / 2,
               backgroundColor: pal.glow(0.08),
-              boxShadow: `0 0 ${S * 0.45}px ${S * 0.08}px ${pal.glow(0.45)}`,
+              boxShadow: lunaTierGlow(tier, S, pal),
             },
             glowStyle,
           ]}
@@ -1055,6 +1064,8 @@ export function NexyAvatar({
           />
           <Ellipse cx={S * 0.3} cy={S * 0.2} rx={S * 0.1} ry={S * 0.045} fill="#FFFFFF" opacity={0.08} />
         </Svg>
+        {/* Abo-Optik auf der Kugel: Glas-Glanz, Perlmutt bzw. Nordlicht */}
+        <LunaTierSurface tier={tier} size={S} motion={tierMotion} />
         {/* Kleidung und Hals (Anzug, Fliege, Schal …) – bleiben am Körper, das Gesicht schaut darüber */}
         {(wear.outfit !== 'none' || wear.neck !== 'none') && (
           <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="luna-wear">
@@ -1211,6 +1222,8 @@ export function NexyAvatar({
               z
             </Animated.Text>
           ) : null)}
+        {/* Abo-Optik vorn: vordere Ringhälfte, Monde vor Luna */}
+        <LunaTierFront tier={tier} size={S} motion={tierMotion} />
       </Animated.View>
       {/* Nachdenken: kreisende Punkte */}
       {thinking && moving && (

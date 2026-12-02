@@ -1,17 +1,29 @@
 import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 import { Linking, Platform } from 'react-native';
 
-import { supabase } from '@/lib/supabase';
+import { SUPABASE_URL, supabase } from '@/lib/supabase';
 
-import type { PaidTier } from './plan-logic';
+import { type PaidTier, type PayResult, toPayResult } from './plan-logic';
 
 /**
  * Server-Funktion "billing" (Stripe): Bezahlseite bzw. Kundenportal öffnen.
- * Die Seite öffnet sich im Browser (Mac-App: im Standard-Browser). Nach der Zahlung
- * meldet Stripe das Abo an Supabase; die App lädt es neu, sobald du zurückkommst.
+ * Web-App: in einem neuen Browser-Tab. Mac-App: in einem eigenen kleinen Fenster, das sich
+ * nach der Zahlung selbst schließt (desktop/main.js, "nexora:open-payment-window").
+ * Nach der Zahlung meldet Stripe das Abo an Supabase; die App lädt es neu.
  */
 export type BillingInterval = 'month' | 'year';
-type Reply = { error?: string };
+export type { PayResult } from './plan-logic';
+type Reply = { error?: string; result?: PayResult };
+
+type PaymentWindow = (options: { url: string; returnUrl: string }) => Promise<{ result?: string }>;
+
+/** Bezahlfenster der Mac-App (fehlt im Browser und in Mac-Apps vor dem 25.11.2026) */
+function paymentWindow(): PaymentWindow | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const desktop = (window as unknown as { nexoraDesktop?: { openPaymentWindow?: PaymentWindow } }).nexoraDesktop;
+  return typeof desktop?.openPaymentWindow === 'function' ? desktop.openPaymentWindow : null;
+}
+
 
 const SETUP = 'Bezahlen ist auf dem Server noch nicht fertig eingerichtet (Anleitung: supabase/README.md, Abschnitt 14).';
 
@@ -34,8 +46,20 @@ async function open(body: Record<string, unknown>): Promise<Reply> {
     tab?.close();
     return { error: reply.error ?? 'Das hat gerade nicht geklappt. Versuch es noch einmal.' };
   }
-  if (tab) tab.location.href = reply.url;
-  else await Linking.openURL(reply.url);
+  if (tab) {
+    tab.location.href = reply.url;
+    return {};
+  }
+  const pay = paymentWindow();
+  if (pay) {
+    try {
+      const { result } = await pay({ url: reply.url, returnUrl: `${SUPABASE_URL}/functions/v1/billing/fertig` });
+      return { result: toPayResult(result) };
+    } catch {
+      // Fenster ging nicht auf (z. B. unbekannte Adresse) – dann wie bisher im Browser
+    }
+  }
+  await Linking.openURL(reply.url);
   return {};
 }
 

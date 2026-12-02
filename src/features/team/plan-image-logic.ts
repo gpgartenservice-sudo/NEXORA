@@ -1,4 +1,4 @@
-import { crewLabel, dayLabel, isoWeek, rangeLabel, shiftLabel, stampLabel, type PlanSnapshot } from './staff-logic';
+import { crewLabel, dayLabel, isoWeek, planJobShowsCrew, planJobTitle, planTimeLabel, rangeLabel, stampLabel, type PlanSnapshot } from './staff-logic';
 
 /**
  * Fertiger Wochenplan als Bild (Team → Arbeitsplan → „Plan ansehen“): dieselbe Aufteilung wie
@@ -130,9 +130,9 @@ export function layoutPlanImage({ plan, company, version, publishedAt, accent, l
       y += 18;
     }
     for (const j of d.jobs) {
-      const title = j.site ?? (j.members.length === 1 ? nameOf(j.members[0]) : 'Einsatz');
-      const showCrew = !!j.site || j.members.length > 1;
-      text(shiftLabel(j), col.time, y, 10, { bold: true });
+      const title = planJobTitle(j, nameOf);
+      const showCrew = planJobShowsCrew(j);
+      text(planTimeLabel(j), col.time, y, 10, { bold: true });
       wrapText(title, 10.5, bodyWidth, true).forEach((l, i) => {
         if (i) y += 13;
         text(l, col.body, y, 10.5, { bold: true });

@@ -357,6 +357,111 @@ ipcMain.handle('nexora:open-auth-window', async (event, options) => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Bezahlen mit Stripe (Bezahlseite und Kundenportal) in einem eigenen kleinen Fenster:
+// Nach der Zahlung leitet Stripe auf die Seite ".../functions/v1/billing/fertig?s=…"
+// weiter. Die fangen wir ab, schließen das Fenster und melden der App, wie es ausging –
+// so landet man direkt wieder in Lunaxora statt in einem Browser-Tab.
+// Eigene Sitzung (nur im Speicher), ohne Zugriff auf die App.
+// ---------------------------------------------------------------------------
+const PAY_HOSTS = ['checkout.stripe.com', 'billing.stripe.com'];
+const PAY_PARTITION = 'lunaxora-payment';
+const PAY_RESULTS = ['ok', 'abbruch', 'portal'];
+let payWindow = null;
+
+function validPayUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && PAY_HOSTS.includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function validPayReturnUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && !u.search && !u.hash && u.pathname === '/functions/v1/billing/fertig';
+  } catch {
+    return false;
+  }
+}
+
+/** "…/billing/fertig?s=ok" -> "ok" (nur bekannte Werte) */
+function payResult(url) {
+  try {
+    const s = new URL(url).searchParams.get('s');
+    return PAY_RESULTS.includes(s) ? s : 'portal';
+  } catch {
+    return 'portal';
+  }
+}
+
+ipcMain.handle('nexora:open-payment-window', async (event, options) => {
+  if (!fromApp(event)) throw new Error('Nicht erlaubt');
+  const { url, returnUrl } = options ?? {};
+  if (!validPayUrl(url)) throw new Error('Ungültige Bezahlseite');
+  if (!validPayReturnUrl(returnUrl)) throw new Error('Ungültige Rückleitung');
+  if (payWindow && !payWindow.isDestroyed()) payWindow.close();
+
+  const ses = session.fromPartition(PAY_PARTITION);
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+
+  const parent = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+  await leaveFullScreen(parent);
+
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({
+      width: 560,
+      height: 840,
+      parent,
+      title: 'Bezahlen',
+      backgroundColor: '#ffffff',
+      autoHideMenuBar: true,
+      webPreferences: { partition: PAY_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    payWindow = win;
+    let done = false;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      ses.webRequest.onBeforeRequest(null);
+      if (payWindow === win) payWindow = null;
+      resolve(result);
+      if (!win.isDestroyed()) win.close();
+      // Lunaxora wieder nach vorn – dort läuft gleich die Animation
+      if (parent && !parent.isDestroyed()) parent.focus();
+    };
+    const isReturn = (target) => typeof target === 'string' && target.startsWith(`${returnUrl}?`);
+    // Rückleitung abfangen – egal ob per Weiterleitung, Link oder Skript
+    ses.webRequest.onBeforeRequest({ urls: [`${returnUrl}*`] }, (details, callback) => {
+      callback({ cancel: true });
+      finish({ result: payResult(details.url) });
+    });
+    const onNavigate = (e, legacyUrl) => {
+      const target = e?.url ?? legacyUrl;
+      if (isReturn(target)) {
+        e.preventDefault();
+        finish({ result: payResult(target) });
+      }
+    };
+    win.webContents.on('will-redirect', onNavigate);
+    win.webContents.on('will-navigate', onNavigate);
+    // z. B. PayPal oder die Bestätigung der Bank öffnen ein eigenes Fenster – ebenfalls ohne Zugriff auf die App
+    win.webContents.setWindowOpenHandler(() => ({
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        parent: win,
+        webPreferences: { partition: PAY_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
+      },
+    }));
+    win.on('closed', () => finish({ result: 'closed' }));
+    win.loadURL(url).catch(() => {
+      // Laden abgebrochen (z. B. weil die Rückleitung abgefangen wurde) – nichts zu tun
+    });
+  });
+});
+
 // Das Hauptfenster. Mac: Schließen blendet es nur aus – Lunaxora läuft weiter und meldet z. B.
 // neue Team-Nachrichten. Ganz beendet wird mit Cmd+Q (oder „Beenden“ im Dock).
 let mainWindow = null;

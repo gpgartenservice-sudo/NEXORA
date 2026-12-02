@@ -169,6 +169,9 @@ test('Checkout: Kunde anlegen, Preis per Lookup-Key, Bezahlseite', async () => {
   const customer = calls.find((c) => c.url.endsWith('/v1/customers'));
   assert.equal(form(customer)['metadata[user_id]'], USER);
   assert.equal(form(customer).email, 'kunde@example.de');
+  // Listen-Parameter mit Index schicken, sonst antwortet Stripe mit „Invalid array“
+  assert.equal(form(customer)['preferred_locales[0]'], 'de');
+  assert.equal(form(customer).preferred_locales, undefined);
   assert.equal(customer.headers['Idempotency-Key'], `customer-${USER}`);
   assert.equal(customer.headers.Authorization, 'Bearer sk_test_x');
 

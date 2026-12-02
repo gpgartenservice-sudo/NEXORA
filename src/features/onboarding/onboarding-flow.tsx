@@ -23,6 +23,9 @@ import { TextLink } from '@/components/ui/text-link';
 import { Colors, Spacing } from '@/constants/theme';
 import { GlassBackdrop, glassSurface } from '@/components/ui/glass';
 import { useCompanies } from '@/features/companies/company-provider';
+import { type PayResult, startCheckout } from '@/features/plan/billing-api';
+import { usePurchaseWatch, useRefreshOnReturn } from '@/features/plan/purchase-watch';
+import { buyInStore, STORE_PLATFORM } from '@/features/plan/store-purchase';
 import { teamAnswers, teamJoin } from '@/features/team/team-provider';
 import { signOutHere } from '@/lib/device';
 import { useAuth } from '@/providers/auth-provider';
@@ -45,7 +48,7 @@ import {
   type Stage,
 } from './options';
 import { PlanStep, type ChosenPlan } from './plan-step';
-import { PurchaseDone } from './purchase-done';
+import { PurchaseDone, PurchaseDoneBurst } from './purchase-done';
 import { SuccessBurst } from './success-burst';
 
 /**
@@ -84,6 +87,14 @@ export function OnboardingFlow() {
   const [legal, setLegal] = useState<LegalForm | null>(profile?.legal_form ?? null);
   const [chosen, setChosen] = useState<ChosenPlan | null>(null);
   const [voucherMonths, setVoucherMonths] = useState<number>();
+  /**
+   * Bezahlen: Web-App/Mac-App über Stripe (Mac: eigenes Fenster, schließt sich nach der Zahlung),
+   * Handy über App Store / Google Play. „Kauf abgeschlossen“ kommt erst, wenn wirklich bezahlt ist.
+   */
+  const watch = usePurchaseWatch();
+  useRefreshOnReturn(watch.refresh);
+  const [paying, setPaying] = useState<ChosenPlan | null>(null);
+  const [payNote, setPayNote] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   // Onboarding schon einmal abgeschlossen (Profil → Antworten ändern)
   const [repeating] = useState(() => !!profile?.onboarding_completed_at);
 
@@ -174,8 +185,63 @@ export function OnboardingFlow() {
       return;
     }
     setVoucherMonths(months);
-    goTo(repeat || plan === 'free' ? STEPS.indexOf('done') : STEPS.indexOf('purchased'));
+    if (repeat || plan === 'free') goTo(STEPS.indexOf('done'));
+    // Gutschein: schon freigeschaltet, nichts zu bezahlen
+    else if (months) goTo(STEPS.indexOf('purchased'));
+    else await pay(plan);
   };
+
+  /** Echte Bezahlung (monatlich, wie auf den Karten angezeigt) */
+  const pay = async (plan: Exclude<ChosenPlan, 'free'>) => {
+    setPayNote(null);
+    setPaying(plan);
+    watch.expect('month');
+    if (STORE_PLATFORM) {
+      const r = await buyInStore(plan, 'month', user?.id ?? '');
+      setPaying(null);
+      if (r.ok) {
+        watch.poll();
+        goTo(STEPS.indexOf('purchased'));
+        return;
+      }
+      watch.reset();
+      if (r.error) setPayNote({ tone: 'error', text: r.error });
+      else if (r.info) setPayNote({ tone: 'info', text: r.info });
+      return;
+    }
+    const { error, result } = await startCheckout(plan, 'month');
+    setPaying(null);
+    if (error) {
+      watch.reset();
+      setPayNote({ tone: 'error', text: error });
+      return;
+    }
+    afterPayWindow(result);
+  };
+
+  const afterPayWindow = (result: PayResult | undefined) => {
+    if (result === 'ok') {
+      // Stripe hat die Zahlung bestätigt – das Abo kommt gleich per Webhook an
+      watch.poll();
+      goTo(STEPS.indexOf('purchased'));
+    } else if (result === 'abbruch') {
+      watch.reset();
+      setPayNote({ tone: 'info', text: 'Bezahlung abgebrochen – es wurde nichts berechnet. Wähl ein Abo oder starte mit Gratis.' });
+    } else if (result === 'closed' || result === 'portal') {
+      watch.poll();
+      setPayNote({ tone: 'info', text: 'Bezahlseite geschlossen. Falls du schon bezahlt hast, geht es gleich von selbst weiter.' });
+    } else {
+      // Web-App: Bezahlseite im neuen Tab – beim Zurückkommen lädt die App das Abo neu
+      setPayNote({ tone: 'info', text: 'Die Bezahlseite ist in einem neuen Tab offen. Sobald du bezahlt hast, geht es hier von selbst weiter.' });
+    }
+  };
+
+  // Zahlung ist angekommen (z. B. nach dem Zurückkommen aus dem Browser-Tab) → „Kauf abgeschlossen“
+  const paidPlan = watch.paid?.plan;
+  useEffect(() => {
+    if (paidPlan && step === 'plan') goTo(STEPS.indexOf('purchased'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- goTo ist bei jedem Rendern neu, wichtig sind nur Zahlung und Schritt
+  }, [paidPlan, step]);
 
   /**
    * Mit Code einem Team beitreten: übrige Fragen und Abo entfallen (es gilt das Business des
@@ -502,9 +568,10 @@ export function OnboardingFlow() {
               {step === 'plan' && (
                 <StepLayout title="Wähle dein Abo" subtitle="Du kannst jederzeit wechseln oder kündigen.">
                   {saveError && <Notice tone="error">{saveError}</Notice>}
+                  {payNote && <Notice tone={payNote.tone}>{payNote.text}</Notice>}
                   <PlanStep
                     recommended={isTeamForm(legal) ? 'business' : 'pro'}
-                    busy={saving ? chosen : null}
+                    busy={saving ? chosen : paying}
                     onChoose={(p) => void finish(p)}
                     onVoucher={(months) => void finish('pro', months)}
                   />
@@ -512,7 +579,11 @@ export function OnboardingFlow() {
               )}
 
               {step === 'purchased' && chosen && chosen !== 'free' && (
-                <PurchaseDone plan={chosen} voucherMonths={voucherMonths} onContinue={() => goTo(STEPS.indexOf('done'))} />
+                <PurchaseDone
+                  plan={watch.paid?.plan ?? chosen}
+                  voucherMonths={voucherMonths}
+                  onContinue={() => goTo(STEPS.indexOf('done'))}
+                />
               )}
 
               {step === 'done' && (
@@ -556,6 +627,8 @@ export function OnboardingFlow() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      {/* Geldscheine über den ganzen Bildschirm (nicht nur über den Kasten in der Mitte) */}
+      {step === 'purchased' && chosen && chosen !== 'free' && <PurchaseDoneBurst />}
     </SafeAreaView>
   );
 }

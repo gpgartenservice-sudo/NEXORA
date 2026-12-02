@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Check, Minus, Sparkles } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Linking, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Screen } from '@/components/layout/screen';
 import { Reveal } from '@/components/motion/reveal';
@@ -11,13 +11,16 @@ import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Segmented } from '@/components/ui/segmented';
+import { TextLink } from '@/components/ui/text-link';
 import { GradientFrame, GradientText } from '@/components/ui/gradient';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
 import { formatDay } from '@/features/documents/document-logic';
+import { upgradeFrom } from '@/features/assistant/luna-look';
+import { PurchaseDone, PurchaseDoneBurst } from '@/features/onboarding/purchase-done';
 import { cancelPageUrl, LEGAL_URLS } from '@/features/legal/legal-logic';
 import { useAuth } from '@/providers/auth-provider';
 
-import { type BillingInterval, openBillingPortal, startCheckout } from './billing-api';
+import { type BillingInterval, openBillingPortal, type PayResult, startCheckout } from './billing-api';
 import {
   BUSINESS_SEATS,
   COMPARISON,
@@ -33,6 +36,7 @@ import {
   TRIAL_DAYS,
 } from './plan-logic';
 import { usePlan } from './plan-provider';
+import { usePurchaseWatch, useRefreshOnReturn } from './purchase-watch';
 import { storeBlockText, storeName, storeSku, type StoreResult } from './store-logic';
 import {
   buyInStore,
@@ -54,40 +58,6 @@ const CAN_PAY = Platform.OS === 'web';
 const STORE = STORE_PLATFORM;
 type BusyKey = PaidTier | 'portal' | 'restore';
 
-/**
- * Zurück aus dem Browser (Bezahlseite/Kundenportal): Abo neu laden – und nach ein paar
- * Sekunden noch einmal, falls Stripes Meldung an den Server gerade erst unterwegs ist.
- */
-function useRefreshOnReturn(refresh: () => Promise<void>) {
-  const last = useRef(0);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const again = () => {
-      if (Date.now() - last.current < 1500) return;
-      last.current = Date.now();
-      void refresh();
-      clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 5000);
-    };
-    if (Platform.OS === 'web') {
-      if (typeof window === 'undefined' || typeof document === 'undefined') return;
-      const onVisible = () => document.visibilityState === 'visible' && again();
-      window.addEventListener('focus', again);
-      document.addEventListener('visibilitychange', onVisible);
-      return () => {
-        window.removeEventListener('focus', again);
-        document.removeEventListener('visibilitychange', onVisible);
-        clearTimeout(timer);
-      };
-    }
-    const sub = AppState.addEventListener('change', (state) => state === 'active' && again());
-    return () => {
-      sub.remove();
-      clearTimeout(timer);
-    };
-  }, [refresh]);
-}
-
 /** Abo: aktueller Stand, Verbrauch, Vergleich Gratis/Pro/Business/Teams, Abo holen. */
 export function PlanScreen() {
   const { funktion } = useLocalSearchParams<{ funktion?: string }>();
@@ -103,6 +73,14 @@ export function PlanScreen() {
   const [storeNote, setStoreNote] = useState<StoreResult | null>(null);
   useRefreshOnReturn(refresh);
   const paid = info?.plan === 'pro' || info?.plan === 'business' || info?.plan === 'teams';
+  /** Kauf beobachten: sobald das Abo als bezahlt ankommt, läuft die „Kauf abgeschlossen“-Animation */
+  const watch = usePurchaseWatch();
+  const celebrate = watch.paid;
+  const afterPayWindow = (result: PayResult | undefined) => {
+    if (result === 'ok' || result === 'closed') watch.poll();
+    else if (result === 'abbruch') watch.reset();
+    else if (result === 'portal') void refresh();
+  };
   const viaStore = source === 'apple' || source === 'google';
   const ownStore = !!STORE && source === (STORE === 'ios' ? 'apple' : 'google');
   const storeBlock =
@@ -131,8 +109,10 @@ export function PlanScreen() {
         setBusy(null);
         return;
       }
+      if (key !== 'restore') watch.expect(interval);
       const r = key === 'restore' ? await restoreStorePurchases() : await buyInStore(key, interval, user?.id ?? '');
       setBusy(null);
+      if (!r.ok) watch.reset();
       if (r.ok) {
         await refresh();
         setStoreNote({ ok: true, info: key === 'restore' ? 'Fertig – dein Abo ist wieder freigeschaltet.' : 'Danke! Dein Abo ist freigeschaltet. 💚' });
@@ -144,9 +124,13 @@ export function PlanScreen() {
       setBusy(null);
       return;
     }
-    const { error } = key === 'portal' ? await openBillingPortal() : await startCheckout(key, interval);
+    if (key !== 'portal') watch.expect(interval);
+    const { error, result } = key === 'portal' ? await openBillingPortal() : await startCheckout(key, interval);
     setBusy(null);
-    if (error) setFailed({ key, text: error });
+    if (error) {
+      watch.reset();
+      setFailed({ key, text: error });
+    } else afterPayWindow(result);
   };
   // Handy: schmalere Spalten, damit lange Wörter in der ersten Spalte nicht mitten im Wort umbrechen
   const narrow = useWindowDimensions().width < 480;
@@ -382,15 +366,22 @@ export function PlanScreen() {
       {/* Kündigungsbutton nach § 312k BGB: immer sichtbar, führt zu lunaxora.de/kuendigen/ */}
       <Reveal delay={260 + TIERS.length * 60}>
         <View style={styles.cancel} testID="plan-cancel">
-          <Button label="Verträge hier kündigen" variant="secondary" onPress={() => void Linking.openURL(cancelPageUrl(user?.email))} />
-          <Button
-            label="Vertrag widerrufen"
-            variant="secondary"
-            onPress={() => void Linking.openURL(cancelPageUrl(user?.email, null, 'widerrufen'))}
-          />
           <Text style={styles.hint}>
             Kündigen geht jederzeit online, ohne Anmeldung, mit Bestätigung per E-Mail. Dein Abo läuft bis zum Ende des bezahlten Zeitraums, danach geht es mit Gratis weiter. Als Verbraucher kannst du ein neues Abo innerhalb von 14 Tagen auch widerrufen. Abos aus dem App Store oder von Google Play kündigst du dort; eine Erstattung beantragst du bei Apple bzw. Google.
           </Text>
+          {/* klein und unterstrichen unten rechts – die Beschriftung „Verträge hier kündigen“ schreibt § 312k BGB vor */}
+          <View style={styles.cancelLinks}>
+            <TextLink
+              label="Vertrag widerrufen"
+              style={styles.cancelLink}
+              onPress={() => void Linking.openURL(cancelPageUrl(user?.email, null, 'widerrufen'))}
+            />
+            <TextLink
+              label="Verträge hier kündigen"
+              style={styles.cancelLink}
+              onPress={() => void Linking.openURL(cancelPageUrl(user?.email))}
+            />
+          </View>
         </View>
       </Reveal>
       {/* Handy-App, aber die Abos sind im Store noch nicht angelegt (oder er ist nicht erreichbar) */}
@@ -401,6 +392,26 @@ export function PlanScreen() {
           </Notice>
         </View>
       )}
+      <Modal
+        visible={!!celebrate}
+        animationType="fade"
+        onRequestClose={watch.reset}
+        statusBarTranslucent
+      >
+        <View style={styles.celebrate} testID="plan-celebrate">
+          <ScrollView contentContainerStyle={styles.celebrateInner}>
+            {celebrate && (
+              <PurchaseDone
+                plan={celebrate.plan}
+                interval={celebrate.interval}
+                lunaFrom={upgradeFrom(celebrate.before, celebrate.plan)}
+                onContinue={watch.reset}
+              />
+            )}
+          </ScrollView>
+          {celebrate && <PurchaseDoneBurst />}
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -455,6 +466,10 @@ function Cell({ value, pro, narrow }: { value: string | boolean; pro?: boolean; 
 }
 
 const styles = StyleSheet.create({
+  cancelLinks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: Spacing.lg, rowGap: Spacing.xs },
+  cancelLink: { fontSize: 13, textDecorationLine: 'underline' },
+  celebrate: { flex: 1, backgroundColor: Colors.background },
+  celebrateInner: { flexGrow: 1, justifyContent: 'center', padding: Spacing.xl },
   eyebrow: { color: Colors.textFaint, fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2 },
   big: { color: Colors.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.4 },
   body: { color: Colors.textMuted, fontSize: 14.5, lineHeight: 21 },

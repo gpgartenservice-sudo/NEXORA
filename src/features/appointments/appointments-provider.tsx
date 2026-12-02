@@ -14,6 +14,8 @@ export type AppointmentInput = Pick<
 > & {
   done?: boolean;
   outdoor?: boolean;
+  /** Leute aus dem Team (nur wer Personal verwaltet) */
+  assignees?: string[];
 };
 
 type Result<T = undefined> = { data?: T; error?: string };
@@ -26,6 +28,8 @@ type State = {
   createAppointment: (input: AppointmentInput) => Promise<Result<Appointment>>;
   updateAppointment: (id: string, input: Partial<AppointmentInput>) => Promise<Result<Appointment>>;
   deleteAppointment: (id: string) => Promise<Result>;
+  /** neu laden (z. B. Arbeitsplan: Termine, die jemand anderes eingetragen hat) */
+  reload: () => Promise<void>;
   /** geheimer Abo-Schlüssel (null = kein Kalender-Abo) */
   feed: string | null;
   createFeed: () => Promise<Result<string>>;
@@ -44,6 +48,9 @@ function message(error: { code?: string; message?: string }, fallback: string): 
   if (error.code === '23514') return 'Eine Angabe ist ungültig – z. B. endet der Termin vor dem Beginn.';
   if ((error.code === 'PGRST204' || error.code === '42703') && /outdoor/.test(error.message ?? ''))
     return 'Für „Draußen“ fehlt noch das Datenbank-Skript 20261120090000_feinschliff.sql (siehe supabase/README.md). Schalte es aus, um den Termin zu speichern.';
+  if ((error.code === 'PGRST204' || error.code === '42703') && /assignees/.test(error.message ?? ''))
+    return 'Termine im Team vergeben geht erst mit dem Datenbank-Skript 20261209090000_termine_zuweisen.sql (siehe supabase/README.md).';
+  if (/business_required/.test(error.message ?? '')) return 'Termine an Leute im Team geben geht mit Lunaxora Business und Teams.';
   if (isProRequired(error)) {
     showPlanWall({ feature: 'calendar_feed' });
     return proRequiredText('calendar_feed');
@@ -92,6 +99,15 @@ export function AppointmentsProvider({ userId, children }: { userId: string; chi
     return () => {
       active = false;
     };
+  }, [userId]);
+
+  const reload = useCallback(async () => {
+    if (!userId) return;
+    const r = await fetchAll();
+    // ein Fehler beim Nachladen lässt den bisherigen Stand stehen
+    if ('missing' in r || 'failed' in r) return;
+    setAppointments(r.appointments.sort(byStart));
+    setFeed(r.feed);
   }, [userId]);
 
   const createAppointment = useCallback(async (input: AppointmentInput): Promise<Result<Appointment>> => {
@@ -156,6 +172,7 @@ export function AppointmentsProvider({ userId, children }: { userId: string; chi
       createAppointment,
       updateAppointment,
       deleteAppointment,
+      reload,
       feed,
       createFeed,
       renewFeed,
@@ -168,6 +185,7 @@ export function AppointmentsProvider({ userId, children }: { userId: string; chi
       createAppointment,
       updateAppointment,
       deleteAppointment,
+      reload,
       feed,
       createFeed,
       renewFeed,

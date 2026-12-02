@@ -41,6 +41,7 @@ import { openPlanScreen, usePlan } from '@/features/plan/plan-provider';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useHover } from '@/hooks/use-hover';
 
+import { LunaRoleBadge, useLunaTier } from './luna-tier';
 import { NexyAvatar, type NexyMood } from './nexy-avatar';
 import { NexyProposals } from './nexy-proposals';
 import { autoRunnable } from './assistant-logic';
@@ -101,6 +102,7 @@ const STARTERS = [
 
 /** Luna – Chat mit der KI-Assistentin. */
 export function NexyScreen() {
+  const lunaTier = useLunaTier();
   const { messages, thinking, send, reset, blockers, executing } = useNexy();
   // Hintergrund (Profil → Design) wie auf allen Seiten; am Mac liegt er schon hinter allem
   const design = useDesign();
@@ -253,6 +255,10 @@ export function NexyScreen() {
                 </TourTarget>
               </Reveal>
               <AnimatedTitle text="Hey, ich bin Luna." style={styles.heroTitle} delay={150} />
+              {/* Rolle je nach Abo („Luna steigt auf“) */}
+              <Reveal delay={240}>
+                <LunaRoleBadge tier={lunaTier} />
+              </Reveal>
               <Reveal delay={300}>
                 <ProBadge kind="limit" label="NACHRICHTEN JE MONAT BEGRENZT · PROFIL → ABO" />
               </Reveal>
@@ -277,7 +283,10 @@ export function NexyScreen() {
                 <NexyAvatar size={34} mood={heroMood} interactive level={voice.level} />
               </TourTarget>
               <View style={styles.headTexts}>
-                <Text style={styles.headTitle}>Luna</Text>
+                <View style={styles.headTitleRow}>
+                  <Text style={styles.headTitle}>Luna</Text>
+                  <LunaRoleBadge tier={lunaTier} style={styles.headBadge} />
+                </View>
                 <Text style={styles.headSub}>Deine KI-Assistentin</Text>
               </View>
               {voice.canSpeak && <ReadToggle on={readAloud} onPress={toggleReadAloud} />}
@@ -680,6 +689,8 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: Spacing.sm },
   headTexts: { flex: 1 },
   headTitle: { color: Colors.text, fontSize: 20, fontWeight: '700' },
+  headTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  headBadge: { alignSelf: 'auto' },
   headSub: { color: Colors.textFaint, fontSize: 12.5 },
   reset: { color: Colors.textMuted, fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' },
   userRow: { flexDirection: 'row', justifyContent: 'flex-end' },

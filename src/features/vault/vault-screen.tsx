@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   Banknote,
@@ -33,11 +34,15 @@ import { ConfirmDelete } from '@/components/ui/confirm-delete';
 import { DateField } from '@/components/ui/date-field';
 import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
+import { Segmented } from '@/components/ui/segmented';
 import { Colors, Radius, Spacing, accentAlpha } from '@/constants/theme';
 import { todayIso } from '@/features/documents/document-logic';
 import { playSound } from '@/features/sound/ui-sound';
 import { useHover } from '@/hooks/use-hover';
 
+import { useNumbers } from './numbers-api';
+import { MAX_NUMBERS } from './numbers-logic';
+import { NumbersView, type NumberFormState } from './numbers-view';
 import { saveVaultFile, useVault, type PreparedVaultFile } from './vault-api';
 import { pickVaultFile, prepareVaultFile, vaultSupported, viewVaultFile } from './vault-file';
 import {
@@ -93,11 +98,19 @@ type NewDraft = { file: PreparedVaultFile; meta: VaultMeta };
 
 const emptyMeta = (category: VaultCategory): VaultMeta => ({ title: '', category, note: null, valid_until: null });
 
+/** Ansicht der Seite: Dateien oder wichtige Nummern (Route /dokumente, ?ansicht=nummern) */
+type VaultView = 'dateien' | 'nummern';
+
 /**
  * Dokumente der Firma: Gewerbeanmeldung, ELSTER-Zertifikat, Versicherungen, Verträge …
+ * und (Ansicht „Nummern“) Steuernummer, USt-IdNr., Kunden- und Vertragsnummern.
  * Nur für Inhaber und Mitgründer (die Datenbank lässt Mitarbeiter nicht heran).
  */
 export function VaultScreen({ companyId }: { companyId: string }) {
+  const { ansicht } = useLocalSearchParams<{ ansicht?: string }>();
+  const view: VaultView = ansicht === 'nummern' ? 'nummern' : 'dateien';
+  const numbers = useNumbers(companyId);
+  const [numberForm, setNumberForm] = useState<NumberFormState>(null);
   const vault = useVault(companyId);
   const { files, loading } = vault;
   const [category, setCategory] = useState<VaultCategory | 'all'>('all');
@@ -145,156 +158,179 @@ export function VaultScreen({ companyId }: { companyId: string }) {
     return null;
   };
 
-  if (!vaultSupported) {
-    return (
-      <Screen maxWidth={880}>
-        <PageHeader title="Dokumente" />
-        <Notice>Dokumente ablegen geht hier gerade nicht.</Notice>
-      </Screen>
-    );
-  }
+  const fileAction =
+    vaultSupported && !draft && files.length > 0 ? (
+      <View style={styles.headerActions}>
+        {touch && <ActionChip icon={Camera} label="Fotografieren" onPress={() => void pick(true)} disabled={full} />}
+        <Button label="Dokument ablegen" onPress={() => void pick(false)} loading={preparing} disabled={full} />
+      </View>
+    ) : undefined;
+  const numberAction =
+    numberForm?.kind !== 'new' && numbers.numbers.length > 0 ? (
+      <Button
+        label="Nummer hinzufügen"
+        onPress={() => setNumberForm({ kind: 'new' })}
+        disabled={numbers.numbers.length >= MAX_NUMBERS}
+      />
+    ) : undefined;
 
   return (
     <Screen maxWidth={880}>
       <PageHeader
         title="Dokumente"
-        subtitle="Gewerbeanmeldung, ELSTER-Zertifikat, Versicherungen und Verträge – sicher an einem Ort."
-        action={
-          !draft && files.length > 0 ? (
-            <View style={styles.headerActions}>
-              {touch && <ActionChip icon={Camera} label="Fotografieren" onPress={() => void pick(true)} disabled={full} />}
-              <Button label="Dokument ablegen" onPress={() => void pick(false)} loading={preparing} disabled={full} />
-            </View>
-          ) : undefined
+        subtitle={
+          view === 'nummern'
+            ? 'Steuernummer, USt-IdNr., Kunden- und Vertragsnummern – mit einem Klick kopiert.'
+            : 'Gewerbeanmeldung, ELSTER-Zertifikat, Versicherungen und Verträge – sicher an einem Ort.'
         }
+        action={view === 'nummern' ? numberAction : fileAction}
       />
+      <Reveal delay={120}>
+        <Segmented
+          value={view}
+          onChange={(v) => router.setParams({ ansicht: v === 'nummern' ? 'nummern' : undefined })}
+          options={[
+            { value: 'dateien', label: 'Dateien' },
+            { value: 'nummern', label: 'Nummern' },
+          ]}
+        />
+      </Reveal>
 
-      {!!message && <Notice tone={message.tone}>{message.text}</Notice>}
-      {!!vault.error && <Notice tone="error">{vault.error}</Notice>}
-      {full && !draft && (
-        <Notice>Ihr habt {MAX_VAULT_FILES} Dokumente abgelegt – mehr geht nicht. Lösch alte, um Platz zu machen.</Notice>
-      )}
-
-      {draft && (
-        <Reveal>
-          <FileForm
-            title="Neues Dokument"
-            initial={draft.meta}
-            file={draft.file}
-            onReplace={() => void pick(false)}
-            replacing={preparing}
-            onSave={saveNew}
-            onCancel={() => setDraft(null)}
-          />
-        </Reveal>
-      )}
-
-      {loading ? (
-        <ActivityIndicator color={Colors.accent} style={styles.loading} />
-      ) : files.length === 0 ? (
-        !draft && !vault.error && <EmptyState onPick={pick} busy={preparing} />
+      {view === 'nummern' ? (
+        <NumbersView store={numbers} form={numberForm} setForm={setNumberForm} />
+      ) : !vaultSupported ? (
+        <Notice>Dokumente ablegen geht hier gerade nicht.</Notice>
       ) : (
         <>
-          {due.length > 0 && (
-            <Reveal delay={100}>
-              <Card>
-                <View style={styles.dueHead}>
-                  <AlertTriangle size={17} color="#F5B94A" strokeWidth={2} />
-                  <Text style={styles.cardTitle}>{due.length === 1 ? 'Ein Dokument läuft ab' : `${due.length} Dokumente laufen ab`}</Text>
-                </View>
-                {due.map((f) => (
-                  <Pressable
-                    key={f.id}
-                    onPress={() => {
-                      setCategory('all');
-                      setQuery('');
-                      setDraft(null);
-                      setEditing(f.id);
-                    }}
-                    style={styles.dueRow}
-                    accessibilityRole="button">
-                    <Text style={styles.dueTitle} numberOfLines={2}>
-                      {f.title}
-                    </Text>
-                    <ValidityPill validUntil={f.valid_until} today={today} />
-                  </Pressable>
-                ))}
-                <Text style={styles.hint}>Verlängern, neue Fassung ablegen und das alte Dokument löschen – oder das Datum anpassen.</Text>
-              </Card>
+          {!!message && <Notice tone={message.tone}>{message.text}</Notice>}
+          {!!vault.error && <Notice tone="error">{vault.error}</Notice>}
+          {full && !draft && (
+            <Notice>Ihr habt {MAX_VAULT_FILES} Dokumente abgelegt – mehr geht nicht. Lösch alte, um Platz zu machen.</Notice>
+          )}
+
+          {draft && (
+            <Reveal>
+              <FileForm
+                title="Neues Dokument"
+                initial={draft.meta}
+                file={draft.file}
+                onReplace={() => void pick(false)}
+                replacing={preparing}
+                onSave={saveNew}
+                onCancel={() => setDraft(null)}
+              />
             </Reveal>
           )}
 
-          <View style={styles.filters}>
-            <ActionChip label={`Alle · ${files.length}`} active={category === 'all'} onPress={() => setCategory('all')} />
-            {VAULT_CATEGORIES.filter((c) => counts[c.key] > 0).map((c) => (
-              <ActionChip
-                key={c.key}
-                label={`${c.label} · ${counts[c.key]}`}
-                active={category === c.key}
-                onPress={() => setCategory(category === c.key ? 'all' : c.key)}
-              />
-            ))}
-          </View>
-          {files.length > 8 && (
-            <TextField label="Suchen" value={query} onChangeText={setQuery} placeholder="Name, Notiz oder Bereich" autoCorrect={false} />
-          )}
-
-          {shown.length === 0 && <Text style={styles.empty}>Nichts gefunden.</Text>}
-          {shown.map((g) => (
-            <View key={g.category} style={styles.group}>
-              <Text style={styles.groupTitle}>{g.label.toUpperCase()}</Text>
-              {g.category === 'finanzamt' && g.files.every((f) => f.mime !== 'application/x-pkcs12') && (
-                <Text style={styles.hint}>Tipp: Auch dein ELSTER-Zertifikat (.pfx) kannst du hier ablegen.</Text>
+          {loading ? (
+            <ActivityIndicator color={Colors.accent} style={styles.loading} />
+          ) : files.length === 0 ? (
+            !draft && !vault.error && <EmptyState onPick={pick} busy={preparing} />
+          ) : (
+            <>
+              {due.length > 0 && (
+                <Reveal delay={100}>
+                  <Card>
+                    <View style={styles.dueHead}>
+                      <AlertTriangle size={17} color="#F5B94A" strokeWidth={2} />
+                      <Text style={styles.cardTitle}>{due.length === 1 ? 'Ein Dokument läuft ab' : `${due.length} Dokumente laufen ab`}</Text>
+                    </View>
+                    {due.map((f) => (
+                      <Pressable
+                        key={f.id}
+                        onPress={() => {
+                          setCategory('all');
+                          setQuery('');
+                          setDraft(null);
+                          setEditing(f.id);
+                        }}
+                        style={styles.dueRow}
+                        accessibilityRole="button">
+                        <Text style={styles.dueTitle} numberOfLines={2}>
+                          {f.title}
+                        </Text>
+                        <ValidityPill validUntil={f.valid_until} today={today} />
+                      </Pressable>
+                    ))}
+                    <Text style={styles.hint}>Verlängern, neue Fassung ablegen und das alte Dokument löschen – oder das Datum anpassen.</Text>
+                  </Card>
+                </Reveal>
               )}
-              <Card style={styles.list}>
-                {g.files.map((f, i) =>
-                  editing === f.id ? (
-                    <FileForm
-                      key={f.id}
-                      title="Dokument bearbeiten"
-                      initial={{ title: f.title, category: f.category, note: f.note, valid_until: f.valid_until }}
-                      saved={f}
-                      onSave={async (meta) => {
-                        const r = await vault.update(f.id, meta);
-                        if (r.error) return r.error;
-                        playSound('check');
-                        setEditing(null);
-                        return null;
-                      }}
-                      onDelete={async () => {
-                        const r = await vault.remove(f);
-                        if (r.error) return setMessage({ tone: 'error', text: r.error });
-                        setEditing(null);
-                        setMessage({ tone: 'success', text: `„${f.title}“ ist gelöscht.` });
-                      }}
-                      onCancel={() => setEditing(null)}
-                      embedded
-                    />
-                  ) : (
-                    <FileRow
-                      key={f.id}
-                      file={f}
-                      today={today}
-                      first={i === 0}
-                      onEdit={() => {
-                        setDraft(null);
-                        setEditing(f.id);
-                      }}
-                      onError={(text) => setMessage({ tone: 'error', text })}
-                    />
-                  ),
-                )}
-              </Card>
-            </View>
-          ))}
+
+              <View style={styles.filters}>
+                <ActionChip label={`Alle · ${files.length}`} active={category === 'all'} onPress={() => setCategory('all')} />
+                {VAULT_CATEGORIES.filter((c) => counts[c.key] > 0).map((c) => (
+                  <ActionChip
+                    key={c.key}
+                    label={`${c.label} · ${counts[c.key]}`}
+                    active={category === c.key}
+                    onPress={() => setCategory(category === c.key ? 'all' : c.key)}
+                  />
+                ))}
+              </View>
+              {files.length > 8 && (
+                <TextField label="Suchen" value={query} onChangeText={setQuery} placeholder="Name, Notiz oder Bereich" autoCorrect={false} />
+              )}
+
+              {shown.length === 0 && <Text style={styles.empty}>Nichts gefunden.</Text>}
+              {shown.map((g) => (
+                <View key={g.category} style={styles.group}>
+                  <Text style={styles.groupTitle}>{g.label.toUpperCase()}</Text>
+                  {g.category === 'finanzamt' && g.files.every((f) => f.mime !== 'application/x-pkcs12') && (
+                    <Text style={styles.hint}>Tipp: Auch dein ELSTER-Zertifikat (.pfx) kannst du hier ablegen.</Text>
+                  )}
+                  <Card style={styles.list}>
+                    {g.files.map((f, i) =>
+                      editing === f.id ? (
+                        <FileForm
+                          key={f.id}
+                          title="Dokument bearbeiten"
+                          initial={{ title: f.title, category: f.category, note: f.note, valid_until: f.valid_until }}
+                          saved={f}
+                          onSave={async (meta) => {
+                            const r = await vault.update(f.id, meta);
+                            if (r.error) return r.error;
+                            playSound('check');
+                            setEditing(null);
+                            return null;
+                          }}
+                          onDelete={async () => {
+                            const r = await vault.remove(f);
+                            if (r.error) return setMessage({ tone: 'error', text: r.error });
+                            setEditing(null);
+                            setMessage({ tone: 'success', text: `„${f.title}“ ist gelöscht.` });
+                          }}
+                          onCancel={() => setEditing(null)}
+                          embedded
+                        />
+                      ) : (
+                        <FileRow
+                          key={f.id}
+                          file={f}
+                          today={today}
+                          first={i === 0}
+                          onEdit={() => {
+                            setDraft(null);
+                            setEditing(f.id);
+                          }}
+                          onError={(text) => setMessage({ tone: 'error', text })}
+                        />
+                      ),
+                    )}
+                  </Card>
+                </View>
+              ))}
+            </>
+          )}
         </>
       )}
 
       <View style={styles.footer}>
         <Lock size={13} color={Colors.textFaint} strokeWidth={2} />
         <Text style={styles.footerText}>
-          Nur Inhaber und Mitgründer sehen diese Dokumente – Mitarbeiter nicht. Die Dateien liegen in einem privaten Speicher
-          (Server in Frankfurt am Main) und sind nicht öffentlich abrufbar. Passwörter und PINs gehören nicht hierher.
+          {view === 'nummern'
+            ? 'Nur Inhaber und Mitgründer sehen diese Nummern – Mitarbeiter nicht. Sie liegen in eurer Datenbank (Server in Frankfurt am Main) und sind nicht öffentlich abrufbar. Passwörter und PINs gehören nicht hierher.'
+            : 'Nur Inhaber und Mitgründer sehen diese Dokumente – Mitarbeiter nicht. Die Dateien liegen in einem privaten Speicher (Server in Frankfurt am Main) und sind nicht öffentlich abrufbar. Passwörter und PINs gehören nicht hierher.'}
         </Text>
       </View>
     </Screen>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto';
-import { Briefcase, CheckCircle2, ChevronLeft, ChevronRight, Crown, FileText, MapPin, Plus, Send, TriangleAlert } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Briefcase, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Crown, FileText, MapPin, Plus, Send, TriangleAlert } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TextField } from '@/components/auth/text-field';
@@ -10,6 +10,8 @@ import { Notice } from '@/components/ui/notice';
 import { Segmented } from '@/components/ui/segmented';
 import { TextLink } from '@/components/ui/text-link';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
+import { useAppointments } from '@/features/appointments/appointments-provider';
+import { useCalendarEvents } from '@/features/appointments/use-calendar-events';
 import { useCrm, type Order } from '@/features/crm/crm-provider';
 import { orderLeadDone } from '@/features/crm/order-lead';
 import { useDocuments } from '@/features/documents/documents-provider';
@@ -34,9 +36,15 @@ import {
   hoursLabel,
   isoWeek,
   jobRows,
+  calendarPicks,
   KIND_LABEL,
+  moveEnd,
   parsePlanSnapshot,
+  pickLabel,
+  planJobShowsCrew,
+  planJobTitle,
   planSnapshot,
+  planTimeLabel,
   rangeLabel,
   recentSites,
   samePlan,
@@ -45,21 +53,36 @@ import {
   shiftLabel,
   shiftMinutes,
   stampLabel,
+  terminJobs,
+  terminTimes,
   timeLabel,
   weekDays,
   weekStart,
+  type CalendarEventLike,
+  type CalendarPick,
   type Job,
   type PlanJob,
   type PlanSnapshot,
   type Shift,
   type TeamAbsence,
+  type TerminJob,
 } from './staff-logic';
 import { staffErrorText, useTeamHub } from './team-hub-provider';
 import { useAccess, useTeam } from './team-provider';
 import { TimeField } from './time-field';
 
 type Published = { plan: PlanSnapshot; version: number; publishedAt: string };
-type Editing = { day: string; job?: Job };
+type Editing = { day: string; job?: Job; termin?: TerminJob };
+
+/** Farbe für Termine im Plan (Einsätze bleiben neutral) */
+const TERMIN_COLOR = '#60A5FA';
+
+/** „3 Einsätze · 1 Termin“ */
+function countLabel(einsaetze: number, termine: number): string {
+  const parts = [`${einsaetze} ${einsaetze === 1 ? 'Einsatz' : 'Einsätze'}`];
+  if (termine) parts.push(`${termine} ${termine === 1 ? 'Termin' : 'Termine'}`);
+  return parts.join(' · ');
+}
 
 /**
  * Team → Arbeitsplan, Woche für Woche.
@@ -160,7 +183,8 @@ function PlanReader({ monday }: { monday: string }) {
     );
 
   const mine = published.plan.days.flatMap((d) => d.jobs.filter((j) => j.members.includes(hub.me)));
-  const minutes = mine.reduce((n, j) => n + shiftMinutes(j), 0);
+  const myJobs = mine.filter((j) => j.kind !== 'termin');
+  const minutes = myJobs.reduce((n, j) => n + shiftMinutes(j), 0);
   return (
     <>
       <View style={styles.statusRow}>
@@ -185,7 +209,9 @@ function PlanReader({ monday }: { monday: string }) {
       </View>
       <PlanView published={published} open={viewing} onClose={() => setViewing(false)} />
       <Text style={styles.summary}>
-        {mine.length ? `Du: ${mine.length} ${mine.length === 1 ? 'Einsatz' : 'Einsätze'} · ${hoursLabel(minutes)}` : 'Du hast diese Woche keinen Einsatz.'}
+        {mine.length
+          ? `Du: ${countLabel(myJobs.length, mine.length - myJobs.length)}${minutes ? ` · ${hoursLabel(minutes)}` : ''}`
+          : 'Du hast diese Woche keinen Einsatz und keinen Termin.'}
       </Text>
       <PlanSheet plan={published.plan} me={hub.me} onlyMine={who === 'ich'} />
       <Text style={styles.hint}>Fragen zum Plan am besten im Chat.</Text>
@@ -223,11 +249,11 @@ function PlanSheet({ plan, me, onlyMine }: { plan: PlanSnapshot; me: string; onl
 
 function PaperJob({ job, me, nameOf }: { job: PlanJob; me: string; nameOf: (id: string) => string }) {
   const mine = job.members.includes(me);
-  const title = job.site ?? (job.members.length === 1 ? nameOf(job.members[0]) : 'Einsatz');
-  const showCrew = !!job.site || job.members.length > 1;
+  const title = planJobTitle(job, nameOf);
+  const showCrew = planJobShowsCrew(job);
   return (
-    <View style={[styles.paperJob, mine && styles.paperJobMine]}>
-      <Text style={styles.paperTime}>{shiftLabel(job)}</Text>
+    <View style={[styles.paperJob, mine && styles.paperJobMine, job.kind === 'termin' && styles.paperTermin]}>
+      <Text style={styles.paperTime}>{planTimeLabel(job)}</Text>
       <View style={styles.flex}>
         <Text style={styles.paperSite}>{title}</Text>
         {!!job.address && <Text style={styles.paperMuted}>{job.address}</Text>}
@@ -323,6 +349,7 @@ function PdfButton({ published, label = 'PDF' }: { published: Published; label?:
 
 function PlanEditor({ monday }: { monday: string }) {
   const { team } = useTeam();
+  const access = useAccess();
   const hub = useTeamHub();
   const ws = team?.owner_id ?? '';
   const me = hub.me;
@@ -341,9 +368,14 @@ function PlanEditor({ monday }: { monday: string }) {
   const [publishing, setPublishing] = useState(false);
   const [viewing, setViewing] = useState(false);
   const { published, reload: reloadPublished, error: publishedError } = usePublished(monday);
+  const { appointments, reload: reloadAppointments } = useAppointments();
+  // alle Termine im Kalender (eigene, Erstgespräche, Ausführungen) – zum Übernehmen
+  const events = useCalendarEvents();
 
   const load = useCallback(async () => {
     if (!ws) return;
+    // Termine, die jemand anderes inzwischen eingetragen hat
+    void reloadAppointments();
     const [s, a, recent] = await Promise.all([
       supabase.from('work_shifts').select(SHIFT_COLUMNS).eq('company_id', ws).gte('day', monday).lte('day', sunday).order('day').order('starts_at'),
       supabase.rpc('team_absences', { p_from: monday, p_to: sunday }),
@@ -364,7 +396,7 @@ function PlanEditor({ monday }: { monday: string }) {
     setShifts((s.data ?? []) as Shift[]);
     setAbsences(Array.isArray(a.data) ? (a.data as TeamAbsence[]) : []);
     setSites(recent.error ? [] : recentSites((recent.data ?? []) as Pick<Shift, 'site' | 'address' | 'day'>[]));
-  }, [ws, monday, sunday]);
+  }, [ws, monday, sunday, reloadAppointments]);
 
   useEffect(() => {
     // erst nach dem Zeichnen laden (kein setState direkt im Effekt)
@@ -379,6 +411,9 @@ function PlanEditor({ monday }: { monday: string }) {
   const orderTitle = useCallback((id: string) => orders.find((o) => o.id === id)?.title ?? null, [orders]);
   const jobs = useMemo(() => groupJobs(shifts), [shifts]);
   const visibleJobs = who === 'ich' ? jobs.filter((j) => j.members.includes(me)) : jobs;
+  // Termine, die Leuten im Team gegeben wurden (stehen auch unter „Termine“)
+  const termine = useMemo(() => terminJobs(appointments, monday, sunday), [appointments, monday, sunday]);
+  const visibleTermine = who === 'ich' ? termine.filter((t) => t.members.includes(me)) : termine;
   const mine = shifts.filter((s) => s.member_id === me);
   const myMinutes = mine.reduce((n, s) => n + shiftMinutes(s), 0);
   const allMinutes = shifts.reduce((n, s) => n + shiftMinutes(s), 0);
@@ -386,8 +421,8 @@ function PlanEditor({ monday }: { monday: string }) {
   // So würde der Plan jetzt aussehen – Abwesenheiten nur, wenn sie feststehen
   const confirmedAway = useMemo(() => absences.filter((a) => a.status === 'genehmigt' || a.status === 'gemeldet'), [absences]);
   const draft = useMemo(
-    () => planSnapshot(monday, shifts, confirmedAway, names, orderTitle),
-    [monday, shifts, confirmedAway, names, orderTitle],
+    () => planSnapshot(monday, shifts, confirmedAway, names, orderTitle, termine),
+    [monday, shifts, confirmedAway, names, orderTitle, termine],
   );
   const upToDate = !!published && samePlan(published.plan, draft);
 
@@ -441,7 +476,7 @@ function PlanEditor({ monday }: { monday: string }) {
     await reloadPublished();
   };
 
-  const hasJobs = jobs.length > 0;
+  const hasJobs = jobs.length > 0 || termine.length > 0;
 
   return (
     <>
@@ -472,16 +507,27 @@ function PlanEditor({ monday }: { monday: string }) {
       </View>
 
       <Text style={styles.summary}>
-        {`${jobs.length} ${jobs.length === 1 ? 'Einsatz' : 'Einsätze'} · Team ${hoursLabel(allMinutes)}`}
+        {`${countLabel(jobs.length, termine.length)} · Team ${hoursLabel(allMinutes)}`}
         {mine.length ? `  ·  Du: ${hoursLabel(myMinutes)}` : ''}
       </Text>
 
+      {!access.can('termine') && (
+        <Text style={styles.hint}>
+          Termine siehst du hier nur mit dem Recht „Termine“ – ohne das fehlen sie auch im Plan, den du fertigstellst.
+        </Text>
+      )}
       {!!error && <Notice tone="error">{error}</Notice>}
       {!!info && <Notice tone="success">{info}</Notice>}
 
       <Card>
         {weekDays(monday).map((day, i) => {
           const dayJobs = visibleJobs.filter((j) => j.day === day);
+          const dayTermine = visibleTermine.filter((t) => t.day === day);
+          // Einsätze und Termine nach Uhrzeit, ganztägige Termine zuerst
+          const entries = [
+            ...dayJobs.map((j) => ({ at: timeLabel(j.starts_at), job: j as Job | undefined, termin: undefined as TerminJob | undefined })),
+            ...dayTermine.map((t) => ({ at: t.all_day ? '' : t.starts_at, job: undefined, termin: t })),
+          ].sort((a, b) => a.at.localeCompare(b.at) || Number(!!a.termin) - Number(!!b.termin));
           const dayAbsences = absences.filter(
             (a) => a.starts_on <= day && a.ends_on >= day && a.status !== 'abgelehnt' && (who === 'alle' || a.member_id === me),
           );
@@ -498,13 +544,17 @@ function PlanEditor({ monday }: { monday: string }) {
                 <View style={styles.flex} />
                 {editing?.day !== day && <AddButton day={day} onPress={() => setEditing({ day })} />}
               </View>
-              {!loading && dayJobs.length === 0 && dayAbsences.length === 0 && editing?.day !== day && (
+              {!loading && entries.length === 0 && dayAbsences.length === 0 && editing?.day !== day && (
                 <Text style={styles.none}>{holiday ? 'Feiertag' : '–'}</Text>
               )}
-              {dayJobs.map((j) =>
-                editing?.job?.key === j.key ? null : (
-                  <JobCard key={j.key} job={j} me={me} nameOf={hub.nameOf} fullName={fullName} absences={absences} onPress={() => setEditing({ day, job: j })} />
-                ),
+              {entries.map(({ job: j, termin: t }) =>
+                j ? (
+                  editing?.job?.key === j.key ? null : (
+                    <JobCard key={j.key} job={j} me={me} nameOf={hub.nameOf} fullName={fullName} absences={absences} onPress={() => setEditing({ day, job: j })} />
+                  )
+                ) : t && editing?.termin?.key !== t.key ? (
+                  <TerminCard key={t.key} termin={t} me={me} nameOf={hub.nameOf} fullName={fullName} absences={absences} onPress={() => setEditing({ day, termin: t })} />
+                ) : null,
               )}
               {dayAbsences.map((a) => (
                 <View key={`${a.id}-${day}`} style={styles.entry}>
@@ -521,14 +571,15 @@ function PlanEditor({ monday }: { monday: string }) {
                 </View>
               ))}
               {editing?.day === day && (
-                <JobForm
-                  key={editing.job?.key ?? 'neu'}
+                <EntryForm
+                  key={editing.job?.key ?? editing.termin?.key ?? 'neu'}
+                  editing={editing}
                   monday={monday}
-                  day={day}
-                  job={editing.job}
                   ws={ws}
                   absences={absences}
                   sites={sites}
+                  events={events}
+                  plannedOrders={jobs.filter((j) => j.day === day && j.order_id).map((j) => j.order_id!)}
                   onClose={() => setEditing(null)}
                   onSaved={(text) => {
                     setEditing(null);
@@ -634,12 +685,12 @@ function AddButton({ day, onPress }: { day: string; onPress: () => void }) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Einsatz am ${dayLabel(day, true)} eintragen`}
+      accessibilityLabel={`Einsatz oder Termin am ${dayLabel(day, true)} eintragen`}
       hitSlop={6}
       {...hoverProps}
       style={[styles.add, hovered && styles.addHover]}>
       <Plus size={15} color={Colors.text} strokeWidth={2.2} />
-      <Text style={styles.addText}>Einsatz</Text>
+      <Text style={styles.addText}>Eintragen</Text>
     </Pressable>
   );
 }
@@ -732,33 +783,431 @@ function JobCard({
   );
 }
 
+/** Vorgaben für einen neuen Termin (aus dem Kalender übernommen) */
+type TerminPreset = {
+  title: string;
+  day: string;
+  starts_at: string;
+  ends_at: string;
+  all_day: boolean;
+  location: string | null;
+  note: string | null;
+  customer_id: string | null;
+};
+
+/** Vorgaben für einen neuen Einsatz (Ausführung eines Auftrags aus dem Kalender) */
+type JobPreset = { order_id: string; site: string | null; address: string | null; starts_at: string; ends_at: string };
+
+/**
+ * Neuer Eintrag: Termin aus dem Kalender übernehmen oder oben wählen, ob Einsatz (Arbeitszeit) oder Termin –
+ * beim Ändern bleibt es, was es ist.
+ */
+function EntryForm({
+  editing,
+  monday,
+  ws,
+  absences,
+  sites,
+  events,
+  plannedOrders,
+  onClose,
+  onSaved,
+}: {
+  editing: Editing;
+  monday: string;
+  ws: string;
+  absences: TeamAbsence[];
+  sites: { site: string; address: string | null }[];
+  events: CalendarEventLike[];
+  /** Aufträge, die an diesem Tag schon einen Einsatz haben */
+  plannedOrders: string[];
+  onClose: () => void;
+  onSaved: (info: string) => void;
+}) {
+  const access = useAccess();
+  const { orders } = useCrm();
+  const [kind, setKind] = useState<'einsatz' | 'termin'>(editing.termin ? 'termin' : 'einsatz');
+  const [picked, setPicked] = useState<CalendarPick | null>(null);
+  // Termine schreiben braucht das Recht „Termine“ (Inhaber und Mitgründer haben es immer)
+  const canTermin = access.can('termine', 'write');
+  const isNew = !editing.job && !editing.termin;
+  const picks = useMemo(
+    () => (isNew ? calendarPicks(events, editing.day, plannedOrders).filter((p) => canTermin || p.kind === 'execution') : []),
+    [isNew, events, editing.day, plannedOrders, canTermin],
+  );
+
+  const pick = (p: CalendarPick) => {
+    if (picked?.key === p.key) return setPicked(null);
+    setPicked(p);
+    // Ausführung eines Auftrags = Arbeit vor Ort → Einsatz; alles andere → Termin
+    setKind(p.kind === 'execution' ? 'einsatz' : 'termin');
+  };
+  const changeKind = (k: 'einsatz' | 'termin') => {
+    setKind(k);
+    setPicked(null);
+  };
+
+  const switcher = isNew ? (
+    <>
+      {picks.length > 0 && (
+        <>
+          <Text style={styles.formLabel}>Schon im Kalender – antippen zum Übernehmen</Text>
+          <View style={styles.chips}>
+            {picks.map((p) => (
+              <Chip key={p.key} label={`${picked?.key === p.key ? '✓ ' : ''}${pickLabel(p)}`} active={picked?.key === p.key} onPress={() => pick(p)} />
+            ))}
+          </View>
+        </>
+      )}
+      {canTermin && (
+        <>
+          <Segmented
+            value={kind}
+            onChange={changeKind}
+            options={[
+              { value: 'einsatz', label: 'Einsatz' },
+              { value: 'termin', label: 'Termin' },
+            ]}
+          />
+          <Text style={styles.kindHint}>
+            {picked
+              ? picked.kind === 'execution'
+                ? 'Die Ausführung wird ein Einsatz mit Auftrag und Uhrzeit aus dem Kalender – wähle, wer hingeht.'
+                : 'Zeit und Ort kommen aus dem Kalender – wähle, wer den Termin übernimmt.'
+              : kind === 'einsatz'
+                ? 'Arbeitszeit, z. B. auf der Baustelle – zählt zu den Stunden im Plan.'
+                : 'Z. B. Besichtigung, Kundengespräch, Steuerberater – steht auch unter Termine.'}
+          </Text>
+        </>
+      )}
+    </>
+  ) : null;
+
+  if (kind === 'termin') {
+    // eigener Termin aus dem Kalender: genau diesen Termin vergeben (keine Kopie)
+    const existing: TerminJob | undefined =
+      picked?.appointmentId
+        ? {
+            key: `t:${picked.appointmentId}`,
+            id: picked.appointmentId,
+            day: picked.day,
+            starts_at: picked.starts_at,
+            ends_at: picked.ends_at,
+            all_day: picked.all_day,
+            title: picked.title,
+            location: picked.location,
+            note: picked.notes,
+            members: [],
+          }
+        : undefined;
+    // Erstgespräch aus einem Auftrag: neuer Termin beim Kunden, zur selben Zeit
+    const preset: TerminPreset | undefined =
+      picked && !picked.appointmentId
+        ? {
+            title: `${picked.kind === 'meeting' ? 'Erstgespräch' : 'Ausführung'}: ${picked.title}`,
+            day: picked.day,
+            starts_at: picked.starts_at,
+            ends_at: picked.ends_at,
+            all_day: picked.all_day,
+            location: picked.location,
+            note: picked.notes,
+            customer_id: orders.find((o) => o.id === picked.orderId)?.customer_id ?? null,
+          }
+        : undefined;
+    return (
+      <TerminForm
+        key={picked?.key ?? 'termin'}
+        monday={monday}
+        day={editing.day}
+        termin={editing.termin ?? existing}
+        preset={preset}
+        fromCalendar={!!picked}
+        absences={absences}
+        switcher={switcher}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+  }
+  const jobPreset: JobPreset | undefined =
+    picked?.orderId && picked.kind === 'execution'
+      ? {
+          order_id: picked.orderId,
+          site: picked.customerName ?? picked.title,
+          address: picked.location,
+          starts_at: picked.starts_at,
+          ends_at: picked.ends_at,
+        }
+      : undefined;
+  return (
+    <JobForm
+      key={picked?.key ?? 'einsatz'}
+      monday={monday}
+      day={editing.day}
+      job={editing.job}
+      preset={jobPreset}
+      ws={ws}
+      absences={absences}
+      sites={sites}
+      switcher={switcher}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+/** Ein Termin im Plan: was, wann, wo, wer */
+function TerminCard({
+  termin,
+  me,
+  nameOf,
+  fullName,
+  absences,
+  onPress,
+}: {
+  termin: TerminJob;
+  me: string;
+  nameOf: (id: string) => string;
+  fullName: (id: string) => string;
+  absences: TeamAbsence[];
+  onPress: () => void;
+}) {
+  const { hovered, hoverProps } = useHover();
+  const absent = termin.members.filter((m) => absentOn(absences, m, termin.day));
+  const time = planTimeLabel(termin);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Termin ${termin.title}, ${time}, ${termin.members.map(nameOf).join(', ')}`}
+      {...hoverProps}
+      style={[styles.job, styles.termin, hovered && styles.jobHover]}>
+      <View style={styles.jobHead}>
+        <CalendarClock size={14} color={TERMIN_COLOR} />
+        <Text style={styles.terminTag}>Termin</Text>
+        <Text style={styles.jobTitle} numberOfLines={1}>
+          {termin.title}
+        </Text>
+        <Text style={styles.jobTime}>{time}</Text>
+      </View>
+      {!!termin.location && (
+        <View style={styles.orderLine}>
+          <MapPin size={13} color={Colors.textMuted} />
+          <Text style={styles.jobMuted} numberOfLines={1}>
+            {termin.location}
+          </Text>
+        </View>
+      )}
+      <View style={styles.crew}>
+        {termin.members.map((m) => (
+          <View key={m} style={styles.person}>
+            <PersonDot name={fullName(m)} size={22} />
+            <Text style={[styles.personName, m === me && styles.mine]} numberOfLines={1}>
+              {nameOf(m)}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {!!termin.note && <Text style={styles.jobNote}>{termin.note}</Text>}
+      {absent.length > 0 && (
+        <View style={styles.warn}>
+          <TriangleAlert size={12} color={Colors.danger} />
+          <Text style={styles.warnText}>
+            {absent.map(nameOf).join(', ')} {absent.length === 1 ? 'ist' : 'sind'} an diesem Tag abwesend
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+/**
+ * Termin anlegen oder ändern und Leuten geben (Mitarbeiter, Mitgründer, auch dir selbst).
+ * Gespeichert wird ein normaler Termin (Tabelle appointments) – er steht auch unter „Termine“.
+ */
+function TerminForm({
+  monday,
+  day,
+  termin,
+  preset,
+  fromCalendar,
+  absences,
+  switcher,
+  onClose,
+  onSaved,
+}: {
+  monday: string;
+  day: string;
+  /** vorhandener Termin (ändern bzw. aus dem Kalender vergeben) */
+  termin?: TerminJob;
+  /** neuer Termin mit Vorgaben aus dem Kalender (z. B. Erstgespräch eines Auftrags) */
+  preset?: TerminPreset;
+  /** aus dem Kalender übernommen */
+  fromCalendar?: boolean;
+  absences: TeamAbsence[];
+  switcher?: ReactNode;
+  onClose: () => void;
+  onSaved: (info: string) => void;
+}) {
+  const { team } = useTeam();
+  const members = useMemo(() => team?.members ?? [], [team?.members]);
+  const { createAppointment, updateAppointment, deleteAppointment } = useAppointments();
+  const from = termin ?? preset;
+  const [title, setTitle] = useState(from?.title ?? '');
+  const [location, setLocation] = useState(from?.location ?? '');
+  // Ehemalige Mitglieder fallen beim Speichern raus
+  const [people, setPeople] = useState<string[]>(() => (termin?.members ?? []).filter((id) => members.some((m) => m.id === id)));
+  const [date, setDate] = useState(from?.day ?? day);
+  const [allDay, setAllDay] = useState(from?.all_day ?? false);
+  const [start, setStart] = useState(from && !from.all_day ? from.starts_at : '09:00');
+  const [end, setEnd] = useState(from && !from.all_day ? from.ends_at : '10:00');
+  const [note, setNote] = useState(from?.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? '?';
+  const toggle = (id: string) => setPeople((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const changeStart = (next: string) => {
+    // Ende mitschieben, damit die Dauer bleibt
+    setEnd(moveEnd(start, end, next));
+    setStart(next);
+  };
+  const absentPeople = people
+    .map((p) => ({ p, a: absentOn(absences, p, date) }))
+    .filter((x) => x.a && x.a.status !== 'abgelehnt');
+
+  const save = async () => {
+    if (!title.trim()) return setError('Bitte schreib kurz, was für ein Termin es ist – z. B. „Besichtigung bei Müller“.');
+    if (!people.length) return setError('Bitte wähle, wer den Termin übernimmt.');
+    const times = terminTimes(date, start, end, allDay);
+    if (!times) return setError('Das Ende muss nach dem Beginn liegen.');
+    setBusy(true);
+    setError(null);
+    const input = {
+      title: title.trim(),
+      ...times,
+      location: location.trim() || null,
+      notes: note.trim() || null,
+      assignees: people,
+    };
+    const r = termin ? await updateAppointment(termin.id, input) : await createAppointment({ ...input, customer_id: preset?.customer_id ?? null });
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    playSound('check');
+    const who = people.map(nameOf).join(', ');
+    onSaved(
+      fromCalendar
+        ? `Termin übernommen – ${who} ${people.length === 1 ? 'hat' : 'haben'} ihn jetzt im Arbeitsplan.`
+        : termin
+          ? 'Termin geändert.'
+          : `Termin für ${who} eingetragen – er steht auch unter Termine.`,
+    );
+  };
+
+  const remove = async () => {
+    if (!termin) return;
+    setBusy(true);
+    const r = await deleteAppointment(termin.id);
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    onSaved('Termin gelöscht – auch unter Termine.');
+  };
+
+  return (
+    <View style={styles.form}>
+      <Text style={styles.formTitle}>
+        {fromCalendar ? 'Termin übernehmen' : termin ? 'Termin ändern' : 'Neuer Termin'} · {dayLabel(date, true)}
+      </Text>
+      {switcher}
+
+      <TextField label="Was für ein Termin?" value={title} onChangeText={setTitle} placeholder="z. B. Besichtigung bei Müller" maxLength={200} />
+
+      <Text style={styles.formLabel}>Wer übernimmt den Termin? · {people.length ? `${people.length} ausgewählt` : 'mehrere möglich'}</Text>
+      <View style={styles.chips}>
+        {members.map((m) => (
+          <Chip key={m.id} label={m.name} active={people.includes(m.id)} onPress={() => toggle(m.id)} />
+        ))}
+      </View>
+
+      {absentPeople.length > 0 && (
+        <Notice tone="info">
+          {absentPeople
+            .map((x) => `${nameOf(x.p)} ist am ${dayLabel(date)} abwesend (${KIND_LABEL[x.a!.kind]}${x.a!.status === 'offen' ? ', beantragt' : ''})`)
+            .join('\n')}
+        </Notice>
+      )}
+
+      <Text style={styles.formLabel}>An welchem Tag?</Text>
+      <View style={styles.chips}>
+        {weekDays(monday).map((d) => (
+          <Chip key={d} label={dayLabel(d)} active={date === d} onPress={() => setDate(d)} />
+        ))}
+      </View>
+
+      <Text style={styles.formLabel}>Zeit</Text>
+      <View style={styles.chips}>
+        <Chip label="Mit Uhrzeit" active={!allDay} onPress={() => setAllDay(false)} />
+        <Chip label="Ganztägig" active={allDay} onPress={() => setAllDay(true)} />
+      </View>
+      {!allDay && (
+        <View style={styles.times}>
+          <View style={styles.flex}>
+            <TimeField label="Von" value={start} onChange={changeStart} />
+          </View>
+          <View style={styles.flex}>
+            <TimeField label="Bis" value={end} onChange={setEnd} />
+          </View>
+        </View>
+      )}
+
+      <TextField label="Ort / Adresse (optional)" value={location} onChangeText={setLocation} placeholder="Straße, Ort" maxLength={500} />
+      <TextField label="Notiz (optional)" value={note} onChangeText={setNote} placeholder="z. B. Unterlagen mitnehmen, vorher anrufen" maxLength={2000} />
+      {!!error && <Notice tone="error">{error}</Notice>}
+      <View style={styles.formButtons}>
+        <Button label="Speichern" onPress={() => void save()} loading={busy} style={styles.flex} />
+        <Button label="Abbrechen" variant="secondary" onPress={onClose} style={styles.flex} />
+      </View>
+      {!!termin && !fromCalendar && (
+        <Pressable onPress={() => void remove()} accessibilityRole="button" style={styles.removeLink} disabled={busy}>
+          <Text style={styles.removeText}>Termin löschen</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 /** Einsatz anlegen oder ändern: Ort, Leute, Teamleiter, Zeit – neu auch für mehrere Tage */
 function JobForm({
   monday,
   day,
   job,
+  preset,
   ws,
   absences,
   sites,
+  switcher,
   onClose,
   onSaved,
 }: {
   monday: string;
   day: string;
   job?: Job;
+  /** neuer Einsatz mit Vorgaben aus dem Kalender (Ausführung eines Auftrags) */
+  preset?: JobPreset;
   ws: string;
   absences: TeamAbsence[];
   sites: { site: string; address: string | null }[];
+  switcher?: ReactNode;
   onClose: () => void;
   onSaved: (info: string) => void;
 }) {
   const { team } = useTeam();
   const members = team?.members ?? [];
-  const [site, setSite] = useState(job?.site ?? '');
-  const [address, setAddress] = useState(job?.address ?? '');
+  const [site, setSite] = useState(job?.site ?? preset?.site ?? '');
+  const [address, setAddress] = useState(job?.address ?? preset?.address ?? '');
   const [people, setPeople] = useState<string[]>(job?.members ?? []);
   const [lead, setLead] = useState<string | null>(job?.lead ?? null);
-  const [orderId, setOrderId] = useState<string | null>(job?.order_id ?? null);
+  const [orderId, setOrderId] = useState<string | null>(job?.order_id ?? preset?.order_id ?? null);
   const [orderQuery, setOrderQuery] = useState('');
   const { orders, customerById } = useCrm();
   const orderChoices = useMemo(
@@ -775,8 +1224,8 @@ function JobForm({
     if (!address.trim() && customer?.address) setAddress(customer.address);
   };
   const [days, setDays] = useState<string[]>([day]);
-  const [start, setStart] = useState(job ? timeLabel(job.starts_at) : '07:00');
-  const [end, setEnd] = useState(job ? timeLabel(job.ends_at) : '16:00');
+  const [start, setStart] = useState(job ? timeLabel(job.starts_at) : (preset?.starts_at ?? '07:00'));
+  const [end, setEnd] = useState(job ? timeLabel(job.ends_at) : (preset?.ends_at ?? '16:00'));
   const [note, setNote] = useState(job?.note ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -850,6 +1299,7 @@ function JobForm({
       <Text style={styles.formTitle}>
         {job ? 'Einsatz ändern' : 'Neuer Einsatz'} · {dayLabel(job?.day ?? day, true)}
       </Text>
+      {switcher}
 
       <TextField label="Ort / Baustelle (optional)" value={site} onChangeText={setSite} placeholder="z. B. Baustelle Müller" maxLength={160} />
       {sites.length > 0 && (
@@ -1084,6 +1534,9 @@ const styles = StyleSheet.create({
   jobHours: { color: Colors.textFaint, fontSize: 12.5 },
   jobMuted: { color: Colors.textMuted, fontSize: 13 },
   jobNote: { color: Colors.textMuted, fontSize: 13, fontStyle: 'italic' },
+  termin: { borderLeftWidth: 3, borderLeftColor: TERMIN_COLOR },
+  terminTag: { color: TERMIN_COLOR, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.4, textTransform: 'uppercase' },
+  kindHint: { color: Colors.textFaint, fontSize: 12.5, lineHeight: 17 },
   crew: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   person: {
     flexDirection: 'row',
@@ -1131,6 +1584,7 @@ const styles = StyleSheet.create({
   paperNone: { color: PAPER_MUTED, fontSize: 13, fontStyle: 'italic', marginLeft: 10 },
   paperJob: { flexDirection: 'row', gap: Spacing.md, paddingVertical: 6, paddingHorizontal: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D9D9DE' },
   paperJobMine: { backgroundColor: accentAlpha(0.14), borderRadius: 8, borderBottomWidth: 0 },
+  paperTermin: { borderLeftWidth: 3, borderLeftColor: TERMIN_COLOR },
   paperTime: { color: PAPER_INK, fontSize: 13.5, fontWeight: '700', width: 112, fontVariant: ['tabular-nums'] },
   paperSite: { color: PAPER_INK, fontSize: 14, fontWeight: '700' },
   paperMuted: { color: PAPER_MUTED, fontSize: 12.5 },

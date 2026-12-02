@@ -38,7 +38,10 @@ export function PlanProvider({ userId, children }: { userId: string; children: R
       return;
     }
     setMissing(false);
-    setInfo(parsePlan(data));
+    // Unverändert (z. B. beim Nachsehen nach einer Zahlung): kein neues Objekt – sonst zeichnet die
+    // ganze App neu, auch mitten in der „Kauf abgeschlossen“-Animation
+    const next = parsePlan(data);
+    setInfo((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [userId]);
 
   useEffect(() => {
@@ -89,6 +92,11 @@ export function PlanProvider({ userId, children }: { userId: string; children: R
     [info, missing, pro, admin, source, load],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** Wie usePlan, aber ohne Fehler außerhalb des PlanProviders (z. B. Luna auf der Anmeldeseite) */
+export function usePlanMaybe(): State | null {
+  return useContext(Ctx);
 }
 
 export function usePlan(): State {

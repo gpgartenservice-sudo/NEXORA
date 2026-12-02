@@ -179,3 +179,40 @@ export function shadeHex(hex: string, f: number): string {
   const [r, g, b] = rgbOf(hex);
   return f <= 1 ? toHex([r * f, g * f, b * f]) : toHex([r + (255 - r) * (f - 1), g + (255 - g) * (f - 1), b + (255 - b) * (f - 1)]);
 }
+
+// ---------------------------------------------------------------------------
+// Luna je nach Abo („Luna steigt auf“): Material + Himmelskörper + Rolle.
+// Kommt automatisch vom Abo, kann man nicht im Design auswählen. Jede Stufe hat alles der
+// Stufe darunter und legt etwas drauf.
+// ---------------------------------------------------------------------------
+
+export type LunaTier = 'free' | 'pro' | 'business' | 'teams';
+
+const TIER_ORDER: LunaTier[] = ['free', 'pro', 'business', 'teams'];
+
+/** Stufe aus dem Abo (my_plan). Testphase = Pro-Optik, damit man sieht, was Pro bringt. */
+export function lunaTierOf(plan: string | null | undefined): LunaTier {
+  if (plan === 'pro' || plan === 'trial') return 'pro';
+  if (plan === 'business' || plan === 'teams') return plan;
+  return 'free';
+}
+
+/** Hat die Stufe mindestens `min`? (z. B. Ring ab Business) */
+export const tierAtLeast = (tier: LunaTier, min: LunaTier) => TIER_ORDER.indexOf(tier) >= TIER_ORDER.indexOf(min);
+
+/** Lunas Rolle je Abo – steht als Abzeichen unter ihrem Namen */
+export const LUNA_ROLES: Record<LunaTier, string> = {
+  free: 'Starthelferin',
+  pro: 'Assistentin',
+  business: 'Büroleitung',
+  teams: 'Teamleiterin',
+};
+
+/**
+ * Verwandlung nach dem Kauf: von welcher Optik aus? Bisher bezahlte, niedrigere Stufe
+ * (Pro → Business), sonst von Gratis aus – auch nach der Testphase, damit man sieht, was dazukommt.
+ */
+export function upgradeFrom(before: string | null | undefined, to: LunaTier): LunaTier {
+  if ((before === 'pro' || before === 'business') && TIER_ORDER.indexOf(before) < TIER_ORDER.indexOf(to)) return before;
+  return 'free';
+}

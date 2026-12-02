@@ -5,6 +5,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { GlassBackdrop, glassSurface } from '@/components/ui/glass';
+import { useTeam } from '@/features/team/team-provider';
 import { useHover } from '@/hooks/use-hover';
 
 import { KIND_LABEL, mapUrl, timeLabel, type CalendarEvent } from './appointment-logic';
@@ -60,6 +61,9 @@ export function EventChip({ event: e, overlap }: { event: CalendarEvent; overlap
 export function EventRow({ event: e, overlap }: { event: CalendarEvent; overlap?: boolean }) {
   const { hovered, hoverProps } = useHover();
   const [note, setNote] = useState<string | null>(null);
+  const { team } = useTeam();
+  // im Arbeitsplan an Leute im Team gegeben
+  const assigned = (e.assignees ?? []).map((id) => team?.members.find((m) => m.id === id)?.name ?? 'Ehemaliges Mitglied');
   return (
     <View style={[styles.row, glassSurface, hovered && styles.rowHover]} {...hoverProps} testID="event-row">
       <GlassBackdrop radius={Radius.md} />
@@ -89,6 +93,7 @@ export function EventRow({ event: e, overlap }: { event: CalendarEvent; overlap?
             {e.title}
           </Text>
           {!!e.customerName && <Text style={styles.sub}>{e.customerName}</Text>}
+          {assigned.length > 0 && <Text style={styles.sub}>Übernimmt: {assigned.join(', ')}</Text>}
         </View>
       </Pressable>
       <View style={styles.actions}>

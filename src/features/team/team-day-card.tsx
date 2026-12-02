@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { ArrowRight, CalendarClock, CheckCircle2, MessagesSquare, UserCheck } from 'lucide-react-native';
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
+import { useAppointments } from '@/features/appointments/appointments-provider';
 import { useHover } from '@/hooks/use-hover';
 import { supabase } from '@/lib/supabase';
 
@@ -16,8 +17,9 @@ import {
   KIND_LABEL,
   myPlanJobs,
   parsePlanSnapshot,
+  planTimeLabel,
   SHIFT_COLUMNS,
-  shiftLabel,
+  terminJobs,
   weekStart,
   type Shift,
   type TeamAbsence,
@@ -26,7 +28,7 @@ import {
 import { useTeamHub } from './team-hub-provider';
 import { useAccess, useTeam } from './team-provider';
 
-/** Eigener Einsatz (aus dem Plan – Mitarbeiter: aus dem fertigen Plan) */
+/** Eigener Einsatz oder Termin (aus dem Plan – Mitarbeiter: aus dem fertigen Plan) */
 type MyJob = {
   day: string;
   starts_at: string;
@@ -36,7 +38,14 @@ type MyJob = {
   lead: boolean;
   crew: number;
   order_id?: string | null;
+  kind?: 'termin';
+  title?: string;
+  all_day?: boolean;
 };
+
+const when = (j: MyJob) => (j.kind === 'termin' ? `Termin ${planTimeLabel(j)}` : planTimeLabel(j));
+const byTime = (a: MyJob, b: MyJob) =>
+  a.day.localeCompare(b.day) || (a.all_day ? '' : a.starts_at).localeCompare(b.all_day ? '' : b.starts_at);
 
 type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
@@ -54,6 +63,17 @@ export function TeamDayCard() {
   const [away, setAway] = useState<TeamAbsence[]>([]);
   const today = dayIso(new Date());
   const hr = access.hr;
+  // Leitung: eigene Termine direkt aus dem Kalender (Mitarbeiter: aus dem fertigen Plan)
+  const { appointments } = useAppointments();
+  const myTermine = useMemo<MyJob[]>(
+    () =>
+      hr && me
+        ? terminJobs(appointments, today, addDays(today, 13))
+            .filter((t) => t.members.includes(me))
+            .map((t) => ({ ...t, site: t.title, kind: 'termin' as const, lead: false, crew: t.members.length }))
+        : [],
+    [hr, me, appointments, today],
+  );
 
   useEffect(() => {
     if (!access.inTeam || !ws || !me) return;
@@ -89,8 +109,8 @@ export function TeamDayCard() {
                   .map((r) => parsePlanSnapshot(r.snapshot))
                   .flatMap((p) => (p ? myPlanJobs(p, me) : []))
                   .filter((j) => j.day >= today && j.day <= until)
-                  .sort((a, b) => a.day.localeCompare(b.day) || a.starts_at.localeCompare(b.starts_at))
-                  .map<MyJob>((j) => ({ ...j, lead: j.lead === me, crew: j.members.length })),
+                  .map<MyJob>((j) => ({ ...j, site: j.kind === 'termin' ? (j.title ?? 'Termin') : j.site, lead: j.lead === me, crew: j.members.length }))
+                  .sort(byTime),
           );
     void Promise.all([mine, supabase.rpc('team_absences', { p_from: today, p_to: today })]).then(([jobs, a]) => {
       if (!alive) return;
@@ -104,8 +124,9 @@ export function TeamDayCard() {
 
   if (!access.inTeam || shifts === null) return null;
 
-  const todays = shifts.filter((s) => s.day === today);
-  const next = shifts.find((s) => s.day > today);
+  const all = hr ? [...shifts, ...myTermine].sort(byTime) : shifts;
+  const todays = all.filter((s) => s.day === today);
+  const next = all.find((s) => s.day > today);
   const where = (j: MyJob) => [j.site, j.lead && (j.crew > 1 || j.order_id) ? 'du bist Teamleiter' : null].filter(Boolean).join(' · ');
   // Teamleiter mit Auftrag heute: zum Abhaken in den Plan
   const leadOrder = todays.some((j) => j.lead && j.order_id);
@@ -115,12 +136,14 @@ export function TeamDayCard() {
   const headline = meAway
     ? `Heute: ${KIND_LABEL[meAway.kind]}`
     : todays.length
-      ? `Heute ${todays.map(shiftLabel).join(' und ')}`
+      ? `Heute ${todays.map(when).join(' und ')}`
       : 'Heute kein Einsatz';
   const sub = [
     ...todays.map(where),
     todays.find((s) => s.note)?.note,
-    !todays.length && next ? `Nächster Einsatz: ${dayLabel(next.day)} · ${shiftLabel(next)}${next.site ? ` · ${next.site}` : ''}` : null,
+    !todays.length && next
+      ? `${next.kind === 'termin' ? 'Nächster Termin' : 'Nächster Einsatz'}: ${dayLabel(next.day)} · ${planTimeLabel(next)}${next.site ? ` · ${next.site}` : ''}`
+      : null,
   ]
     .filter(Boolean)
     .join(' · ');

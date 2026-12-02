@@ -129,3 +129,20 @@ test('Server sagt „nur mit Pro“ (Datenbank PT402 bzw. Text)', async () => {
   assert.equal(isProRequired(null), false);
   assert.match(proRequiredText('dunning'), /^„1\. Mahnung und letzte Mahnung“ gibt es mit Lunaxora Pro\./);
 });
+
+test('Nach dem Bezahlen: neuer bezahlter Tarif startet die Animation', async () => {
+  const { paidSince, isPaidTier, toPayResult } = await import('../../src/features/plan/plan-logic.ts');
+  assert.equal(paidSince(null, 'pro'), null, 'ohne geöffnete Bezahlseite nichts');
+  assert.equal(paidSince({ before: 'trial', interval: 'month' }, 'trial'), null, 'Zahlung noch nicht angekommen');
+  assert.equal(paidSince({ before: 'free', interval: 'month' }, 'free'), null);
+  assert.deepEqual(paidSince({ before: 'trial', interval: 'month' }, 'pro'), { plan: 'pro', interval: 'month', before: 'trial' });
+  assert.deepEqual(paidSince({ before: null, interval: 'year' }, 'teams'), { plan: 'teams', interval: 'year', before: null });
+  assert.deepEqual(paidSince({ before: 'pro', interval: 'year' }, 'business'), { plan: 'business', interval: 'year', before: 'pro' }, 'Wechsel Pro → Business');
+  assert.equal(paidSince({ before: 'pro', interval: 'month' }, 'pro'), null, 'war schon Pro');
+  assert.equal(isPaidTier('trial'), false);
+  assert.equal(isPaidTier('business'), true);
+  assert.equal(toPayResult('ok'), 'ok');
+  assert.equal(toPayResult('abbruch'), 'abbruch');
+  assert.equal(toPayResult(undefined), 'closed');
+  assert.equal(toPayResult('irgendwas'), 'closed');
+});

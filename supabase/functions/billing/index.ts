@@ -314,7 +314,8 @@ async function checkout(user: User, body: Record<string, unknown>, deps: Deps): 
       deps,
       'POST',
       'customers',
-      { ...(user.email ? { email: user.email } : {}), 'metadata[user_id]': user.id, preferred_locales: 'de' },
+      // preferred_locales ist bei Stripe eine Liste – als „preferred_locales=de“ kommt „Invalid array“ zurück
+      { ...(user.email ? { email: user.email } : {}), 'metadata[user_id]': user.id, 'preferred_locales[0]': 'de' },
       `customer-${user.id}`,
     );
     customer = created.id;

@@ -210,3 +210,33 @@ export function quotaExceededText(kind: QuotaKind, plan: unknown, limit: unknown
 export function formatPrice(n: number): string {
   return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
 }
+
+// ---------------------------------------------------------------------------
+// Nach dem Bezahlen (Stripe-Fenster der Mac-App, Browser-Tab, App Store / Google Play)
+// ---------------------------------------------------------------------------
+
+export const isPaidTier = (plan: string | null | undefined): plan is PaidTier =>
+  plan === 'pro' || plan === 'business' || plan === 'teams';
+
+/**
+ * Wurde gerade bezahlt? Bezahlter Tarif, der nach dem Öffnen der Bezahlseite neu da ist
+ * (vorher keiner oder ein anderer) – dann läuft die „Kauf abgeschlossen“-Animation.
+ */
+export function paidSince(
+  pending: { before: string | null; interval: 'month' | 'year' } | null,
+  plan: string | null | undefined,
+): { plan: PaidTier; interval: 'month' | 'year'; before: string | null } | null {
+  if (!pending || !isPaidTier(plan) || plan === pending.before) return null;
+  return { plan, interval: pending.interval, before: pending.before };
+}
+
+/**
+ * Wie es im Bezahlfenster der Mac-App ausging: ok = bezahlt, abbruch = abgebrochen,
+ * portal = Kundenportal verlassen, closed = Fenster von Hand geschlossen.
+ * Web-App (Tab) und ältere Mac-Apps melden nichts – dort lädt die App beim Zurückkommen neu.
+ */
+export type PayResult = 'ok' | 'abbruch' | 'portal' | 'closed';
+const PAY_RESULTS: PayResult[] = ['ok', 'abbruch', 'portal', 'closed'];
+/** Rückmeldung des Bezahlfensters prüfen – Unbekanntes zählt wie „Fenster geschlossen“ */
+export const toPayResult = (value: unknown): PayResult =>
+  PAY_RESULTS.includes(value as PayResult) ? (value as PayResult) : 'closed';

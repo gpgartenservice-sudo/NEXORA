@@ -474,6 +474,7 @@ export type PlanJob = {
   starts_at: string;
   ends_at: string;
   site: string | null;
+  /** bei Terminen: der Ort des Termins */
   address: string | null;
   note: string | null;
   lead: string | null;
@@ -481,6 +482,12 @@ export type PlanJob = {
   /** nur bei Einsätzen mit Auftrag (so bleiben ältere Pläne unverändert) */
   order_id?: string;
   order_title?: string;
+  /** nur bei Terminen (Skript 20261209090000_termine_zuweisen.sql) – fehlt = Einsatz */
+  kind?: 'termin';
+  /** Was für ein Termin, z. B. „Besichtigung bei Müller“ */
+  title?: string;
+  /** ganztägiger Termin */
+  all_day?: true;
 };
 export type PlanDay = { day: string; holiday: string | null; jobs: PlanJob[]; away: string[] };
 export type PlanSnapshot = {
@@ -503,12 +510,14 @@ export function planSnapshot(
   names: Map<string, string> | Record<string, string>,
   /** Titel eines Auftrags (für Einsätze mit Auftrag) */
   orderTitle: (id: string) => string | null = () => null,
+  /** Termine mit zugewiesenen Leuten (terminJobs) */
+  termine: TerminJob[] = [],
 ): PlanSnapshot {
   const nameOf = (id: string) => (names instanceof Map ? names.get(id) : names[id]) ?? 'Ehemaliges Mitglied';
   const jobs = groupJobs(shifts.filter((s) => s.day >= monday && s.day <= addDays(monday, 6)));
   const people: Record<string, string> = {};
   const days = weekDays(monday).map((day) => {
-    const dayJobs = jobs
+    const einsaetze = jobs
       .filter((j) => j.day === day)
       .map<PlanJob>((j) => ({
         starts_at: timeLabel(j.starts_at),
@@ -520,6 +529,9 @@ export function planSnapshot(
         members: j.members,
         ...(j.order_id ? { order_id: j.order_id, order_title: orderTitle(j.order_id) ?? 'Auftrag' } : {}),
       }));
+    const dayTermine = termine.filter((t) => t.day === day).map(terminPlanJob);
+    // ohne Termine genau wie bisher (ältere Pläne gelten weiter als „unverändert“)
+    const dayJobs = dayTermine.length ? sortPlanJobs([...einsaetze, ...dayTermine]) : einsaetze;
     const away = [...new Set(absences.filter((a) => a.starts_on <= day && a.ends_on >= day).map((a) => a.member_id))];
     for (const id of [...dayJobs.flatMap((j) => j.members), ...away]) people[id] = nameOf(id);
     return { day, holiday: holidayName(day), jobs: dayJobs, away };
@@ -555,6 +567,7 @@ export function parsePlanSnapshot(raw: unknown): PlanSnapshot | null {
         lead: str(j.lead),
         members: Array.isArray(j.members) ? j.members.filter((m): m is string => typeof m === 'string') : [],
         ...(str(j.order_id) ? { order_id: str(j.order_id)!, order_title: str(j.order_title) ?? 'Auftrag' } : {}),
+        ...(j.kind === 'termin' ? { kind: 'termin' as const, title: str(j.title) ?? 'Termin', ...(j.all_day === true ? { all_day: true as const } : {}) } : {}),
       });
     }
     days.push({
@@ -565,6 +578,222 @@ export function parsePlanSnapshot(raw: unknown): PlanSnapshot | null {
     });
   }
   return { v: 1, week: r.week, people, days };
+}
+
+// ---------------------------------------------------------------------------
+// Termine im Arbeitsplan: echte Termine (Tabelle appointments) mit zugewiesenen Leuten
+// (Skript 20261209090000_termine_zuweisen.sql) – sie stehen auch im Kalender unter „Termine“
+// ---------------------------------------------------------------------------
+
+/** Was der Arbeitsplan von einem Termin braucht (Zeilen aus appointments) */
+export type TeamTermin = {
+  id: string;
+  title: string;
+  /** ISO-Zeitpunkt */
+  starts_at: string;
+  ends_at: string | null;
+  all_day: boolean;
+  location: string | null;
+  notes: string | null;
+  /** member_ids – leer = Termin gehört niemandem im Plan */
+  assignees?: string[] | null;
+};
+
+/** Ein Termin im Arbeitsplan (lokale Zeit) */
+export type TerminJob = {
+  /** „t:<Termin-ID>“ */
+  key: string;
+  id: string;
+  day: string;
+  /** HH:MM */
+  starts_at: string;
+  ends_at: string;
+  all_day: boolean;
+  title: string;
+  location: string | null;
+  note: string | null;
+  members: string[];
+};
+
+/** Dauer, wenn ein Termin kein Ende hat (wie im Kalender) */
+const TERMIN_MINUTES = 60;
+const localTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+/** Termine mit zugewiesenen Leuten zwischen from und to (JJJJ-MM-TT), ganztägige zuerst, dann nach Beginn */
+export function terminJobs(list: TeamTermin[], from: string, to: string): TerminJob[] {
+  const out: TerminJob[] = [];
+  for (const a of list) {
+    const members = [...new Set((a.assignees ?? []).filter((m): m is string => typeof m === 'string' && !!m))];
+    if (!members.length) continue;
+    const start = new Date(a.starts_at);
+    if (Number.isNaN(start.getTime())) continue;
+    const day = dayIso(start);
+    if (day < from || day > to) continue;
+    const endMs = a.ends_at ? new Date(a.ends_at).getTime() : NaN;
+    const end = Number.isNaN(endMs) || endMs <= start.getTime() ? new Date(start.getTime() + TERMIN_MINUTES * 60_000) : new Date(endMs);
+    out.push({
+      key: `t:${a.id}`,
+      id: a.id,
+      day,
+      starts_at: a.all_day ? '00:00' : localTime(start),
+      ends_at: a.all_day ? '00:00' : localTime(end),
+      all_day: !!a.all_day,
+      title: a.title.trim() || 'Termin',
+      location: a.location?.trim() || null,
+      note: a.notes?.trim() || null,
+      members,
+    });
+  }
+  return out.sort(
+    (x, y) =>
+      x.day.localeCompare(y.day) ||
+      Number(y.all_day) - Number(x.all_day) ||
+      x.starts_at.localeCompare(y.starts_at) ||
+      x.title.localeCompare(y.title, 'de'),
+  );
+}
+
+/** Termin für den festgehaltenen Plan */
+function terminPlanJob(t: TerminJob): PlanJob {
+  return {
+    starts_at: t.starts_at,
+    ends_at: t.ends_at,
+    site: null,
+    address: t.location,
+    note: t.note,
+    lead: null,
+    members: t.members,
+    kind: 'termin',
+    title: t.title,
+    ...(t.all_day ? { all_day: true as const } : {}),
+  };
+}
+
+/** Einträge eines Tages: ganztägige Termine zuerst, dann nach Beginn (gleiche Zeit: Einsatz vor Termin) */
+function sortPlanJobs(jobs: PlanJob[]): PlanJob[] {
+  const rank = (j: PlanJob) => (j.all_day ? '' : j.starts_at);
+  return jobs
+    .map((j, i) => ({ j, i }))
+    .sort((a, b) => rank(a.j).localeCompare(rank(b.j)) || Number(a.j.kind === 'termin') - Number(b.j.kind === 'termin') || a.i - b.i)
+    .map((x) => x.j);
+}
+
+/** Beginn und Ende eines Termins für die Tabelle appointments – null: Ende nicht nach dem Beginn */
+export function terminTimes(
+  day: string,
+  start: string,
+  end: string,
+  allDay: boolean,
+): { starts_at: string; ends_at: string | null; all_day: boolean } | null {
+  const at = (hm: string) => {
+    const d = parseDay(day);
+    const m = minutes(hm);
+    d.setHours(Math.floor(m / 60), m % 60, 0, 0);
+    return d;
+  };
+  if (allDay) return { starts_at: at('00:00').toISOString(), ends_at: null, all_day: true };
+  const s = at(start);
+  const e = at(end);
+  if (e.getTime() <= s.getTime()) return null;
+  return { starts_at: s.toISOString(), ends_at: e.toISOString(), all_day: false };
+}
+
+/** Ein Termin aus dem Kalender (wie buildEvents ihn liefert) – nur, was der Arbeitsplan braucht */
+export type CalendarEventLike = {
+  key: string;
+  kind: 'meeting' | 'execution' | 'appointment';
+  title: string;
+  /** ISO */
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string | null;
+  customerName: string | null;
+  orderId: string | null;
+  appointmentId: string | null;
+  done: boolean;
+  notes: string | null;
+  assignees?: string[];
+};
+
+/** Termin aus dem Kalender, den man im Arbeitsplan übernehmen kann (lokale Zeit) */
+export type CalendarPick = {
+  key: string;
+  kind: CalendarEventLike['kind'];
+  day: string;
+  /** HH:MM */
+  starts_at: string;
+  ends_at: string;
+  all_day: boolean;
+  title: string;
+  customerName: string | null;
+  location: string | null;
+  notes: string | null;
+  orderId: string | null;
+  appointmentId: string | null;
+};
+
+const PICK_KIND: Record<CalendarPick['kind'], string> = { appointment: 'Termin', meeting: 'Erstgespräch', execution: 'Ausführung' };
+
+/**
+ * Termine aus dem Kalender an diesem Tag, die noch nicht im Plan stehen: eigene Termine ohne Leute,
+ * Erstgespräche und Ausführungen von Aufträgen (ohne Einsatz an diesem Tag). Erledigte fallen weg.
+ */
+export function calendarPicks(events: CalendarEventLike[], day: string, plannedOrders: Iterable<string> = []): CalendarPick[] {
+  const planned = new Set(plannedOrders);
+  const out: CalendarPick[] = [];
+  for (const e of events) {
+    if (e.done) continue;
+    const start = new Date(e.start);
+    if (Number.isNaN(start.getTime()) || dayIso(start) !== day) continue;
+    if (e.appointmentId && e.assignees?.length) continue;
+    if (!e.appointmentId && e.orderId && planned.has(e.orderId)) continue;
+    const end = new Date(e.end);
+    const endOk = !Number.isNaN(end.getTime()) && end.getTime() > start.getTime();
+    out.push({
+      key: e.key,
+      kind: e.kind,
+      day,
+      starts_at: e.allDay ? '00:00' : localTime(start),
+      ends_at: e.allDay ? '00:00' : localTime(endOk ? end : new Date(start.getTime() + TERMIN_MINUTES * 60_000)),
+      all_day: e.allDay,
+      title: e.title.trim() || PICK_KIND[e.kind],
+      customerName: e.customerName,
+      location: e.location?.trim() || null,
+      notes: e.notes?.trim() || null,
+      orderId: e.orderId,
+      appointmentId: e.appointmentId,
+    });
+  }
+  return out.sort((a, b) => Number(b.all_day) - Number(a.all_day) || a.starts_at.localeCompare(b.starts_at) || a.title.localeCompare(b.title, 'de'));
+}
+
+/** „10:00 · Erstgespräch · Hecke schneiden · Müller“ */
+export function pickLabel(p: CalendarPick): string {
+  return [p.all_day ? 'Ganztägig' : p.starts_at, PICK_KIND[p.kind], p.title, p.customerName && p.customerName !== p.title ? p.customerName : null]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Überschrift eines Eintrags im fertigen Plan (Papier, Bild, PDF) */
+export function planJobTitle(j: Pick<PlanJob, 'kind' | 'title' | 'site' | 'members'>, nameOf: (id: string) => string): string {
+  if (j.kind === 'termin') return `Termin: ${j.title ?? 'Termin'}`;
+  return j.site ?? (j.members.length === 1 ? nameOf(j.members[0]) : 'Einsatz');
+}
+
+/** Leute dazuschreiben? Bei Terminen immer, bei Einsätzen mit Ort oder mehreren Leuten */
+export const planJobShowsCrew = (j: Pick<PlanJob, 'kind' | 'site' | 'members'>) => j.kind === 'termin' || !!j.site || j.members.length > 1;
+
+/** „08:00 – 16:30“ bzw. „Ganztägig“ */
+export const planTimeLabel = (j: { starts_at: string; ends_at: string; all_day?: boolean }) => (j.all_day ? 'Ganztägig' : shiftLabel(j));
+
+/** Neuer Beginn eines Termins: Ende so mitschieben, dass die Dauer bleibt (höchstens bis 23:59) */
+export function moveEnd(oldStart: string, oldEnd: string, newStart: string): string {
+  const before = minutes(oldEnd) - minutes(oldStart);
+  const s = minutes(newStart);
+  const e = Math.min(s + (before > 0 ? before : TERMIN_MINUTES), 23 * 60 + 59);
+  if (e <= s) return oldEnd;
+  return `${pad(Math.floor(e / 60))}:${pad(e % 60)}`;
 }
 
 /** Eigene Einsätze aus einem fertigen Plan (Start: „Dein Tag im Team“) */

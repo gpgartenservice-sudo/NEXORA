@@ -4,11 +4,12 @@ import { sellerName, type Seller } from '@/features/documents/document-logic';
 import type { LogoImage } from '@/features/documents/logo-logic';
 import { ACCENT, A4, drawLetterhead, INK, LINE, M, MUTED, safe, wrap } from '@/features/documents/pdf';
 
-import { crewLabel, dayLabel, isoWeek, rangeLabel, shiftLabel, stampLabel, type PlanSnapshot } from './staff-logic';
+import { crewLabel, dayLabel, isoWeek, planJobShowsCrew, planJobTitle, planTimeLabel, rangeLabel, stampLabel, type PlanSnapshot } from './staff-logic';
 
 /**
  * Fertiger Wochenplan als PDF: Briefkopf der Firma, dann Tag für Tag die Einsätze mit Zeit,
- * Ort, Leuten (Teamleiter markiert) und Notiz. Abwesende stehen ohne Grund drin.
+ * Ort, Leuten (Teamleiter markiert) und Notiz – und die Termine, die Leuten gegeben wurden.
+ * Abwesende stehen ohne Grund drin.
  */
 export type WorkPlanPdf = {
   plan: PlanSnapshot;
@@ -72,7 +73,7 @@ export async function renderWorkPlanPdf({ plan, seller, logo, version, published
     const note = j.note ? wrap(j.note, oblique, 9, bodyWidth) : [];
     const address = j.address ? wrap(j.address, regular, 9, bodyWidth) : [];
     const order = j.order_title && j.order_title !== j.site ? wrap(`Auftrag: ${j.order_title}`, regular, 9, bodyWidth) : [];
-    const showCrew = !!j.site || j.members.length > 1;
+    const showCrew = planJobShowsCrew(j);
     const height = 14 + (address.length + order.length) * 12 + (showCrew ? crew.length * 13 : 0) + note.length * 12 + 10;
     return { crew, note, address, order, showCrew, height };
   };
@@ -91,10 +92,10 @@ export async function renderWorkPlanPdf({ plan, seller, logo, version, published
       y -= 18;
     }
     for (const j of d.jobs) {
-      const title = j.site ?? (j.members.length === 1 ? nameOf(j.members[0]) : 'Einsatz');
+      const title = planJobTitle(j, nameOf);
       const { crew, note, address, order, showCrew, height } = layout(j);
       need(height);
-      text(page, shiftLabel(j), col.time, y, 10, bold);
+      text(page, planTimeLabel(j), col.time, y, 10, bold);
       text(page, title, col.body, y, 10.5, bold);
       y -= 14;
       for (const l of [...address, ...order]) {

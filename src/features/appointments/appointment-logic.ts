@@ -20,6 +20,8 @@ export type Appointment = {
   done: boolean;
   /** Arbeit draußen → Wetter-Hinweis (Skript 20261120090000_feinschliff.sql) */
   outdoor?: boolean | null;
+  /** Leute aus dem Team, die den Termin übernehmen (Arbeitsplan, Skript 20261209090000_termine_zuweisen.sql) */
+  assignees?: string[] | null;
   created_at: string;
   updated_at: string;
 };
@@ -43,6 +45,8 @@ export type CalendarEvent = {
   notes: string | null;
   /** draußen → Wetter beachten */
   outdoor: boolean;
+  /** im Arbeitsplan an diese Leute gegeben (member_ids) */
+  assignees?: string[];
 };
 
 type OrderLike = OrderFacts & {
@@ -74,6 +78,11 @@ export function buildEvents(
 ): CalendarEvent[] {
   const byId = new Map(customers.map((c) => [c.id, c]));
   const events: CalendarEvent[] = [];
+  // Erstgespräch, das im Arbeitsplan als Termin übernommen wurde (gleicher Kunde, gleiche Zeit): nur einmal zeigen
+  const minute = (iso: string | null | undefined) => Math.floor(toMs(iso) / MIN);
+  const taken = new Set(
+    appointments.filter((a) => a.customer_id && toIso(a.starts_at)).map((a) => `${a.customer_id}|${minute(a.starts_at)}`),
+  );
   for (const o of orders) {
     if (o.cancelled) continue;
     const c = byId.get(o.customer_id);
@@ -90,7 +99,7 @@ export function buildEvents(
     // ungültige Zeitstempel überspringen statt abzustürzen
     const meetingStart = toIso(o.meeting_at);
     const executionStart = toIso(o.execution_at);
-    if (meetingStart)
+    if (meetingStart && !taken.has(`${o.customer_id}|${minute(meetingStart)}`))
       events.push({
         ...base,
         key: `meeting-${o.id}`,
@@ -137,6 +146,7 @@ export function buildEvents(
       done: a.done,
       notes: a.notes,
       outdoor: !!a.outdoor,
+      ...(a.assignees?.length ? { assignees: a.assignees } : {}),
     });
   }
   return events.sort((a, b) => a.start.localeCompare(b.start) || Number(b.allDay) - Number(a.allDay));

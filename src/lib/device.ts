@@ -6,11 +6,15 @@ import { Platform } from 'react-native';
 import { unregisterPush } from '@/features/notifications/push';
 
 import { forgetAccount, switchToNextAccount } from './accounts';
+import { OPEN_DEVICE_STATUS, parseDeviceStatus, type DeviceKind, type DeviceStatus } from './device-logic';
 import { supabase } from './supabase';
 
+export * from './device-logic';
+
 /**
- * Dieses Gerät für „ein Handy + ein Computer gleichzeitig“ (Skripte 20261120090000_feinschliff.sql
- * und 20261124090000_zwei_geraete.sql): eine zufällige, dauerhafte Kennung pro Installation,
+ * Dieses Gerät für „ein Handy + ein Computer gleichzeitig“ (Skripte 20261120090000_feinschliff.sql,
+ * 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql): eine zufällige, dauerhafte
+ * Kennung pro Installation,
  * ein lesbarer Name und die Art (Handy oder Computer).
  */
 
@@ -49,17 +53,12 @@ export function deviceName(): string {
   return Device.deviceName || Device.modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android-Handy');
 }
 
-export type DeviceKind = 'phone' | 'computer';
-
 /** Handy (iPhone/Android, auch Handy-Browser) oder Computer (Mac-App, Browser am Computer) */
 export function deviceKind(): DeviceKind {
   if (Platform.OS !== 'web') return 'phone';
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   return /iPhone|iPad|Android/i.test(ua) ? 'phone' : 'computer';
 }
-
-/** „iPhone“ bzw. „Mac“ – so heißen die beiden Plätze in Hinweisen */
-export const KIND_LABEL: Record<DeviceKind, string> = { phone: 'iPhone', computer: 'Mac' };
 
 /** Nach dem Anmelden: dieses Gerät eintragen (klappt nur, wenn sein Platz frei ist – sonst zeigt die Sperre den Hinweis). */
 export async function claimThisDevice(): Promise<void> {
@@ -105,47 +104,6 @@ export async function signOutHere(): Promise<'switched' | 'signed-out'> {
   return 'signed-out';
 }
 
-export type AccountDevice = { kind: DeviceKind; name: string | null; seen: string | null; mine: boolean };
-
-export type DeviceStatus = {
-  active: boolean;
-  limited: boolean;
-  /** Name des Geräts, das den Platz belegt (wenn dieses gesperrt ist) */
-  other?: string | null;
-  otherKind?: DeviceKind;
-  /** angemeldete Geräte des Kontos (höchstens ein Handy und ein Computer) */
-  devices: AccountDevice[];
-};
-
-const OPEN: DeviceStatus = { active: true, limited: false, devices: [] };
-
-/** Antwort von device_status lesen (fehlerhafte Einträge auslassen) */
-export function parseDeviceStatus(raw: unknown): DeviceStatus {
-  if (!raw || typeof raw !== 'object') return OPEN;
-  const r = raw as Record<string, unknown>;
-  const kind = (v: unknown): DeviceKind | null => (v === 'phone' || v === 'computer' ? v : null);
-  const devices = (Array.isArray(r.devices) ? r.devices : []).flatMap((d): AccountDevice[] => {
-    const x = (d ?? {}) as Record<string, unknown>;
-    const k = kind(x.kind);
-    if (!k) return [];
-    return [
-      {
-        kind: k,
-        name: typeof x.name === 'string' ? x.name : null,
-        seen: typeof x.seen === 'string' ? x.seen : null,
-        mine: x.mine === true,
-      },
-    ];
-  });
-  return {
-    active: r.active !== false,
-    limited: r.limited === true,
-    other: typeof r.other === 'string' ? r.other : null,
-    otherKind: kind(r.other_kind) ?? undefined,
-    devices,
-  };
-}
-
 /** Darf dieses Gerät gerade? Fehlt das Skript oder ist das Netz weg: ja (nicht aussperren). */
 export async function checkThisDevice(): Promise<DeviceStatus> {
   try {
@@ -154,9 +112,52 @@ export async function checkThisDevice(): Promise<DeviceStatus> {
       p_kind: deviceKind(),
       p_name: deviceName(),
     });
-    if (error || !data) return OPEN;
+    if (error || !data) return OPEN_DEVICE_STATUS;
     return parseDeviceStatus(data);
   } catch {
-    return OPEN;
+    return OPEN_DEVICE_STATUS;
+  }
+}
+
+export type SignOutOtherResult = 'done' | 'none' | 'failed';
+
+/**
+ * Das andere Gerät des Kontos abmelden (z. B. vom Mac aus das iPhone). Es merkt das bei seiner
+ * nächsten Prüfung (spätestens nach einer Minute) und meldet sich selbst ab.
+ * 'none' = dort war gar kein Gerät mehr angemeldet.
+ */
+export async function signOutOtherDevice(kind: DeviceKind): Promise<SignOutOtherResult> {
+  try {
+    const { data, error } = await supabase.rpc('device_sign_out_other', { p_device: await deviceId(), p_kind: kind });
+    if (error) {
+      console.warn('[Gerät]', error);
+      return 'failed';
+    }
+    return data === true ? 'done' : 'none';
+  } catch (e) {
+    console.warn('[Gerät]', e);
+    return 'failed';
+  }
+}
+
+const NOTICE_KEY = 'nexora.signed-out-notice';
+
+/** Hinweis für die Anmeldeseite merken („Du wurdest von einem anderen Gerät abgemeldet …“) */
+export async function rememberSignedOutNotice(text: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(NOTICE_KEY, text);
+  } catch {
+    // dann eben ohne Hinweis
+  }
+}
+
+/** Gemerkten Hinweis einmal abholen (danach ist er weg) */
+export async function takeSignedOutNotice(): Promise<string | null> {
+  try {
+    const text = await AsyncStorage.getItem(NOTICE_KEY);
+    if (text) await AsyncStorage.removeItem(NOTICE_KEY);
+    return text || null;
+  } catch {
+    return null;
   }
 }
