@@ -41,6 +41,7 @@ import {
   vatSummary,
   yearTotals,
 } from '../finance/tax-logic';
+import { NOTE_KIND_LABEL, type Briefing, type CustomerNote } from '../crm/notes-logic';
 import { customerText, UNTRUSTED_NOTE } from './safety-logic';
 
 type CustomerLike = { id: string; name: string; company: string | null };
@@ -138,6 +139,8 @@ export type ContextInput = {
   /** Ausgaben (mit Kurzzeichen E1 …) und Posts (P1 …) zum Ändern/Löschen – siehe nexyExpenses/nexyPosts */
   expenseList?: Record<string, unknown>[];
   postList?: Record<string, unknown>[];
+  /** Kundenakten (Briefing, Verlauf) – siehe nexyCustomerFiles */
+  customerFiles?: Record<string, unknown>[];
   /** Steuer-Topf: % vom Gewinn (Firmendaten) */
   taxPercent?: number;
   today?: Date;
@@ -166,6 +169,7 @@ export function buildNexyContext({
   goals = [],
   expenseList = [],
   postList = [],
+  customerFiles = [],
   taxPercent = DEFAULT_RESERVE_PERCENT,
   today = new Date(),
 }: ContextInput) {
@@ -248,6 +252,15 @@ export function buildNexyContext({
       ...(c.company ? { firma: customerText(c.company) } : {}),
       auftraege: orders.filter((o) => o.customer_id === c.id).length,
     })),
+    ...(customerFiles.length
+      ? {
+          kundenakten: {
+            hinweis:
+              'Kundenakten der Kunden aus der Nachricht und mit Terminen in den nächsten 2 Tagen: Briefing (aus den Daten der App), „Wichtig zu wissen“ und die letzten Einträge im Verlauf. Für Gesprächsvorbereitung: das Wichtigste zuerst, kurz und konkret.',
+            akten: customerFiles,
+          },
+        }
+      : {}),
     auftraege: [...orders]
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
       .slice(0, 40)
@@ -336,6 +349,31 @@ export function buildNexyContext({
     }
   }
   return context;
+}
+
+/** Text kürzen (für Luna) */
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/**
+ * Kundenakten für Luna: Briefing-Zeilen und Gesprächstipps (ohne KI berechnet, siehe
+ * crm/notes-logic.ts), „Wichtig zu wissen“ und die letzten Einträge im Verlauf.
+ * Texte aus dem Verlauf schreibt das Team – sie stehen markiert als Daten da.
+ */
+export function nexyCustomerFiles(
+  files: { name: string; briefing: Briefing; history: Pick<CustomerNote, 'kind' | 'body' | 'created_at'>[] }[],
+): Record<string, unknown>[] {
+  return files.map((f) => ({
+    kunde: customerText(f.name),
+    ...(f.briefing.important ? { wichtig_zu_wissen: customerText(cut(f.briefing.important, 600)) } : {}),
+    ...(f.briefing.next ? { naechster_termin: `${f.briefing.next.when} – ${f.briefing.next.title}` } : {}),
+    briefing: f.briefing.lines.map((l) => l.text),
+    gespraechstipps: f.briefing.tips,
+    verlauf: f.history.slice(0, 5).map((n) => ({
+      datum: n.created_at.slice(0, 10),
+      art: NOTE_KIND_LABEL[n.kind],
+      text: customerText(cut(n.body, 400)),
+    })),
+  }));
 }
 
 const REPEAT_DE = { once: 'einmalig', monthly: 'monatlich', yearly: 'jährlich' } as const;

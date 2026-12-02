@@ -692,6 +692,38 @@ select count(*) from pg_policies where policyname like 'business_numbers_%';    
 
 Passwörter und PINs gehören auch hier nicht hin – die App warnt, wenn in Bezeichnung oder Notiz „Passwort“ oder „PIN“ steht.
 
+## 24. Kundenverlauf und Briefing (Kunden → Kundenakte)
+
+In der Kundenakte stehen jetzt oben ein **Briefing** und darunter der **Verlauf**:
+
+- **Briefing** (`src/features/crm/notes-logic.ts`, ohne KI): seit wann Kunde, Aufträge und Umsatz, nächster Termin, letzter Kontakt, offene Angebote (ab 7 Tagen ohne Antwort rot), offene/überfällige Rechnungen mit Mahnstand, Zahlverhalten – plus **Gesprächstipps**. Ganz oben „Wichtig zu wissen“ (das bisherige Feld `customers.notes`, im Formular umbenannt). Ohne Recht „Finanzen“ keine Beträge und Rechnungen. **Mit Luna vorbereiten** fragt Luna nach einer Gesprächsvorbereitung.
+- **Verlauf** (`customer-history.tsx`, `notes-api.ts`): Einträge als **Notiz**, **Anruf** oder **Gespräch**, neueste oben, im Team mit Namen. Ändern und löschen darf, wer den Eintrag geschrieben hat – oder Inhaber/Mitgründer.
+- Auf der Startseite (Heute & morgen) hat jeder Termin mit Kunde den Knopf **Briefing**, im Termin selbst **Briefing ansehen**.
+- **Luna** bekommt für Kunden aus der Nachricht und mit Terminen in den nächsten 2 Tagen die Kundenakte (Briefing, „Wichtig zu wissen“, letzte 5 Einträge) und kann mit der neuen Aktion `customer_note` selbst Einträge schreiben („war gerade bei Frau Berg, sie will …“).
+
+1. Skript [`migrations/20261212090000_kunden_verlauf.sql`](migrations/20261212090000_kunden_verlauf.sql) im SQL Editor ausführen (Voraussetzung: alle Skripte bis `20261211090000_nummern.sql`). Es legt die Tabelle `customer_notes` mit Row Level Security an (Firma = `user_id`; Kunde gelöscht → Verlauf weg; Termin gelöscht → Eintrag bleibt), Schreiben nur mit Recht „Kunden bearbeiten“, höchstens 20.000 Einträge je Firma.
+2. Server-Funktion **assistant** neu einspielen (neue Aktion `customer_note`, Regeln zur Gesprächsvorbereitung). Ohne neue Funktion funktionieren Briefing und Verlauf trotzdem – nur Luna schreibt dann keine Einträge.
+
+**Prüfen nach dem Einrichten:**
+```sql
+select relrowsecurity from pg_class where relname = 'customer_notes';                   -- true
+select count(*) from pg_policies where policyname like 'customer_notes_%';               -- 4
+```
+
+## 25. Vorab-Zugang bis zum Start (Warteliste → Konto schon anlegen)
+
+Wer sich vor dem Start (1. Februar 2027, 0 Uhr) ein Konto anlegt, macht das Onboarding (Name, Firma, Phase, Branche, Rechtsform, Ziele – ohne Abo-Auswahl) und sieht danach eine **Warte-Seite**: Countdown, Luna begrüßt mit Name und Firma, „Was dich am Starttag erwartet“, Angaben ändern, Abmelden, Konto löschen. Am Start zeigt die Seite einmal „Lunaxora ist da!“ und öffnet die ganze App. Die 14 Tage Testphase beginnen für diese Konten erst am Starttag.
+
+1. Skript [`migrations/20261213090000_vorab_zugang.sql`](migrations/20261213090000_vorab_zugang.sql) im SQL Editor ausführen. Es legt `app_launch` (Startzeit + Stichtag), `launch_early_access` (Tester) und die Funktion `launch_status()` an und ändert `nexora_ensure_subscription` (Testphase ab dem Start). Beide Tabellen: RLS an, kein direkter Zugriff.
+2. **Schon vor dem Start offen** (prüft die Datenbank): alle Konten, die es beim Ausführen des Skripts schon gibt, Admin-Abos, Konten in `launch_early_access` und Mitglieder eines Teams, dessen Inhaber offen ist. Alle anderen neuen Konten warten.
+3. Tester freischalten (z. B. für TestFlight):
+   `insert into public.launch_early_access (user_id, note) select id, 'TestFlight' from auth.users where email = 'name@beispiel.de';`
+4. Startzeit verschieben: `update public.app_launch set launch_at = '2027-02-01 00:00:00+01';` (die App fragt beim Öffnen, beim Zurückkommen und alle 5 Minuten nach).
+5. **Browser-Version** unter `https://lunaxora.de/Web/`: erst wenn Schritt 1 gelaufen ist, dann `bash scripts/web-hochladen.sh web`. Das Skript baut die App mit dem Unterordner `/Web` (`app.config.js`, Variable `LUNAXORA_WEB_BASE`) und lädt `index.html`, `.htaccess` (jede Adresse unter /Web/ zeigt die App), `_expo/` und `assets/` hoch. Mac-App und iPhone bauen ohne die Variable wie bisher.
+6. Link für die Bestätigungsmail der Warteliste: `https://lunaxora.de/Web/register`.
+
+Fehlt das Skript oder ist das Netz weg, lässt die App niemanden draußen (offen bzw. letzter bekannter Stand).
+
 ## Sicherheit
 
 - In der App steht nur der **Publishable Key** (`.env`). Der ist öffentlich und darf in die App.

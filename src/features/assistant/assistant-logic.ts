@@ -24,6 +24,7 @@ import {
 
 import { chatFor, matchMember, teamDarf, type TeamKnown } from './nexy-team';
 import { confirmationNeeded, stripMarkers } from './safety-logic';
+import { cleanNote, NOTE_KIND_LABEL, NOTE_MAX, parseNoteKind, type NoteKind } from '../crm/notes-logic';
 import { toDate, toMs } from '../../lib/dates';
 
 export const EXPENSE_CATEGORY_KEYS = [
@@ -73,6 +74,7 @@ export type RawAction = {
   todo_change?: Obj | null;
   goal?: Obj | null;
   customer_change?: Obj | null;
+  customer_note?: Obj | null;
   order_change?: Obj | null;
   expense_change?: Obj | null;
   post_change?: Obj | null;
@@ -456,6 +458,8 @@ export type Proposal =
   | { id: string; kind: 'hours'; include: boolean; data: HoursDraft; denied?: string }
   | { id: string; kind: 'goal'; include: boolean; data: GoalDraft }
   | { id: string; kind: 'customer_change'; include: boolean; data: CustomerChange; customer: { id: string; name: string } }
+  /** Eintrag im Kundenverlauf (Notiz, Anruf, Gespräch) */
+  | { id: string; kind: 'customer_note'; include: boolean; data: { noteKind: NoteKind; text: string }; customer: { id: string; name: string } }
   | { id: string; kind: 'order_change'; include: boolean; data: OrderChange; customer: CustomerLink; order: OrderLink }
   | { id: string; kind: 'expense_change'; include: boolean; data: ExpenseChange; expense: KnownExpense }
   | { id: string; kind: 'post_change'; include: boolean; data: PostChange; post: KnownPost }
@@ -1191,6 +1195,19 @@ export function buildProposals(raw: RawResult, known: Known, today: string): Pro
       };
       if (!hasChange(change)) continue;
       out.push({ id: id(), kind: 'customer_change', include: true, data: change, customer: { id: c.id, name: c.name } });
+    } else if (a.type === 'customer_note' && a.customer_note) {
+      const d = a.customer_note;
+      const c = matchCustomer(str(d.customer_name, 200), known.customers);
+      const text = cleanNote(str(d.text, NOTE_MAX));
+      if (!c || !text) continue;
+      if (out.some((p) => p.kind === 'customer_note' && p.customer.id === c.id && p.data.text === text)) continue;
+      out.push({
+        id: id(),
+        kind: 'customer_note',
+        include: true,
+        data: { noteKind: parseNoteKind(d.kind), text },
+        customer: { id: c.id, name: c.name },
+      });
     } else if (a.type === 'order_change' && a.order_change) {
       const d = a.order_change;
       const title = str(d.order_title, 200);
@@ -1680,6 +1697,8 @@ export function proposalLabel(p: Proposal): string {
       return p.data.paid ? `${p.data.number} als bezahlt markieren` : `${p.data.number} wieder auf offen setzen`;
     case 'customer_change':
       return p.data.name ? `Kunde ${p.customer.name} umbenennen in ${p.data.name}` : `Kunde ${p.customer.name} ändern`;
+    case 'customer_note':
+      return `${NOTE_KIND_LABEL[p.data.noteKind]} im Verlauf von ${p.customer.name}`;
     case 'order_change': {
       const t = p.order.title ? ` „${p.order.title}“` : '';
       const c = p.data;
@@ -1843,6 +1862,7 @@ export const EXECUTION_ORDER: Proposal['kind'][] = [
   'team_access',
   'customer',
   'customer_change',
+  'customer_note',
   'order',
   'order_price',
   'order_change',

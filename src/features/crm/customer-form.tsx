@@ -124,13 +124,14 @@ export function CustomerForm({ initial, submitLabel, onSubmit }: Props) {
         maxLength={300}
       />
       <TextField
-        label="Notizen"
+        label="Wichtig zu wissen"
         value={notes}
         onChangeText={(v) => {
           setNotes(v);
           touch();
         }}
-        placeholder="Was du dir zu diesem Kunden merken willst"
+        placeholder="z. B. ruft lieber nachmittags an, Hund im Garten, Rechnungen per E-Mail"
+        hint="Steht im Briefing ganz oben."
         multiline
         style={styles.notes}
         maxLength={5000}

@@ -55,6 +55,7 @@ const p = (kind, extra = {}) => ({ id: kind, kind, include: true, ...extra });
 const BASIC = {
   customer: p('customer', { data: { name: 'Lisa', email: 'lisa@x.de' }, duplicateOf: null }),
   customer_change: p('customer_change', { data: customerChange({ notes: 'mag Kaffee' }) }),
+  customer_note: p('customer_note', { data: { noteKind: 'anruf', text: 'Will Angebot bis Freitag' }, customer: { id: 'c1', name: 'Lisa' } }),
   customer_delete: p('customer_delete', { data: { customerId: 'c1', name: 'Lisa', orderIds: [] } }),
   order: p('order', { data: { title: 'Hecke' } }),
   order_price: p('order_price', { data: { price: 100 } }),
@@ -130,6 +131,7 @@ test('Ohne Nachfrage: Anlegen, Angebote, PDFs, Seiten öffnen, kleine Änderunge
     'open',
     'hours',
     'customer_change',
+    'customer_note',
     'order_change',
     'expense_change',
     'post_change',

@@ -59,7 +59,7 @@ export const LABELS = {
     phone: 'Telefon',
     email: 'E-Mail',
     address: 'Adresse',
-    notes: 'Notizen',
+    notes: 'Wichtig zu wissen',
     invite: 'Datenschutzerklärung schicken',
     update: 'Änderungen speichern',
     newOrder: '+ Neuer Auftrag',
@@ -556,6 +556,15 @@ export function customerChangeSteps(p: Of<'customer_change'>): GuideStep[] {
 
 export function customerChangeDone(): GuideStep[] {
   return [show({ target: 'guide.customer' })];
+}
+
+/** Eintrag im Kundenverlauf: Luna öffnet die Kundenakte und zeigt auf den Verlauf (gespeichert wird im Hintergrund) */
+export function customerNoteSteps(p: Of<'customer_note'>): GuideStep[] {
+  return [go(`/kunden/${p.customer.id}`), show({ target: 'guide.history' }, `Ich schreibe das in den Verlauf von ${p.customer.name}.`)];
+}
+
+export function customerNoteDone(): GuideStep[] {
+  return [show({ target: 'guide.history' })];
 }
 
 export function orderChangeSteps(p: Of<'order_change'>, order: GuideOrder): GuideStep[] {

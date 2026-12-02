@@ -1,9 +1,13 @@
 import { Redirect, Stack, useSegments } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Colors, Spacing } from '@/constants/theme';
 import { CompanyProvider } from '@/features/companies/company-provider';
+import { allowedWhileWaiting } from '@/features/launch/launch-logic';
+import { LaunchProvider, useLaunch } from '@/features/launch/launch-provider';
+import { LobbyScreen } from '@/features/launch/lobby-screen';
 import { useAuth } from '@/providers/auth-provider';
 import { ProfileProvider, useProfile } from '@/providers/profile-provider';
 
@@ -18,17 +22,33 @@ export default function AppLayout() {
   return (
     <ProfileProvider key={session.user.id} userId={session.user.id}>
       <CompanyProvider userId={session.user.id}>
-        <ProfileGate />
+        <LaunchProvider userId={session.user.id}>
+          <ProfileGate />
+        </LaunchProvider>
       </CompanyProvider>
     </ProfileProvider>
   );
 }
 
-/** Wer das Onboarding noch nicht abgeschlossen hat, wird dorthin geleitet. */
+/**
+ * Wer das Onboarding noch nicht abgeschlossen hat, wird dorthin geleitet.
+ * Vor dem Start (Vorab-Zugang): nach dem Onboarding die Warte-Seite mit Countdown.
+ */
 function ProfileGate() {
   const { profile, loading, error, reload } = useProfile();
   const segments = useSegments();
   const onOnboarding = segments.at(-1) === 'onboarding';
+  const { status: launch } = useLaunch();
+  // war in dieser Sitzung auf der Warte-Seite und jetzt ist Start → einmal „Lunaxora ist da!“
+  const wasWaiting = useRef(false);
+  const [justLaunched, setJustLaunched] = useState(false);
+  useEffect(() => {
+    if (launch && !launch.open) wasWaiting.current = true;
+    else if (launch?.open && wasWaiting.current) {
+      wasWaiting.current = false;
+      setJustLaunched(true);
+    }
+  }, [launch]);
 
   if (loading && !profile) return <View style={styles.blank} />;
 
@@ -50,6 +70,13 @@ function ProfileGate() {
 
   if (!profile?.onboarding_completed_at && !onOnboarding) {
     return <Redirect href="/onboarding" />;
+  }
+
+  if (profile?.onboarding_completed_at && !allowedWhileWaiting(segments)) {
+    if (!launch) return <View style={styles.blank} />;
+    const who = { name: profile.display_name, business: profile.business_name };
+    if (!launch.open) return <LobbyScreen status={launch} launched={false} onEnter={() => undefined} {...who} />;
+    if (justLaunched) return <LobbyScreen status={launch} launched onEnter={() => setJustLaunched(false)} {...who} />;
   }
 
   return <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: Colors.background } }} />;

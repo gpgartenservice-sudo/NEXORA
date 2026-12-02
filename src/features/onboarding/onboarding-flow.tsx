@@ -23,6 +23,8 @@ import { TextLink } from '@/components/ui/text-link';
 import { Colors, Spacing } from '@/constants/theme';
 import { GlassBackdrop, glassSurface } from '@/components/ui/glass';
 import { useCompanies } from '@/features/companies/company-provider';
+import { launchDateLabel } from '@/features/launch/launch-logic';
+import { useLaunch } from '@/features/launch/launch-provider';
 import { type PayResult, startCheckout } from '@/features/plan/billing-api';
 import { usePurchaseWatch, useRefreshOnReturn } from '@/features/plan/purchase-watch';
 import { buyInStore, STORE_PLATFORM } from '@/features/plan/store-purchase';
@@ -97,6 +99,10 @@ export function OnboardingFlow() {
   const [payNote, setPayNote] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   // Onboarding schon einmal abgeschlossen (Profil → Antworten ändern)
   const [repeating] = useState(() => !!profile?.onboarding_completed_at);
+  // Vorab-Zugang vor dem Start: kein Abo wählen – danach kommt die Warte-Seite
+  const { status: launch, recheck: recheckLaunch } = useLaunch();
+  const waiting = !!launch && !launch.open;
+  const shortFlow = repeating || waiting;
 
   const [nameError, setNameError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -278,6 +284,8 @@ export function OnboardingFlow() {
       setTeamError(error);
       return;
     }
+    // Team eines offenen Kontos: dann ist die App auch vor dem Start offen
+    void recheckLaunch();
     // für die Übersicht auf dem Abschluss-Screen
     setBusiness(answers?.business_name ?? '');
     setStage(answers?.stage ?? null);
@@ -312,10 +320,10 @@ export function OnboardingFlow() {
           <View style={[styles.column, (step === 'industry' || step === 'legal') && twoColumns && styles.columnWide]}>
             {step !== 'done' && step !== 'purchased' && (
               <View style={styles.topBar}>
-                <StepProgress steps={repeating ? QUESTION_COUNT - 1 : QUESTION_COUNT} current={stepIndex} />
+                <StepProgress steps={shortFlow ? QUESTION_COUNT - 1 : QUESTION_COUNT} current={stepIndex} />
                 <View style={styles.topRow}>
                   <Text style={styles.stepLabel}>
-                    Schritt {stepIndex + 1} von {repeating ? QUESTION_COUNT - 1 : QUESTION_COUNT}
+                    Schritt {stepIndex + 1} von {shortFlow ? QUESTION_COUNT - 1 : QUESTION_COUNT}
                   </Text>
                   {stepIndex > 0 ? (
                     <TextLink label="← Zurück" onPress={back} />
@@ -548,14 +556,16 @@ export function OnboardingFlow() {
                       {goals.length} von {MAX_GOALS} ausgewählt
                     </Text>
                   </Reveal>
-                  {saveError && repeating && <Notice tone="error">{saveError}</Notice>}
+                  {saveError && shortFlow && <Notice tone="error">{saveError}</Notice>}
                   <Reveal delay={820}>
-                    {repeating ? (
-                      // Antworten ändern (Profil): Abo nicht noch einmal abfragen
+                    {shortFlow ? (
+                      // Antworten ändern (Profil) oder Vorab-Zugang: Abo nicht abfragen
                       <Button
                         label="Fertig"
                         loading={saving}
-                        onPress={() => void finish(profile?.chosen_plan ?? 'free', undefined, true)}
+                        onPress={() =>
+                          void (repeating ? finish(profile?.chosen_plan ?? 'free', undefined, true) : finish('free'))
+                        }
                         disabled={goals.length === 0}
                       />
                     ) : (
@@ -590,7 +600,13 @@ export function OnboardingFlow() {
                 <View style={styles.done}>
                   <SuccessBurst />
                   <AnimatedTitle
-                    text={teamName ? `Willkommen im Team, ${firstName}!` : `Dein Lunaxora ist bereit, ${firstName}.`}
+                    text={
+                      teamName
+                        ? `Willkommen im Team, ${firstName}!`
+                        : waiting
+                          ? `Du bist dabei, ${firstName}!`
+                          : `Dein Lunaxora ist bereit, ${firstName}.`
+                    }
                     style={styles.title}
                     delay={450}
                   />
@@ -598,7 +614,9 @@ export function OnboardingFlow() {
                     <Text style={styles.subtitle}>
                       {teamName
                         ? `Du bist jetzt bei ${teamName} und siehst dasselbe wie alle im Team – Kunden, Aufträge, Umsatz und mehr.`
-                        : 'Wir haben alles auf dich eingestellt.'}
+                        : waiting && launch?.launchAt
+                          ? `Am ${launchDateLabel(launch.launchAt)} geht Lunaxora los. Luna kennt deine Firma dann schon.`
+                          : 'Wir haben alles auf dich eingestellt.'}
                     </Text>
                   </Reveal>
                   <View style={styles.pills}>
@@ -619,7 +637,7 @@ export function OnboardingFlow() {
                       ))}
                   </View>
                   <Reveal delay={1350} style={styles.doneButton}>
-                    <Button label="Los geht's" onPress={() => router.replace('/home')} />
+                    <Button label={waiting && !teamName ? 'Weiter' : "Los geht's"} onPress={() => router.replace('/home')} />
                   </Reveal>
                 </View>
               )}

@@ -213,7 +213,7 @@ export function limitNexyContext<T extends Record<string, unknown>>(context: T, 
   const drop = (...keys: string[]) => keys.forEach((k) => delete out[k]);
   if (hidden.has('finanzen')) drop('finanzen', 'steuern', 'ausgaben');
   if (hidden.has('dokumente')) drop('offene_rechnungen', 'letzte_angebote', 'bezahlte_rechnungen', 'bezahlte_rechnungen_anzahl');
-  if (hidden.has('kunden')) drop('kunden');
+  if (hidden.has('kunden')) drop('kunden', 'kundenakten');
   if (hidden.has('auftraege')) drop('auftraege');
   if (hidden.has('termine')) drop('termine');
   if (hidden.has('aufgaben')) drop('aufgaben', 'aufgaben_offen_gesamt', 'ziele');

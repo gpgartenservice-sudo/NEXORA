@@ -38,6 +38,8 @@ export type CalendarEvent = {
   allDay: boolean;
   location: string | null;
   customerName: string | null;
+  /** Kunde (für das Briefing in der Kundenakte) */
+  customerId?: string | null;
   phone: string | null;
   orderId: string | null;
   appointmentId: string | null;
@@ -90,6 +92,7 @@ export function buildEvents(
       allDay: false,
       location: c?.address?.trim() || null,
       customerName: c?.name ?? null,
+      customerId: o.customer_id,
       phone: c?.phone ?? null,
       orderId: o.id,
       appointmentId: null,
@@ -140,6 +143,7 @@ export function buildEvents(
       allDay: a.all_day,
       location: a.location?.trim() || c?.address?.trim() || null,
       customerName: c?.name ?? null,
+      customerId: a.customer_id,
       phone: c?.phone ?? null,
       orderId: null,
       appointmentId: a.id,

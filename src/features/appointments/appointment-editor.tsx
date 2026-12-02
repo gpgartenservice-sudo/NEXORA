@@ -227,6 +227,8 @@ function AppointmentEditor({ appointment, datum }: { appointment?: Appointment; 
           {customer ? (
             <View style={styles.selected}>
               <Text style={styles.selectedName}>Kunde: {customer.name}</Text>
+              {/* Kundenakte mit Briefing und Verlauf: Was ist wichtig vor dem Termin? */}
+              <TextLink label="Briefing ansehen" emphasis onPress={() => router.push(`/kunden/${customer.id}`)} />
               <TextLink label="Entfernen" onPress={() => setCustomerId(null)} />
             </View>
           ) : (
@@ -310,7 +312,7 @@ const styles = StyleSheet.create({
   chipActive: { borderColor: accentAlpha(0.5), backgroundColor: Colors.accentSoft },
   chipText: { color: Colors.textMuted, fontSize: 13.5, fontWeight: '500' },
   chipTextActive: { color: Colors.text, fontWeight: '600' },
-  selected: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
+  selected: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md, flexWrap: 'wrap' },
   selectedName: { color: Colors.text, fontSize: 15, fontWeight: '600', flex: 1 },
   picker: { gap: Spacing.sm },
   multiline: { minHeight: 80, paddingVertical: Spacing.md, textAlignVertical: 'top' },

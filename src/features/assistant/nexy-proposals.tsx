@@ -28,6 +28,7 @@ import {
   UserRound,
   UserX,
   Wallet,
+  NotebookPen,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -43,6 +44,7 @@ import { useCalendarEvents } from '@/features/appointments/use-calendar-events';
 import { useCrm } from '@/features/crm/crm-provider';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { formatEuro } from '@/features/crm/order-logic';
+import { NOTE_KIND_LABEL } from '@/features/crm/notes-logic';
 import { categoryLabel, incomeProofMonths, monthLabel } from '@/features/finance/finance-logic';
 import { shortDateTime } from '@/features/social/post-card';
 import { FORMATS, platformLabel } from '@/features/social/social-logic';
@@ -97,6 +99,8 @@ function head(p: Proposal): { icon: LucideIcon; kind: string; title: string } {
         : { icon: RotateCcw, kind: 'Rechnung wieder offen', title: p.data.number };
     case 'customer_change':
       return { icon: Pencil, kind: 'Kunde ändern', title: p.customer.name };
+    case 'customer_note':
+      return { icon: NotebookPen, kind: `${NOTE_KIND_LABEL[p.data.noteKind]} im Verlauf`, title: p.customer.name };
     case 'order_change':
       return {
         icon: p.data.cancelled === true ? Ban : p.data.completed === true ? CircleCheck : Pencil,
@@ -272,6 +276,8 @@ function rows(p: Proposal): [string, string][] {
     put('E-Mail', c.email);
     put('Anschrift', c.address);
     put('Notiz', c.notes);
+  } else if (p.kind === 'customer_note') {
+    r.push([NOTE_KIND_LABEL[p.data.noteKind], p.data.text]);
   } else if (p.kind === 'order_change') {
     const c = p.data;
     if (p.customer.name) r.push(['Kunde', p.customer.name]);

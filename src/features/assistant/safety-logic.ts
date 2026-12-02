@@ -85,6 +85,8 @@ export function needsConfirmation(p: Proposal): boolean {
     case 'order_date':
     case 'goal':
     case 'open':
+    // Eintrag im Kundenverlauf: nur eine Notiz
+    case 'customer_note':
       return false;
   }
 }

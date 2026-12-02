@@ -2,6 +2,9 @@ import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useCrm, type Customer, type CustomerInput, type Order } from '@/features/crm/crm-provider';
+import { addCustomerNote, fetchRecentNotes } from '@/features/crm/notes-api';
+import { buildBriefing, customersMentioned } from '@/features/crm/notes-logic';
+import { recognizedRevenue } from '@/features/crm/order-logic';
 import { listGerman, privacyGaps, sameEmail } from '@/features/crm/invite-logic';
 import {
   missingBuyerFields,
@@ -63,6 +66,8 @@ import {
   companyChangeSteps,
   customerChangeDone,
   customerChangeSteps,
+  customerNoteDone,
+  customerNoteSteps,
   customerDeleteDone,
   customerDeleteSteps,
   expenseChangeDone,
@@ -102,7 +107,7 @@ import {
   type GuideOrder,
   type GuideStep,
 } from './guide-logic';
-import { buildNexyContext, nexyExpenses, nexyPosts } from './nexy-context';
+import { buildNexyContext, nexyCustomerFiles, nexyExpenses, nexyPosts } from './nexy-context';
 import { hiddenAreas, limitNexyContext, nexyTeam, type TeamKnown } from './nexy-team';
 
 export type NexyResult = { label: string; href?: string; note?: string };
@@ -271,6 +276,41 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         person: access.inTeam ? (id) => (id === me ? null : (team?.members.find((m) => m.id === id)?.name ?? null)) : undefined,
       });
       const teamInfo = await loadTeam();
+      // Kundenakten (Briefing, „Wichtig zu wissen“, letzte Einträge im Verlauf): Kunden aus der
+      // Nachricht und mit Terminen in den nächsten 2 Tagen – nur mit Recht „Kunden“
+      const customerFiles = await (async () => {
+        if (!access.can('kunden')) return [];
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const until = now.getTime() + 2 * 24 * 60 * 60 * 1000;
+        const soon = calendar
+          .filter((e) => e.customerId && !e.done && e.end > nowIso && new Date(e.start).getTime() < until)
+          .map((e) => e.customerId as string);
+        const named = customersMentioned(text, crm.customers).map((c) => c.id);
+        const ids = [...new Set([...named, ...soon])].slice(0, 5);
+        if (!ids.length) return [];
+        const recent = await fetchRecentNotes(ids, 5);
+        // Beträge und Rechnungen nur mit Finanzen und Dokumenten
+        const money = access.can('finanzen') && access.can('dokumente');
+        return ids.flatMap((cid) => {
+          const c = crm.customers.find((x) => x.id === cid);
+          if (!c) return [];
+          const history = recent.get(cid) ?? [];
+          const briefing = buildBriefing({
+            customer: c,
+            orders: crm.orders,
+            documents: docs.documents,
+            followups,
+            events: calendar,
+            notes: history,
+            revenue: money
+              ? crm.orders.filter((o) => o.customer_id === cid).reduce((s, o) => s + recognizedRevenue(o, now), 0)
+              : null,
+            now,
+          });
+          return [{ name: c.name, briefing, history }];
+        });
+      })();
       // Ausgaben (E1 …), Posts (P1 …) und Ziele (Z1 …) mit Kurzzeichen: darüber ändert/löscht Luna sie
       const expenseCtx = nexyExpenses(finance.expenses);
       const postCtx = nexyPosts(social.posts);
@@ -292,6 +332,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         expenseList: expenseCtx.entries,
         postList: postCtx.entries,
         taxPercent,
+        customerFiles: nexyCustomerFiles(customerFiles),
         accounts: connected.accounts.map((a) => ({
           ...a,
           growth7:
@@ -750,6 +791,12 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           if (error) return finish(error);
           results.push({ label: `Kunde ${data?.name ?? p.customer.name}`, note: 'geändert', href: `/kunden/${p.customer.id}` });
           await show(customerChangeDone());
+        } else if (p.kind === 'customer_note') {
+          await show(customerNoteSteps(p));
+          const { error } = await addCustomerNote(p.customer.id, p.data.noteKind, p.data.text);
+          if (error) return finish(error);
+          results.push({ label: `Verlauf von ${p.customer.name}`, note: 'Eintrag gespeichert', href: `/kunden/${p.customer.id}` });
+          await show(customerNoteDone());
         } else if (p.kind === 'order_change') {
           const orderId = p.order.existingId;
           if (!orderId) return finish(`Für „${proposalLabel(p)}“ fehlt der Auftrag.`);

@@ -47,6 +47,7 @@ dist-angebot/
 dist-kunde/
 dist-kuendigen/
 dist-recht/
+dist-web/
 
 # Mac-App als .dmg (npm run mac:dmg)
 .mac-app/

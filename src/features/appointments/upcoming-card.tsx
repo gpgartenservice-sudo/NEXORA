@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowRight } from 'lucide-react-native';
+import { ArrowRight, NotebookText } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -40,26 +40,47 @@ function Row({ event: e, now }: { event: CalendarEvent; now: Date }) {
   const { hovered, hoverProps } = useHover();
   const day = dayLabel(e.start, now);
   return (
+    <View style={styles.rowWrap}>
+      <Pressable
+        onPress={() => openEvent(e)}
+        accessibilityRole="button"
+        {...hoverProps}
+        style={[styles.row, hovered && styles.rowHover]}
+        testID="upcoming-row">
+        <View style={styles.when}>
+          <Text style={[styles.day, day === 'Heute' && styles.today]}>{day}</Text>
+          <Text style={styles.time}>{e.allDay ? 'ganztägig' : timeLabel(e).split('–')[0]}</Text>
+        </View>
+        <View style={styles.what}>
+          <Text style={styles.title} numberOfLines={1}>
+            {e.title}
+          </Text>
+          <Text style={styles.sub} numberOfLines={1}>
+            {KIND_LABEL[e.kind]}
+            {e.customerName ? ` · ${e.customerName}` : ''}
+            {e.location ? ` · ${e.location}` : ''}
+          </Text>
+        </View>
+      </Pressable>
+      {/* Briefing zum Kunden: Was ist wichtig vor dem Termin? */}
+      {!!e.customerId && !e.done && <PrepLink customerId={e.customerId} name={e.customerName} />}
+    </View>
+  );
+}
+
+function PrepLink({ customerId, name }: { customerId: string; name: string | null }) {
+  const { hovered, hoverProps } = useHover();
+  return (
     <Pressable
-      onPress={() => openEvent(e)}
-      accessibilityRole="button"
+      onPress={() => router.push(`/kunden/${customerId}`)}
+      accessibilityRole="link"
+      accessibilityLabel={`Briefing zu ${name ?? 'diesem Kunden'}`}
       {...hoverProps}
-      style={[styles.row, hovered && styles.rowHover]}
-      testID="upcoming-row">
-      <View style={styles.when}>
-        <Text style={[styles.day, day === 'Heute' && styles.today]}>{day}</Text>
-        <Text style={styles.time}>{e.allDay ? 'ganztägig' : timeLabel(e).split('–')[0]}</Text>
-      </View>
-      <View style={styles.what}>
-        <Text style={styles.title} numberOfLines={1}>
-          {e.title}
-        </Text>
-        <Text style={styles.sub} numberOfLines={1}>
-          {KIND_LABEL[e.kind]}
-          {e.customerName ? ` · ${e.customerName}` : ''}
-          {e.location ? ` · ${e.location}` : ''}
-        </Text>
-      </View>
+      hitSlop={6}
+      style={[styles.prep, hovered && styles.prepHover]}
+      testID="upcoming-prep">
+      <NotebookText size={13} color={Colors.accent} strokeWidth={2.2} />
+      <Text style={styles.prepText}>Briefing</Text>
     </Pressable>
   );
 }
@@ -69,7 +90,20 @@ const styles = StyleSheet.create({
   eyebrow: { color: Colors.textFaint, fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2 },
   all: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   allText: { color: Colors.textMuted, fontSize: 13.5, fontWeight: '600' },
-  row: { flexDirection: 'row', gap: Spacing.md, alignItems: 'center', paddingVertical: 6, borderRadius: 8 },
+  rowWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  row: { flex: 1, minWidth: 0, flexDirection: 'row', gap: Spacing.md, alignItems: 'center', paddingVertical: 6, borderRadius: 8 },
+  prep: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  prepHover: { borderColor: Colors.borderFocus, backgroundColor: Colors.surfaceRaised },
+  prepText: { color: Colors.text, fontSize: 12.5, fontWeight: '600' },
   rowHover: { backgroundColor: Colors.surfaceRaised },
   when: { width: 74 },
   day: { color: Colors.textMuted, fontSize: 12.5, fontWeight: '600' },

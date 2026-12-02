@@ -17,16 +17,21 @@ import { useHover } from '@/hooks/use-hover';
 
 import { useAccess } from '@/features/team/team-provider';
 import { useCrm } from './crm-provider';
+import { CustomerBriefing } from './customer-briefing';
 import { CustomerForm } from './customer-form';
+import { CustomerHistory } from './customer-history';
+import { useCustomerNotes } from './notes-api';
 import { formatEuro, outstandingRevenue, recognizedRevenue } from './order-logic';
 import { OrderRow } from './order-row';
 import { StatRow, StatTile } from './ui';
 
-/** Kundenakte: Kennzahlen, Kontakt, Aufträge, Daten bearbeiten. */
+/** Kundenakte: Kennzahlen, Briefing, Verlauf, Kontakt, Aufträge, Daten bearbeiten. */
 export function CustomerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { customerById, ordersFor, updateCustomer, deleteCustomer, loading } = useCrm();
   const customer = customerById(id);
+  // Verlauf (Notizen, Anrufe, Gespräche) – auch fürs Briefing
+  const history = useCustomerNotes(customer?.id);
   // Umsatz und Ausgaben nur mit Recht „Finanzen“
   const money = useAccess().can('finanzen');
   // Beim ersten Kunden, den man öffnet: Einführung in die Aufträge
@@ -94,6 +99,19 @@ export function CustomerDetailScreen() {
         </StatRow>
       </Reveal>
 
+      <Reveal delay={240}>
+        <CustomerBriefing customer={customer} notes={history.notes} />
+      </Reveal>
+
+      <Reveal delay={270}>
+        <Text style={styles.section}>Verlauf</Text>
+      </Reveal>
+      <Reveal delay={290}>
+        <TourTarget id="guide.history">
+          <CustomerHistory history={history} />
+        </TourTarget>
+      </Reveal>
+
       <TourTarget id="auftraege.kunde-liste">
         <Reveal delay={300}>
           <Text style={styles.section}>Aufträge</Text>
@@ -139,7 +157,7 @@ export function CustomerDetailScreen() {
       <Reveal delay={520}>
         <ConfirmDelete
           label="Kunde löschen"
-          question={`${customer.name} wirklich löschen? Das lässt sich nicht rückgängig machen.`}
+          question={`${customer.name} wirklich löschen? Der Verlauf wird mitgelöscht. Das lässt sich nicht rückgängig machen.`}
           disabled={orders.length > 0}
           disabledHint="Ein Kunde lässt sich nur löschen, solange ihm keine Aufträge zugeordnet sind."
           onConfirm={async () => {
