@@ -21,7 +21,7 @@ const USER = '11111111-1111-1111-1111-111111111111';
 const OTHER = '22222222-2222-2222-2222-222222222222';
 const SB = 'https://projekt.supabase.co';
 const BASE = `${SB}/functions/v1/store`;
-const BUNDLE = 'de.lunaxora.app';
+const BUNDLE = 'de.lunaxora.ios';
 const LATER = Date.parse('2026-12-23T10:00:00Z');
 const EARLIER = Date.parse('2026-10-23T10:00:00Z');
 

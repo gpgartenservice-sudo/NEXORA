@@ -8,6 +8,7 @@ import {
   hasRunningStripeSubscription,
   lookupKey,
   subscriptionRow,
+  tierFromKey,
   verifyStripeSignature,
 } from '../../supabase/functions/billing/index.ts';
 
@@ -108,6 +109,19 @@ test('Stripe-Abo -> Zeile in subscriptions', () => {
   const old = sub({ current_period_end: at('2026-12-01T00:00:00Z'), items: { data: [{ price: { lookup_key: 'pro_year' } }] } });
   assert.equal(subscriptionRow(old).current_period_end, '2026-12-01T00:00:00.000Z');
   assert.equal(subscriptionRow(sub({ customer: { id: 'cus_9' } })).stripe_customer_id, 'cus_9');
+});
+
+test('Alter Preis ohne Lookup-Key (Key auf neuen Preis übertragen) -> Stufe bleibt, wie sie ist', () => {
+  const old = sub({ items: { data: [{ current_period_end: at('2027-11-20T10:00:00Z'), price: { lookup_key: null, recurring: { interval: 'year' } } }] } });
+  const row = subscriptionRow(old);
+  assert.equal('tier' in row, false, 'kein Rückfall auf Pro');
+  assert.equal(row.status, 'active');
+  assert.equal(row.current_period_end, '2027-11-20T10:00:00.000Z');
+  assert.equal(tierFromKey('business_month'), 'business');
+  assert.equal(tierFromKey('teams_year'), 'teams');
+  assert.equal(tierFromKey('pro_year'), 'pro');
+  assert.equal(tierFromKey(null), undefined);
+  assert.equal(tierFromKey('irgendwas'), undefined);
 });
 
 test('Status: gekündigt, Zahlung offen, beendet, unvollständig', () => {
@@ -364,6 +378,18 @@ test('Webhook: Rechnung bezahlt -> Einnahme mit Stufe und Intervall eintragen', 
   assert.equal(body.p_stufe, 'pro');
   assert.equal(body.p_rechnung, 'in_1');
   assert.equal(body.p_bezahlt_am, '2026-11-20T09:00:00.000Z');
+});
+
+test('Webhook: Rechnung zu altem Preis ohne Lookup-Key -> Intervall vom Preis, Stufe offen', async () => {
+  const old = sub({ items: { data: [{ current_period_end: at('2027-11-20T10:00:00Z'), price: { lookup_key: null, recurring: { interval: 'year' } } }] } });
+  const { calls, deps } = fakeNet([
+    [is('GET', 'api.stripe.com/v1/subscriptions/sub_1'), [200, old]],
+    [is('POST', '/rest/v1/rpc/log_payment'), [204]],
+  ]);
+  assert.equal((await handleRequest(hook({ type: 'invoice.paid', data: { object: invoice({ amount_paid: 150000 }) } }), deps)).status, 200);
+  const body = JSON.parse(calls.find((c) => c.url.includes('log_payment')).body);
+  assert.equal(body.p_intervall, 'year');
+  assert.equal(body.p_stufe, null);
 });
 
 test('Webhook: Rechnung ohne Abo-Metadaten -> Nutzer über Stripe-Kunde', async () => {

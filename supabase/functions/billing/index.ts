@@ -116,8 +116,19 @@ type StripeSubscription = {
   cancel_at?: number | null;
   current_period_end?: number;
   metadata?: Record<string, string>;
-  items?: { data?: { current_period_end?: number; price?: { lookup_key?: string | null } }[] };
+  items?: { data?: { current_period_end?: number; price?: StripePrice }[] };
 };
+
+type StripePrice = { lookup_key?: string | null; recurring?: { interval?: string } | null };
+
+/**
+ * Lookup-Key wie „business_year“ -> Stufe. Ohne Key (alter Preis, dessen Key bei einer
+ * Preisänderung auf den neuen Preis übertragen wurde) -> undefined = Stufe nicht anfassen.
+ */
+export function tierFromKey(key: string | null | undefined): Tier | undefined {
+  const k = key ?? '';
+  return k.startsWith('teams') ? 'teams' : k.startsWith('business') ? 'business' : k.startsWith('pro') ? 'pro' : undefined;
+}
 
 type StripeRef = string | { id: string } | null | undefined;
 
@@ -147,11 +158,10 @@ const customerId = (c: StripeSubscription['customer']) => (typeof c === 'string'
  */
 export function subscriptionRow(sub: StripeSubscription): Omit<SubscriptionRow, 'user_id'> | null {
   const item = sub.items?.data?.[0];
-  const key = item?.price?.lookup_key ?? '';
-  const tier: Tier = key.startsWith('teams') ? 'teams' : key.startsWith('business') ? 'business' : 'pro';
+  const tier = tierFromKey(item?.price?.lookup_key);
   const periodEnd = iso(item?.current_period_end ?? sub.current_period_end);
   const base = {
-    tier,
+    ...(tier ? { tier } : {}),
     source: 'stripe',
     stripe_customer_id: customerId(sub.customer) ?? null,
     stripe_subscription_id: sub.id,
@@ -398,8 +408,10 @@ async function recordPayment(deps: Deps, inv: StripeInvoice) {
     console.error('billing: kein Nutzer zu Rechnung', inv.id, customer);
     return;
   }
-  // Lookup-Key wie „pro_year“ -> Stufe und Intervall
-  const [tier, interval] = (sub?.items?.data?.[0]?.price?.lookup_key ?? '').split('_');
+  // Lookup-Key wie „pro_year“ -> Stufe und Intervall (alter Preis ohne Key: Intervall vom Preis)
+  const price = sub?.items?.data?.[0]?.price;
+  const tier = tierFromKey(price?.lookup_key);
+  const interval = price?.lookup_key?.split('_')[1] || price?.recurring?.interval;
   const res = await deps.fetch(`${deps.env('SUPABASE_URL')}/rest/v1/rpc/log_payment`, {
     method: 'POST',
     headers: serviceHeaders(deps),

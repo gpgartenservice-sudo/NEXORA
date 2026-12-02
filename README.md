@@ -172,7 +172,7 @@ Neues Logo: Dateien in `assets/brand/` ersetzen, dann `python3 tools/build-logo-
 - ✅ Akzentfarbe: Wachstums-Grün (#2FE39A) für Buttons, Fortschritt, Haken und Erfolge
 - ⏳ Logo als SVG
 
-> Die Bundle-ID `de.lunaxora.app` in `app.json` ist ein Platzhalter und muss vor der ersten Veröffentlichung im App Store auf eine eigene Domain angepasst werden.
+> Kennungen: iOS `de.lunaxora.ios` (Team LUNAXORA GbR, 6K2MJVWZ7A), Android und Mac-App `de.lunaxora.app`. Nach der ersten Veröffentlichung im jeweiligen Store lassen sie sich nicht mehr ändern.
 
 ## Für Entwickler
 

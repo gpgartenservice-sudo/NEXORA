@@ -104,7 +104,7 @@ test('Preise: Jahr = zwei Monate geschenkt, Teams > Business > Pro', () => {
   }
   assert.ok(PRICES.business.month > PRICES.pro.month);
   assert.ok(PRICES.teams.month > PRICES.business.month);
-  assert.deepEqual([PRICES.pro.month, PRICES.business.month, PRICES.teams.month, PRICES.teams.year], [23.99, 150, 349, 3490]);
+  assert.deepEqual([PRICES.pro.month, PRICES.business.month, PRICES.teams.month, PRICES.teams.year], [23.99, 60, 250, 2500]);
   // Pro jährlich: 10 Monatsbeiträge (239,90 €), angezeigt als 19,99 € im Monat
   assert.equal(Math.round(PRICES.pro.year * 100), 10 * Math.round(PRICES.pro.month * 100));
   assert.equal(formatPrice(PRICES.pro.year / 12).replace(/\s/g, ' '), '19,99 €');

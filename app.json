@@ -10,7 +10,7 @@
     "backgroundColor": "#000000",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "de.lunaxora.app",
+      "bundleIdentifier": "de.lunaxora.ios",
       "appleTeamId": "6K2MJVWZ7A"
     },
     "android": {

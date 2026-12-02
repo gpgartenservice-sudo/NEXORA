@@ -99,7 +99,8 @@ export function PlanScreen() {
     };
   }, []);
 
-  const run = async (key: BusyKey) => {
+  // storeInterval: Handy-Store kennt nicht jede Laufzeit (Teams jährlich liegt über Apples Höchstpreis)
+  const run = async (key: BusyKey, storeInterval: BillingInterval = interval) => {
     setBusy(key);
     setFailed(null);
     setStoreNote(null);
@@ -109,8 +110,8 @@ export function PlanScreen() {
         setBusy(null);
         return;
       }
-      if (key !== 'restore') watch.expect(interval);
-      const r = key === 'restore' ? await restoreStorePurchases() : await buyInStore(key, interval, user?.id ?? '');
+      if (key !== 'restore') watch.expect(storeInterval);
+      const r = key === 'restore' ? await restoreStorePurchases() : await buyInStore(key, storeInterval, user?.id ?? '');
       setBusy(null);
       if (!r.ok) watch.reset();
       if (r.ok) {
@@ -279,8 +280,12 @@ export function PlanScreen() {
         const price = PRICES[tier.key];
         const current = info?.plan === tier.key;
         // Handy-Apps: Preis und Kauf nur, wenn der Store das Produkt kennt
-        const storePrice = STORE ? storePrices?.[storeSku(tier.key, interval)] : undefined;
+        const storeMonth = STORE ? storePrices?.[storeSku(tier.key, 'month')] : undefined;
         const storeYear = STORE ? storePrices?.[storeSku(tier.key, 'year')] : undefined;
+        // Store hat nur das Monatsabo (Teams: Jahrespreis über Apples Höchstpreis) → Monat zeigen
+        const onlyMonthly = STORE && !!storeMonth && !storeYear;
+        const shown: BillingInterval = onlyMonthly ? 'month' : interval;
+        const storePrice = shown === 'year' ? storeYear : storeMonth;
         const business = tier.key === 'business' || tier.key === 'teams';
         const card = (
             <Card style={tier.key === 'pro' ? styles.offer : business ? styles.offerBusiness : undefined}>
@@ -296,25 +301,27 @@ export function PlanScreen() {
                 {current && <Text style={styles.current}>Dein Abo</Text>}
               </View>
               <Text style={styles.price} testID={`price-${tier.key}`}>
-                {storePrice ?? formatPrice(interval === 'year' ? price.year : price.month)}{' '}
-                <Text style={styles.per}>{interval === 'year' ? 'im Jahr' : 'im Monat'}</Text>
+                {storePrice ?? formatPrice(shown === 'year' ? price.year : price.month)}{' '}
+                <Text style={styles.per}>{shown === 'year' ? 'im Jahr' : 'im Monat'}</Text>
               </Text>
               <Text style={styles.body}>
-                {storePrice
-                  ? interval === 'year'
-                    ? 'Günstiger als zwölf Monate einzeln.'
-                    : `Jährlich ${storeYear ?? formatPrice(price.year)}.`
-                  : interval === 'year'
-                    ? `= ${formatPrice(price.year / 12)} im Monat, 2 Monate geschenkt.`
-                    : `Jährlich ${formatPrice(price.year)} – 2 Monate geschenkt.`}{' '}
-                {tier.text} {interval === 'year' ? 'Zum Jahresende kündbar.' : 'Monatlich kündbar.'}
+                {onlyMonthly
+                  ? `In der App gibt es ${tier.name} nur monatlich.`
+                  : storePrice
+                    ? shown === 'year'
+                      ? 'Günstiger als zwölf Monate einzeln.'
+                      : `Jährlich ${storeYear}.`
+                    : shown === 'year'
+                      ? `= ${formatPrice(price.year / 12)} im Monat, 2 Monate geschenkt.`
+                      : `Jährlich ${formatPrice(price.year)} – 2 Monate geschenkt.`}{' '}
+                {tier.text} {shown === 'year' ? 'Zum Jahresende kündbar.' : 'Monatlich kündbar.'}
               </Text>
               {!current && STORE && !storeBlock && !!storePrice && (
                 <Button
                   label={paid ? `Zu ${tier.name} wechseln` : `${tier.name} holen`}
                   loading={busy === tier.key}
                   disabled={!!busy}
-                  onPress={() => void run(tier.key)}
+                  onPress={() => void run(tier.key, shown)}
                 />
               )}
               {!current && CAN_PAY && !admin && !(paid && viaStore) && (

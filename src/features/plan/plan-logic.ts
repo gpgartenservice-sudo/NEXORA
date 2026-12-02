@@ -19,12 +19,12 @@ export type PlanInfo = {
   usage: Record<QuotaKind, Usage>;
 };
 
-/** Endpreise – Kleinunternehmer, keine USt. (§ 19 UStG); Jahr: zwei Monate geschenkt (Pro vom 17.11.2026: 23,99 € bzw. 10 × 23,99 € = 239,90 € im Jahr) */
+/** Endpreise – Kleinunternehmer, keine USt. (§ 19 UStG); Jahr: zwei Monate geschenkt (Pro vom 17.11.2026: 23,99 € bzw. 10 × 23,99 € = 239,90 € im Jahr; Business und Teams gesenkt am 2.12.2026) */
 export const PRICES: Record<PaidTier, { month: number; year: number }> = {
   pro: { month: 23.99, year: 239.9 },
-  business: { month: 150, year: 1500 },
+  business: { month: 60, year: 600 },
   /** bis zu 30 Personen mit Rollen, Chats, Arbeitsplan und Urlaub (Skript 20261128090000_teams.sql) */
-  teams: { month: 349, year: 3490 },
+  teams: { month: 250, year: 2500 },
 };
 /**
  * Jede weitere Firma im selben Konto (Pro und Business, Skript 20261127090000_mehrere_firmen.sql):

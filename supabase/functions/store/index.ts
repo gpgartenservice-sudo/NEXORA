@@ -21,7 +21,7 @@
  * melden sich nicht an; bei Käufen aus der App prüft die Funktion die Lunaxora-Anmeldung selbst.
  * Geheimnisse (Supabase -> Edge Functions -> Secrets):
  *   APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID, APPLE_IAP_PRIVATE_KEY   Schlüssel „In-App Purchase“ aus App Store Connect (.p8)
- *   APPLE_BUNDLE_ID              (optional, Standard de.lunaxora.app)
+ *   APPLE_BUNDLE_ID              (optional, Standard de.lunaxora.ios)
  *   GOOGLE_SERVICE_ACCOUNT_JSON  JSON-Schlüssel des Dienstkontos (Google Cloud), in der Play Console freigegeben
  *   GOOGLE_PACKAGE_NAME          (optional, Standard de.lunaxora.app)
  *   GOOGLE_RTDN_SECRET           langes Zufallswort; steht hinten in der Push-Adresse (?key=…)
@@ -414,7 +414,7 @@ async function saveRow(deps: Deps, userId: string, exists: boolean, change: Reco
 // Apple: App Store Server API
 // ---------------------------------------------------------------------------
 
-const appleBundle = (deps: Deps) => deps.env('APPLE_BUNDLE_ID') || 'de.lunaxora.app';
+const appleBundle = (deps: Deps) => deps.env('APPLE_BUNDLE_ID') || 'de.lunaxora.ios';
 const appleReady = (deps: Deps) =>
   !!(deps.env('APPLE_IAP_KEY_ID') && deps.env('APPLE_IAP_ISSUER_ID') && deps.env('APPLE_IAP_PRIVATE_KEY'));
 

@@ -306,7 +306,8 @@ Nach dem Skript `20261116090000_plans.sql` bekommt jeder Nutzer beim nächsten �
 | Gratis | 0 € | 15 | 3 | 30 |
 | Testphase (14 Tage) | – | 50 | 20 | 70 |
 | Pro | 23,99 €/Monat oder 239,90 €/Jahr | 100 | 50 | 120 |
-| Business | 29,99 €/Monat oder 299 €/Jahr | 200 | 150 | 220 |
+| Business | 60 €/Monat oder 600 €/Jahr | 500 | 250 | 600 (ganzes Team) |
+| Teams | 250 €/Monat oder 2.500 €/Jahr | 2.000 | 1.000 | 2.400 (ganzes Team) |
 
 \* je Monat; einmal Vorlesen = ein Abschnitt bis 400 Zeichen (etwa eine kurze Antwort).
 
@@ -356,12 +357,12 @@ Auf **Profil → Abo** (Web-App und Mac-App) wählt man Monatlich/Jährlich und 
 |---|---|---|---|
 | Lunaxora Pro | 23,99 € | monatlich | `pro_month` |
 | Lunaxora Pro | 239,90 € | jährlich | `pro_year` |
-| Lunaxora Business | 150,00 € | monatlich | `business_month` |
-| Lunaxora Business | 1.500,00 € | jährlich | `business_year` |
-| Lunaxora Teams | 349,00 € | monatlich | `teams_month` |
-| Lunaxora Teams | 3.490,00 € | jährlich | `teams_year` |
+| Lunaxora Business | 60,00 € | monatlich | `business_month` |
+| Lunaxora Business | 600,00 € | jährlich | `business_year` |
+| Lunaxora Teams | 250,00 € | monatlich | `teams_month` |
+| Lunaxora Teams | 2.500,00 € | jährlich | `teams_year` |
 
-Die Beträge müssen zu `PRICES` in `src/features/plan/plan-logic.ts` passen (Stand 24.11.2026). „Weitere Firma“ (9,99 €) hat noch keinen Stripe-Preis.
+Die Beträge müssen zu `PRICES` in `src/features/plan/plan-logic.ts` passen (Stand 2.12.2026: Business und Teams gesenkt). **Preis ändern:** Stripe-Preise lassen sich nicht bearbeiten – beim Produkt einen neuen Preis anlegen, unter „Lookup key“ denselben Schlüssel eintragen und **„Transfer lookup key“** anhaken, dann den alten Preis archivieren. Laufende Abos behalten ihren alten Preis. „Weitere Firma“ (9,99 €) hat noch keinen Stripe-Preis.
 
 Preis ändern: in Stripe einen neuen Preis anlegen und den Lookup key mit „Transfer lookup key“ übernehmen – bestehende Abos behalten ihren alten Preis. Dann auch `PRICES` in `src/features/plan/plan-logic.ts` anpassen (Anzeige in der App).
 
@@ -645,7 +646,7 @@ In der **iPhone- und Android-App** kauft man das Abo als **Kauf in der App** (ex
 | `APPLE_IAP_KEY_ID` | Key ID aus Apple-Schritt 4 |
 | `APPLE_IAP_ISSUER_ID` | Issuer ID aus Apple-Schritt 4 |
 | `APPLE_IAP_PRIVATE_KEY` | der ganze Inhalt der `.p8`-Datei, mit den Zeilen `-----BEGIN PRIVATE KEY-----` und `-----END PRIVATE KEY-----` |
-| `APPLE_BUNDLE_ID` | optional, Standard `de.lunaxora.app` |
+| `APPLE_BUNDLE_ID` | optional, Standard `de.lunaxora.ios` |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | der ganze Inhalt der JSON-Datei des Dienstkontos |
 | `GOOGLE_PACKAGE_NAME` | optional, Standard `de.lunaxora.app` |
 | `GOOGLE_RTDN_SECRET` | ein langes Zufallswort (z. B. aus `openssl rand -hex 24`), dasselbe wie hinten in der Push-Adresse |
