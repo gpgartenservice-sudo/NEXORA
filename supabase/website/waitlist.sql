@@ -9,13 +9,16 @@
 --   "waitlist" (supabase/functions/waitlist) schickt eine E-Mail von
 --   emails@lunaxora.de mit "Platz bestätigen" (Double-Opt-in).
 -- * Erst nach der Bestätigung steht die Adresse auf der Warteliste und bekommt ihren
---   Platz (1, 2, 3 …). Die ersten 20 bestätigten Plätze (waitlist_counter.bonus_slots)
---   bekommen 3 Monate Pro kostenlos – das schaltet ihr zum Start von Hand in der App frei
+--   Platz (1, 2, 3 …). Die ersten 20 Bestätigten (waitlist_counter.bonus_slots) bekommen
+--   3 Monate Pro kostenlos – das schaltet ihr zum Start von Hand in der App frei
 --   (Liste: supabase/README.md, Abschnitt 14). Liegt bewusst nicht in migrations/ (das sind die
 --   Skripte der App).
---   Plätze werden nicht neu vergeben. Ausnahme: Trägt sich der zuletzt vergebene
---   Platz wieder aus, bevor jemand nach ihm bestätigt hat, wird seine Nummer wieder frei
---   (so verbraucht z. B. ein eigener Test mit Bestätigen + Austragen keinen Pro-Platz).
+--   Freie Pro-Plätze = bonus_slots − bestätigte Einträge, gezählt direkt in der Tabelle.
+--   Pro bekommt, wer beim Bestätigen weniger als bonus_slots Bestätigte vor sich hat. Wer sich
+--   austrägt oder gelöscht wird, zählt nicht mehr mit (so verbraucht z. B. ein eigener Test
+--   keinen Pro-Platz, auch wenn er direkt in der Tabelle gelöscht wird).
+--   Platznummern werden nicht neu vergeben. Ausnahme: Trägt sich der zuletzt vergebene
+--   Platz wieder aus, bevor jemand nach ihm bestätigt hat, wird seine Nummer wieder frei.
 -- * Nicht bestätigte Einträge werden nach 30 Tagen gelöscht (stündlich per pg_cron und bei
 --   jeder Anmeldung/Bestätigung), "Austragen" (Link in jeder E-Mail) löscht den Eintrag sofort.
 -- * Gegen Missbrauch: höchstens alle 10 Minuten eine E-Mail je Adresse (insgesamt 6),
@@ -49,12 +52,21 @@ create table if not exists public.waitlist (
 create index if not exists waitlist_mail_sent_at_idx on public.waitlist (mail_sent_at);
 
 -- Zähler für die Plätze (eine Zeile). bonus_slots = wie viele Plätze 3 Monate Pro bekommen.
+-- last_place = zuletzt vergebene Platznummer. Er bestimmt nur die nächste Nummer, nicht die
+-- freien Pro-Plätze (die werden in public.waitlist gezählt).
 create table if not exists public.waitlist_counter (
   id boolean primary key default true check (id),
   last_place integer not null default 0 check (last_place >= 0),
   bonus_slots integer not null default 20 check (bonus_slots >= 0)
 );
 insert into public.waitlist_counter (id) values (true) on conflict (id) do nothing;
+
+-- Zähler auf die höchste vergebene Platznummer setzen. Er liegt zu hoch, wenn ein bestätigter
+-- Eintrag direkt in der Tabelle gelöscht wurde (z. B. ein Test); dann bekäme der Nächste eine
+-- Nummer mit Lücke. Doppelt vergeben wird dabei nichts: es geht nie unter die höchste Nummer.
+update public.waitlist_counter c
+set last_place = coalesce((select max(w.place) from public.waitlist w), 0)
+where c.id and c.last_place is distinct from coalesce((select max(w.place) from public.waitlist w), 0);
 
 -- Bremse je Internet-Anschluss: verschlüsselter Fingerabdruck der IP-Adresse (nicht umkehrbar),
 -- wird nach einer Stunde nicht mehr gebraucht und beim nächsten Aufräumen gelöscht
@@ -114,7 +126,10 @@ declare
 begin
   perform public.waitlist_cleanup();
 
-  select greatest(c.bonus_slots - c.last_place, 0), c.bonus_slots into v_left, v_slots
+  -- freie Pro-Plätze: Pro-Plätze minus bestätigte Einträge (nie unter 0)
+  select greatest(c.bonus_slots - (select count(*) from public.waitlist w where w.status = 'confirmed')::integer, 0),
+         c.bonus_slots
+  into v_left, v_slots
   from public.waitlist_counter c where c.id;
 
   -- Bremse für alle zusammen: höchstens 120 E-Mails pro Stunde
@@ -193,6 +208,7 @@ declare
   r public.waitlist%rowtype;
   v_place integer;
   v_slots integer;
+  v_bonus boolean;
 begin
   -- abgelaufene Links (über 30 Tage unbestätigt) gelten nicht mehr
   perform public.waitlist_cleanup();
@@ -206,20 +222,27 @@ begin
     return;
   end if;
 
-  -- nächster Platz (die Zeile sperrt, damit zwei Bestätigungen nie denselben Platz bekommen)
-  update public.waitlist_counter c set last_place = c.last_place + 1
+  -- nächster Platz. Die Zeile des Zählers sperrt, damit zwei Bestätigungen nie denselben Platz
+  -- bekommen und nacheinander gezählt werden. Nie unter der höchsten vergebenen Nummer.
+  update public.waitlist_counter c
+  set last_place = greatest(c.last_place, coalesce((select max(w.place) from public.waitlist w), 0)) + 1
   where c.id
   returning c.last_place, c.bonus_slots into v_place, v_slots;
 
+  -- Pro bekommt, wer weniger als bonus_slots Bestätigte vor sich hat (eigene Abfrage nach der
+  -- Sperre, damit sie die gerade abgeschlossenen Bestätigungen mitzählt)
+  select count(*) < v_slots into v_bonus from public.waitlist w where w.status = 'confirmed';
+
   update public.waitlist w
-  set status = 'confirmed', confirmed_at = now(), place = v_place, bonus = v_place <= v_slots
+  set status = 'confirmed', confirmed_at = now(), place = v_place, bonus = v_bonus
   where w.id = r.id;
 
-  return query select r.email, v_place, v_place <= v_slots, true, v_slots;
+  return query select r.email, v_place, v_bonus, true, v_slots;
 end;
 $$;
 
 -- Austragen (Link in jeder E-Mail): löscht den Eintrag. true = es gab ihn.
+-- Ein Pro-Platz wird dabei von selbst frei, weil die freien Plätze gezählt werden.
 -- War es der zuletzt vergebene Platz (und noch nichts freigeschaltet), wird die Nummer wieder frei.
 create or replace function public.waitlist_leave(p_token text)
 returns boolean
@@ -245,6 +268,7 @@ end;
 $$;
 
 -- Für die Anzeige auf der Website: wie viele Pro-Plätze sind noch frei?
+-- Pro-Plätze minus bestätigte Einträge (nie unter 0); unbestätigte zählen nicht.
 create or replace function public.waitlist_stats()
 returns table (o_bonus_left integer, o_bonus_slots integer)
 language sql
@@ -252,7 +276,8 @@ stable
 security definer
 set search_path = public
 as $$
-  select greatest(c.bonus_slots - c.last_place, 0), c.bonus_slots
+  select greatest(c.bonus_slots - (select count(*) from public.waitlist w where w.status = 'confirmed')::integer, 0),
+         c.bonus_slots
   from public.waitlist_counter c
   where c.id;
 $$;
