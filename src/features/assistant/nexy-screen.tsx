@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { ArrowUp, ChartNoAxesCombined, ChevronRight, Mic, Sparkles, Volume2, VolumeX, X } from 'lucide-react-native';
+import { ArrowUp, ChartNoAxesCombined, Mic, Sparkles, Volume2, VolumeX, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -262,9 +262,15 @@ export function NexyScreen() {
         <View style={[styles.inner, { paddingHorizontal: pad }]}>
           {messages.length === 0 ? (
             <View style={styles.hero}>
+              {/* oben: links „Unternehmen analysieren“, rechts Vorlesen und Einführung */}
               <View style={styles.heroHelp}>
-                {voice.canSpeak && <ReadToggle on={readAloud} onPress={toggleReadAloud} />}
-                <TutorialButton id="nexy" />
+                <Reveal delay={200}>
+                  <AnalyzeButton onPress={() => void analyze()} disabled={thinking || !!analysis} short={width < 430} />
+                </Reveal>
+                <View style={styles.heroTools}>
+                  {voice.canSpeak && <ReadToggle on={readAloud} onPress={toggleReadAloud} />}
+                  <TutorialButton id="nexy" />
+                </View>
               </View>
               <Reveal style={styles.heroFigure}>
                 <TourTarget id="guide.nexy">
@@ -283,9 +289,6 @@ export function NexyScreen() {
                 <Text style={styles.heroText}>
                   Schreib oder sprich mit mir: Ich lege Kunden, Aufträge und Ausgaben an, schreibe Angebote und Rechnungen und beantworte deine Fragen.
                 </Text>
-              </Reveal>
-              <Reveal delay={420} style={styles.analyzeWrap}>
-                <AnalyzeButton onPress={() => void analyze()} disabled={thinking || !!analysis} />
               </Reveal>
               <TourTarget id="nexy.ideen">
                 <Reveal delay={480}>
@@ -651,8 +654,8 @@ function Starter({ text, onPress }: { text: string; onPress: () => void }) {
   );
 }
 
-/** Großer Knopf auf Lunas Startseite: alle Unternehmensdaten von Luna auswerten lassen */
-function AnalyzeButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
+/** Knopf oben links auf Lunas Startseite: alle Unternehmensdaten von Luna auswerten lassen (schmal: nur „Analysieren“) */
+function AnalyzeButton({ onPress, disabled, short }: { onPress: () => void; disabled: boolean; short: boolean }) {
   const { hovered, hoverProps } = useHover();
   return (
     <Pressable
@@ -669,13 +672,11 @@ function AnalyzeButton({ onPress, disabled }: { onPress: () => void; disabled: b
       {...hoverProps}
       style={[styles.analyze, hovered && !disabled && styles.analyzeHover, disabled && styles.analyzeOff]}>
       <View style={styles.analyzeIcon}>
-        <ChartNoAxesCombined size={20} color={Colors.onAccent} strokeWidth={2.2} />
+        <ChartNoAxesCombined size={15} color={Colors.onAccent} strokeWidth={2.4} />
       </View>
-      <View style={styles.analyzeTexts}>
-        <Text style={styles.analyzeTitle}>Unternehmen analysieren</Text>
-        <Text style={styles.analyzeSub}>Luna wertet Kunden, Aufträge, Finanzen und Termine aus</Text>
-      </View>
-      <ChevronRight size={18} color={Colors.accent} strokeWidth={2.2} />
+      <Text style={styles.analyzeTitle} numberOfLines={1}>
+        {short ? 'Analysieren' : 'Unternehmen analysieren'}
+      </Text>
     </Pressable>
   );
 }
@@ -713,42 +714,43 @@ const styles = StyleSheet.create({
   inner: { width: '100%', maxWidth: 860, alignSelf: 'center', gap: Spacing.lg },
   hero: { alignItems: 'center', gap: Spacing.lg, marginTop: Spacing.xxl },
   heroHelp: {
-    alignSelf: 'flex-end',
+    alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.sm,
     marginTop: -Spacing.xxl,
     marginBottom: -Spacing.md,
   },
+  heroTools: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   // Platz für Antenne oben und Schatten unten
   heroFigure: { paddingTop: Spacing.lg, paddingBottom: Spacing.xl },
   heroTitle: { color: Colors.text, fontSize: 34, fontWeight: '700', letterSpacing: -0.6, textAlign: 'center' },
   heroText: { color: Colors.textMuted, fontSize: 15.5, lineHeight: 23, textAlign: 'center', maxWidth: 560 },
-  analyzeWrap: { width: '100%', maxWidth: 480 },
+  // gleiche Höhe wie der Einführungs-Knopf (34) rechts daneben
   analyze: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
-    borderRadius: Radius.lg,
+    gap: 8,
+    height: 34,
+    borderRadius: 17,
     borderWidth: 1,
     borderColor: accentAlpha(0.45),
     backgroundColor: Colors.accentSoft,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
+    paddingLeft: 4,
+    paddingRight: 13,
   },
-  analyzeHover: { borderColor: Colors.accent, boxShadow: `0 8px 32px ${accentAlpha(0.25)}` },
+  analyzeHover: { borderColor: Colors.accent, boxShadow: `0 6px 24px ${accentAlpha(0.25)}` },
   analyzeOff: { opacity: 0.45 },
   analyzeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  analyzeTexts: { flex: 1, gap: 2 },
-  analyzeTitle: { color: Colors.text, fontSize: 16, fontWeight: '700' },
-  analyzeSub: { color: Colors.textMuted, fontSize: 13, lineHeight: 18 },
+  analyzeTitle: { color: Colors.text, fontSize: 13.5, fontWeight: '700' },
   starters: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, justifyContent: 'center', maxWidth: 720 },
   starter: {
     borderRadius: Radius.md,
