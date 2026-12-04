@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { ArrowUp, Mic, Sparkles, Volume2, VolumeX, X } from 'lucide-react-native';
+import { ArrowUp, ChartNoAxesCombined, ChevronRight, Mic, Sparkles, Volume2, VolumeX, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -38,9 +38,11 @@ import { SIDEBAR_BREAKPOINT } from '@/features/navigation/nav-items';
 import { useScreenTop } from '@/features/navigation/use-screen-top';
 import { quotaText } from '@/features/plan/plan-logic';
 import { openPlanScreen, usePlan } from '@/features/plan/plan-provider';
+import { playSound } from '@/features/sound/ui-sound';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useHover } from '@/hooks/use-hover';
 
+import { AnalysisOverlay, type AnalysisPhase } from './analysis-overlay';
 import { LunaRoleBadge, useLunaTier } from './luna-tier';
 import { NexyAvatar, type NexyMood } from './nexy-avatar';
 import { NexyProposals } from './nexy-proposals';
@@ -100,6 +102,10 @@ const STARTERS = [
   'Gib mir 3 TikTok-Ideen für mein Business.',
 ];
 
+/** Knopf „Unternehmen analysieren“: diese Bitte geht an Luna */
+const ANALYZE_PROMPT =
+  'Analysiere mein Unternehmen anhand aller Daten, die du hast: Kunden, Aufträge, Rechnungen, Ausgaben, Termine und Aufgaben. Was läuft gut, wo verliere ich Geld oder Zeit, und was sind die 3 wichtigsten nächsten Schritte? Bitte nur auswerten – lege nichts an und ändere nichts.';
+
 /** Luna – Chat mit der KI-Assistentin. */
 export function NexyScreen() {
   const lunaTier = useLunaTier();
@@ -154,6 +160,17 @@ export function NexyScreen() {
     if (!v || thinking) return;
     setText('');
     void send(v);
+  };
+
+  // „Unternehmen analysieren“: Vollbild-Animation, solange Luna rechnet
+  const [analysis, setAnalysis] = useState<AnalysisPhase | null>(null);
+  const analyze = async () => {
+    if (thinking || analysis) return;
+    stopReading();
+    setAnalysis('running');
+    const reply = await send(ANALYZE_PROMPT);
+    // schon ausgeblendet? dann nicht wieder öffnen
+    setAnalysis((now) => (now === 'running' ? (reply && !reply.error ? 'done' : 'failed') : now));
   };
 
   const onKeyPress = (e: TextInputKeyPressEvent) => {
@@ -266,6 +283,9 @@ export function NexyScreen() {
                 <Text style={styles.heroText}>
                   Schreib oder sprich mit mir: Ich lege Kunden, Aufträge und Ausgaben an, schreibe Angebote und Rechnungen und beantworte deine Fragen.
                 </Text>
+              </Reveal>
+              <Reveal delay={420} style={styles.analyzeWrap}>
+                <AnalyzeButton onPress={() => void analyze()} disabled={thinking || !!analysis} />
               </Reveal>
               <TourTarget id="nexy.ideen">
                 <Reveal delay={480}>
@@ -407,6 +427,7 @@ export function NexyScreen() {
             : `${Platform.OS === 'web' && wide ? 'Enter zum Senden · Shift + Enter für neue Zeile · ' : ''}Luna nutzt Claude (Anthropic): Deine Nachricht und eine Übersicht deiner Kunden, Aufträge und Zahlen werden dafür übertragen.`}
         </Text>
       </View>
+      {analysis && <AnalysisOverlay phase={analysis} onClose={() => setAnalysis(null)} />}
     </KeyboardAvoidingView>
   );
 }
@@ -630,6 +651,35 @@ function Starter({ text, onPress }: { text: string; onPress: () => void }) {
   );
 }
 
+/** Großer Knopf auf Lunas Startseite: alle Unternehmensdaten von Luna auswerten lassen */
+function AnalyzeButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
+  const { hovered, hoverProps } = useHover();
+  return (
+    <Pressable
+      onPress={() => {
+        playSound('tick');
+        onPress();
+      }}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel="Unternehmen analysieren"
+      accessibilityHint="Luna wertet deine Kunden, Aufträge, Finanzen und Termine aus"
+      accessibilityState={{ disabled }}
+      testID="nexy-analyze"
+      {...hoverProps}
+      style={[styles.analyze, hovered && !disabled && styles.analyzeHover, disabled && styles.analyzeOff]}>
+      <View style={styles.analyzeIcon}>
+        <ChartNoAxesCombined size={20} color={Colors.onAccent} strokeWidth={2.2} />
+      </View>
+      <View style={styles.analyzeTexts}>
+        <Text style={styles.analyzeTitle}>Unternehmen analysieren</Text>
+        <Text style={styles.analyzeSub}>Luna wertet Kunden, Aufträge, Finanzen und Termine aus</Text>
+      </View>
+      <ChevronRight size={18} color={Colors.accent} strokeWidth={2.2} />
+    </Pressable>
+  );
+}
+
 function QuickReply({ text, onPress, disabled }: { text: string; onPress: () => void; disabled: boolean }) {
   const { hovered, hoverProps } = useHover();
   return (
@@ -674,6 +724,31 @@ const styles = StyleSheet.create({
   heroFigure: { paddingTop: Spacing.lg, paddingBottom: Spacing.xl },
   heroTitle: { color: Colors.text, fontSize: 34, fontWeight: '700', letterSpacing: -0.6, textAlign: 'center' },
   heroText: { color: Colors.textMuted, fontSize: 15.5, lineHeight: 23, textAlign: 'center', maxWidth: 560 },
+  analyzeWrap: { width: '100%', maxWidth: 480 },
+  analyze: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: accentAlpha(0.45),
+    backgroundColor: Colors.accentSoft,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+  },
+  analyzeHover: { borderColor: Colors.accent, boxShadow: `0 8px 32px ${accentAlpha(0.25)}` },
+  analyzeOff: { opacity: 0.45 },
+  analyzeIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  analyzeTexts: { flex: 1, gap: 2 },
+  analyzeTitle: { color: Colors.text, fontSize: 16, fontWeight: '700' },
+  analyzeSub: { color: Colors.textMuted, fontSize: 13, lineHeight: 18 },
   starters: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, justifyContent: 'center', maxWidth: 720 },
   starter: {
     borderRadius: Radius.md,
