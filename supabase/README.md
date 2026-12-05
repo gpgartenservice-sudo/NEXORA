@@ -289,6 +289,15 @@ Ist `SMTP_HOST` gesetzt, nimmt Lunaxora Weg A.
 
 Zum Schutz: höchstens 3 Empfänger pro E-Mail, nur PDFs als Anhang, höchstens 20 E-Mails pro Stunde und 100 pro Tag. Jede verschickte E-Mail steht im Versandprotokoll.
 
+### Tester-Anfragen (lunaxora.de/Tester/ → annehmen oder ablehnen auf lunaxora.de/Plan/)
+
+Dieselbe Funktion `mail` verschickt auch die Mails rund um die Tester vor dem Start (Skript `20261216090000_tester_anfragen.sql` muss gelaufen sein, sonst antwortet sie mit `missing_tester_function`):
+
+- **kind `tester_request`** (Formular auf lunaxora.de/Tester/, ohne Anmeldung): speichert die Anfrage (Name, E-Mail, „Was machst du selbstständig?“, Gerät) und schickt bei einer **neuen** Anfrage eine Mail an `TESTER_NOTIFY_TO` – Antwort-an ist die Person; der Link zur Plan-Seite steht oben, der Freitext der Person nur als Zitat („> …“) darunter (er kann keine eigenen Links als unsere Zeilen tarnen). Zu lange Eingaben weist die Funktion ab, bevor sie sie säubert (Name > 400, Text > 2000, E-Mail > 320, Gerät > 20 Zeichen); Namen mit Link oder E-Mail-Adresse (`@`, `/`, `<`, `www.`, `name.de` …, auch mit Vollbreiten-Zeichen wie `．` `＠` oder unsichtbaren Zeichen vor dem Punkt) → `invalid_name`. Bremse in der Datenbank (3 je IP in 24 Stunden, 40 insgesamt pro Stunde). Gespeichert wird nur ein HMAC-Hash der IP (IP aus `cf-connecting-ip`, sonst erster Eintrag von `x-forwarded-for`, nur wenn sie wie eine IP aussieht) – die IP selbst nie, auch nicht im Log. **Klappt die Mail an `TESTER_NOTIFY_TO` nicht, antwortet die Funktion trotzdem mit 200** – die Anfrage ist gespeichert und steht auf lunaxora.de/Plan/; im Log steht nur der Fehler, ohne Angaben zur Person.
+- **kind `tester_decision`** (Block „Tester-Anfragen“ auf lunaxora.de/Plan/): nur angemeldet als `TESTER_ADMIN_EMAIL`. Annehmen → Mail mit Anleitung (iPhone/TestFlight, Android-APK, Browser) und persönlichem Code, Pro bis 28. Februar 2027; ablehnen → freundliche Absage mit Link zur Warteliste (grüßt nur mit „Hallo,“ – ohne den Namen aus dem Formular). Klappt die Mail nicht, bleibt die Entscheidung gespeichert – dieselbe Entscheidung nochmal schickt die Mail erneut.
+- **Spam** (Knopf „Spam – ohne Mail löschen“ auf lunaxora.de/Plan/): `tester_decision` mit `spam: true` (genau `true`, `approve` zählt dann nicht) löscht eine offene oder abgelehnte Anfrage über `tester_request_delete` – **ohne Mail**. Antwort 200 `{"ok":true,"status":"deleted"}`, 404 `not_found`, 409 `already_decided` (schon angenommen – bleibt). Gleiche Anmelde-Prüfung wie beim Entscheiden.
+- Secrets (alle optional): `TESTER_NOTIFY_TO` (wer neue Anfragen bekommt, Standard `kontakt@lunaxora.de`, mehrere mit Komma), `TESTER_ADMIN_EMAIL` (wer entscheiden darf, Standard `kontakt@lunaxora.de`), `TESTER_TESTFLIGHT_URL` (öffentlicher TestFlight-Link `https://testflight.apple.com/join/…` – ohne steht in der Mail, dass der Link nachkommt und es bis dahin im Browser geht), `TESTER_IP_SALT` (geheimer Schlüssel für den Hash der IP, z. B. `openssl rand -hex 32`; ohne nimmt die Funktion den Server-Schlüssel `SUPABASE_SERVICE_ROLE_KEY`. Wer ihn wechselt, setzt die Bremse je IP für 24 Stunden zurück).
+
 ## 11. Steuern
 
 **Finanzen → Steuer-Topf** (bzw. `/finanzen/steuern`): wie viel du ungefähr zurücklegen solltest (Prozent vom Gewinn, wählbar 15–35 %), wo du bei der Kleinunternehmer-Grenze stehst (25.000 € Vorjahr / 100.000 € laufendes Jahr) bzw. – ohne Kleinunternehmerregelung – die geschätzte Umsatzsteuer. Für die Steuerberatung gibt es alles als ZIP: Jahresübersicht (PDF), Rechnungen und Ausgaben als Excel-taugliche CSV-Listen und alle Belege.
@@ -724,6 +733,16 @@ Wer sich vor dem Start (1. Februar 2027, 0 Uhr) ein Konto anlegt, macht das Onbo
 6. Link für die Bestätigungsmail der Warteliste: `https://lunaxora.de/Web/register`.
 
 Fehlt das Skript oder ist das Netz weg, lässt die App niemanden draußen (offen bzw. letzter bekannter Stand).
+
+## 26. Tester vor dem Start (Tester-Code und Tester-Anfragen)
+
+Zwei Skripte im SQL Editor, **in dieser Reihenfolge** (Voraussetzung: Abschnitt 25 sowie `20261128090000_teams.sql`, `20261204090000_sicherheit.sql`, `20261208090000_store_abos.sql`):
+
+1. [`migrations/20261215090000_tester_code.sql`](migrations/20261215090000_tester_code.sql): Tabellen `tester_codes` und `tester_redemptions`, Funktion `redeem_tester_code` („Ich bin Tester“ auf der Warte-Seite: Code eingeben → sofort frei + Pro bis 28. Februar 2027).
+2. [`migrations/20261216090000_tester_anfragen.sql`](migrations/20261216090000_tester_anfragen.sql): Anfragen über lunaxora.de/Tester/, annehmen/ablehnen auf lunaxora.de/Plan/ (persönlicher Einmal-Code), Spam ohne Mail löschen. Lesen darf nur `kontakt@lunaxora.de`, und nur die Spalten der Plan-Seite (nicht Code, nicht IP-Hash). Freigeschaltet wird nur ein Konto mit **bestätigter** E-Mail (Apple/Google gleich beim Anlegen, sonst beim Bestätigen). Schaltet den öffentlichen Code `LUNA-BETA` ab. Danach die Funktion `mail` neu deployen (Abschnitt 10, „Tester-Anfragen“).
+3. **pg_cron** für das tägliche Aufräumen (3:17 Uhr UTC: abgelehnte Anfragen 30 Tage nach der Entscheidung, IP-Hash nach 25 Stunden, ab 1. August 2027 alle Anfragen): Skript 2 schaltet pg_cron selbst ein und legt den Job `lunaxora-tester-aufraeumen` an. Steht beim Ausführen die Meldung „pg_cron fehlt …“: **Database → Extensions → pg_cron** einschalten und Skript 2 nochmal ausführen. Prüfen: `select jobname, schedule, command, active from cron.job;` – ohne pg_cron räumen nur neue Anfragen, Entscheidungen und die Plan-Seite auf.
+
+Beide Skripte dürfen mehrfach laufen (Skript 2 schaltet `LUNA-BETA` dabei wieder ab). Befehle zum Nachsehen, Entscheiden und Löschen per SQL stehen oben in Skript 2.
 
 ## Sicherheit
 

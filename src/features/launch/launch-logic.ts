@@ -82,3 +82,50 @@ export function allowedWhileWaiting(segments: readonly string[]): boolean {
   const last = segments.at(-1);
   return last === 'onboarding' || last === 'konto-loeschen';
 }
+
+/* ---------- Tester-Code (Skript 20261215090000_tester_code.sql, Funktion redeem_tester_code) ---------- */
+
+/** Code aufräumen: groß, ohne Leerzeichen; null, wenn weniger als 4 Buchstaben/Ziffern (Bindestriche zählen nicht) */
+export function cleanTesterCode(code: string): string | null {
+  const clean = code.trim().toUpperCase().replace(/\s+/g, '');
+  return clean.replace(/[^A-Z0-9]/g, '').length >= 4 ? clean : null;
+}
+
+export type TesterResult =
+  | { ok: true; pro: boolean; proUntil: number | null; already: boolean }
+  | { ok: false; error: string };
+
+const TESTER_ERRORS: Record<string, string> = {
+  tester_invalid: 'Diesen Code kennen wir nicht. Prüf ihn bitte noch einmal.',
+  tester_full: 'Alle Tester-Plätze sind schon vergeben. Am Starttag geht es für alle los.',
+  too_many_attempts: 'Zu viele falsche Codes in kurzer Zeit. Bitte versuch es in einer Stunde noch einmal.',
+};
+
+/** Antwort von redeem_tester_code lesen (Fehler der Datenbank oder { error } in der Antwort) */
+export function parseTesterAnswer(data: unknown, error: { code?: string; message?: string } | null): TesterResult {
+  if (error) {
+    if (['PGRST202', '42883'].includes(String(error.code)))
+      return { ok: false, error: 'Der Tester-Zugang ist noch nicht eingerichtet. Bitte versuch es später noch einmal.' };
+    if (/not_signed_in/.test(error.message ?? ''))
+      return { ok: false, error: 'Bitte melde dich neu an und versuch es noch einmal.' };
+    return { ok: false, error: 'Das hat nicht geklappt. Prüf deine Internetverbindung und versuch es noch einmal.' };
+  }
+  const r = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  if (typeof r.error === 'string')
+    return { ok: false, error: TESTER_ERRORS[r.error] ?? 'Das hat nicht geklappt. Bitte versuch es noch einmal.' };
+  if (r.ok !== true) return { ok: false, error: 'Das hat nicht geklappt. Bitte versuch es noch einmal.' };
+  const until = typeof r.pro_until === 'string' ? Date.parse(r.pro_until) : NaN;
+  return { ok: true, pro: r.pro === true, proUntil: Number.isFinite(until) ? until : null, already: r.already === true };
+}
+
+/** Erfolgsmeldung nach dem Einlösen */
+export function testerSuccessText(r: Extract<TesterResult, { ok: true }>): string {
+  if (r.already) return 'Du bist schon als Tester eingetragen – es geht gleich los.';
+  if (r.pro && r.proUntil) return `Willkommen im Testteam! Du hast Pro bis zum ${launchDateLabel(r.proUntil)}.`;
+  return 'Willkommen im Testteam! Dein Abo bleibt, wie es ist.';
+}
+
+/** Schon vor dem Starttag drin (Tester, von Hand freigeschaltet)? Dann „Du bist früher drin!“ statt „Lunaxora ist da!“ */
+export function earlyEntry(launchAt: number | null, now: number): boolean {
+  return launchAt !== null && now < launchAt;
+}
