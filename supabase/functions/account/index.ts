@@ -12,6 +12,7 @@
  *        2. account_delete_prepare: Abo noch einmal prüfen, Missbrauchsschutz, Kündigung
  *           „ganzes Konto“ erledigt, Kalender-Links fremder Teams neu, Besitz an Dateien lösen
  *        3. TikTok-Zugang auch bei TikTok zurückziehen (über die Funktion "social", wenn verbunden)
+ *           und Google-Ads-Zugang bei Google zurückziehen (über die Funktion "ads", wenn verbunden)
  *        4. Belege ("receipts") und Dokumente ("business-files") aller eigenen Firmen im Speicher
  *           löschen (Ordner = Firmen-ID)
  *        5. Konto löschen (Auth-Admin-API) – alles Weitere löscht die Datenbank mit
@@ -213,6 +214,37 @@ async function revokeTikTok(req: Request, deps: Deps, user: User): Promise<boole
   }
 }
 
+/**
+ * Google Ads (Bereich Werbung): Zugang auch bei Google zurückziehen – über die Funktion "ads".
+ * Nur „best effort“ wie bei TikTok: Die Datenbank löscht die Verbindung ohnehin mit dem Konto.
+ */
+async function revokeGoogleAds(req: Request, deps: Deps, user: User): Promise<boolean> {
+  try {
+    const rows = await deps.fetch(
+      `${base(deps)}/rest/v1/ads_accounts?user_id=eq.${encodeURIComponent(user.id)}&select=id&limit=1`,
+      { headers: serviceHeaders(deps) },
+    );
+    // Tabelle fehlt (Skript noch nicht eingespielt) oder nichts verbunden: nichts zu tun
+    if (!rows.ok) return false;
+    const found = (await rows.json().catch(() => [])) as unknown[];
+    if (!Array.isArray(found) || !found.length) return false;
+    const res = await deps.fetch(`${base(deps)}/functions/v1/ads`, {
+      method: 'POST',
+      headers: {
+        Authorization: req.headers.get('Authorization') ?? '',
+        apikey: req.headers.get('apikey') ?? '',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'disconnect' }),
+      signal: AbortSignal.timeout(SOCIAL_TIMEOUT_MS),
+    });
+    return res.ok;
+  } catch (e) {
+    console.warn('account: Google Ads trennen', String((e as Error)?.message ?? e).slice(0, 200));
+    return false;
+  }
+}
+
 async function deleteAuthUser(deps: Deps, userId: string) {
   const res = await deps.fetch(`${base(deps)}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
     method: 'DELETE',
@@ -244,6 +276,7 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
   });
 
   const tiktok = await revokeTikTok(req, deps, user);
+  const googleAds = await revokeGoogleAds(req, deps, user);
 
   // Belege und Dokumente aller eigenen Firmen (erste Firma = Konto-ID, weitere Firmen eigene IDs)
   const companies = new Set([...(prepared?.companies ?? []), ...info.companies.map((c) => c.id)]);
@@ -254,7 +287,7 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
 
   console.log(
     'account: Konto gelöscht',
-    JSON.stringify({ companies: info.companies.length, team_people: info.team_people, files, tiktok, released: prepared?.files_released ?? 0 }),
+    JSON.stringify({ companies: info.companies.length, team_people: info.team_people, files, tiktok, google_ads: googleAds, released: prepared?.files_released ?? 0 }),
   );
   return json(200, { deleted: true, files });
 }

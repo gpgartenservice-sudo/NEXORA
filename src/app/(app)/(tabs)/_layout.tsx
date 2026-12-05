@@ -16,6 +16,7 @@ import { GoalsProvider } from '@/features/goals/goals-provider';
 import { RoadmapProvider } from '@/features/roadmap/roadmap-provider';
 import { SocialConnectProvider } from '@/features/social/connect-provider';
 import { SocialProvider } from '@/features/social/social-provider';
+import { AdsProvider } from '@/features/ads/ads-provider';
 import { GuideProvider } from '@/features/assistant/nexy-guide';
 import { setSpeechVoice } from '@/features/assistant/luna-voice';
 import { NexyProvider } from '@/features/assistant/nexy-provider';
@@ -101,6 +102,7 @@ function Workspace() {
                 <InventoryProvider userId={ws}>
                 <SocialProvider userId={ws}>
                   <SocialConnectProvider userId={user?.id ?? ''}>
+                  <AdsProvider userId={user?.id ?? ''}>
                     <AppointmentsProvider userId={ws}>
                       <GoalsProvider userId={ws}>
                         <NexyProvider key={user?.id ?? ''}>
@@ -141,6 +143,7 @@ function Workspace() {
                         </NexyProvider>
                       </GoalsProvider>
                     </AppointmentsProvider>
+                  </AdsProvider>
                   </SocialConnectProvider>
                 </SocialProvider>
                 </InventoryProvider>

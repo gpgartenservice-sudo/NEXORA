@@ -27,6 +27,8 @@ import { nexyGoals, nexyTodos } from '@/features/goals/goals-logic';
 import { useGoals } from '@/features/goals/goals-provider';
 import { followerGrowth } from '@/features/social/connect-logic';
 import { useSocialConnect } from '@/features/social/connect-provider';
+import { adsDigest, todayIn } from '@/features/ads/ads-logic';
+import { useAds } from '@/features/ads/ads-provider';
 import { stepsFor } from '@/features/social/social-logic';
 import { useSocial, type PostInput } from '@/features/social/social-provider';
 import type { ExpenseInput } from '@/features/finance/finance-provider';
@@ -188,6 +190,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
   const finance = useFinance();
   const social = useSocial();
   const connected = useSocialConnect();
+  const ads = useAds();
   const calendar = useCalendarEvents();
   const appts = useAppointments();
   const goals = useGoals();
@@ -343,6 +346,10 @@ export function NexyProvider({ children }: { children: ReactNode }) {
               7,
             )?.delta ?? null,
         })),
+        // nur für Inhaber und Mitgründer (wie der Bereich Werbung)
+        ads: access.employer
+          ? adsDigest(ads.account, ads.campaigns, ads.stats, todayIn(ads.account?.time_zone))
+          : null,
       });
       // Bereiche ohne Recht (z. B. Finanzen bei Mitarbeitern) bekommt Luna gar nicht erst
       const context = limitNexyContext(
@@ -407,6 +414,9 @@ export function NexyProvider({ children }: { children: ReactNode }) {
       social.posts,
       connected.accounts,
       connected.stats,
+      ads.account,
+      ads.campaigns,
+      ads.stats,
       calendar,
       appts.appointments,
       goals.todos,

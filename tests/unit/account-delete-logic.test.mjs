@@ -51,7 +51,7 @@ test('deletedItems: eine Firma mit Namen, mehrere Firmen aufgezählt', () => {
   const two = deletedItems({ companies: [...base.companies, { id: 'b', name: 'Zweitfirma', primary: false, members: 0 }] });
   assert.match(two[0], /^Alle 2 Firmen \(Grau Gartenservice und Zweitfirma\)/);
   assert.match(deletedItems(null)[0], /^Deine Firma mit/);
-  assert.ok(deletedItems(base).some((t) => /TikTok und Instagram/.test(t)));
+  assert.ok(deletedItems(base).some((t) => /TikTok, Instagram und Google Ads/.test(t)));
 });
 
 test('deletionNotes: ohne Abo und Team keine Hinweise', () => {
