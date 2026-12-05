@@ -1,0 +1,271 @@
+/**
+ * Bereich „Werbung“ (Google Ads) – reine Logik mit Unit-Tests: Summen, Tagesverlauf,
+ * Kampagnenliste und Formatierung. Die Zahlen kommen von der Server-Funktion „ads“.
+ */
+
+/** Werbekonto zur Auswahl nach der Anmeldung. login = Konto, über das zugegriffen wird */
+export type AdsChoice = { id: string; name: string | null; login: string; manager_name?: string | null; test?: boolean };
+
+export type AdsAccount = {
+  id: string;
+  provider: 'google_ads';
+  customer_id: string | null;
+  login_customer_id: string | null;
+  name: string | null;
+  currency_code: string | null;
+  time_zone: string | null;
+  test_account: boolean;
+  choices: AdsChoice[] | null;
+  /** choose = noch kein Werbekonto gewählt; reconnect = Zugang abgelaufen */
+  status: 'ok' | 'choose' | 'reconnect';
+  last_error: string | null;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdsCampaign = {
+  account_id: string;
+  campaign_id: string;
+  name: string | null;
+  status: string | null;
+  channel: string | null;
+  budget_micros: number | null;
+};
+
+export type AdsStat = {
+  account_id: string;
+  campaign_id: string;
+  day: string;
+  impressions: number;
+  clicks: number;
+  cost_micros: number;
+  conversions: number;
+  conversions_value: number;
+};
+
+export type AdsRange = '7' | '30' | '90';
+export const RANGES: { value: AdsRange; label: string }[] = [
+  { value: '7', label: '7 Tage' },
+  { value: '30', label: '30 Tage' },
+  { value: '90', label: '90 Tage' },
+];
+
+const MICROS = 1_000_000;
+const n = (v: unknown) => {
+  const x = Number(v);
+  return Number.isFinite(x) ? x : 0;
+};
+
+/** Tag minus `days` Tage (JJJJ-MM-TT) */
+export function dayBefore(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
+/** Heute (JJJJ-MM-TT) in der Zeitzone des Werbekontos – ungültig/leer: Deutschland */
+export function todayIn(timeZone: string | null | undefined, now = Date.now()): string {
+  const format = (tz: string) => new Date(now).toLocaleDateString('en-CA', { timeZone: tz });
+  try {
+    return format(timeZone || 'Europe/Berlin');
+  } catch {
+    return format('Europe/Berlin');
+  }
+}
+
+/** Erster Tag eines Zeitraums von `days` Tagen bis einschließlich `today` */
+export const rangeStart = (today: string, days: number) => dayBefore(today, days - 1);
+
+/** Kunden-ID wie in Google Ads: 123-456-7890 */
+export function formatCustomerId(id: string | null | undefined): string {
+  if (!id) return '';
+  return /^\d{10}$/.test(id) ? `${id.slice(0, 3)}-${id.slice(3, 6)}-${id.slice(6)}` : id;
+}
+
+/** Betrag aus Micros (1 € = 1.000.000) in der Währung des Kontos */
+export function money(micros: number, currency: string | null | undefined, digits = 2): string {
+  const value = n(micros) / MICROS;
+  try {
+    return value.toLocaleString('de-DE', {
+      style: 'currency',
+      currency: currency || 'EUR',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+  } catch {
+    return `${value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${currency ?? ''}`.trim();
+  }
+}
+
+/** Ganze Zahl mit Tausenderpunkten */
+export const count = (v: number) => Math.round(n(v)).toLocaleString('de-DE');
+
+/** Conversions können Kommazahlen sein (z. B. 3,5) */
+export const conversionsText = (v: number) => n(v).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+
+/** Anteil als Prozent (0.0423 → „4,2 %“) */
+export const percent = (v: number | null) =>
+  v === null ? '–' : `${(v * 100).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+
+export type AdsSummary = {
+  impressions: number;
+  clicks: number;
+  costMicros: number;
+  conversions: number;
+  value: number;
+  /** Klickrate (Klicks / Impressionen) */
+  ctr: number | null;
+  /** Kosten pro Klick in Micros */
+  cpcMicros: number | null;
+  /** Kosten pro Conversion in Micros */
+  cpaMicros: number | null;
+  /** Umsatz pro ausgegebenem Euro (Conversion-Wert / Kosten) */
+  roas: number | null;
+};
+
+/** Summen und Kennzahlen für den Zeitraum from…to (einschließlich) */
+export function summarize(stats: AdsStat[], from: string, to: string, campaignId?: string): AdsSummary {
+  let impressions = 0;
+  let clicks = 0;
+  let costMicros = 0;
+  let conversions = 0;
+  let value = 0;
+  for (const s of stats) {
+    if (s.day < from || s.day > to || (campaignId && s.campaign_id !== campaignId)) continue;
+    impressions += n(s.impressions);
+    clicks += n(s.clicks);
+    costMicros += n(s.cost_micros);
+    conversions += n(s.conversions);
+    value += n(s.conversions_value);
+  }
+  conversions = Math.round(conversions * 100) / 100;
+  value = Math.round(value * 100) / 100;
+  return {
+    impressions,
+    clicks,
+    costMicros,
+    conversions,
+    value,
+    ctr: impressions > 0 ? clicks / impressions : null,
+    cpcMicros: clicks > 0 ? costMicros / clicks : null,
+    cpaMicros: conversions > 0 ? costMicros / conversions : null,
+    roas: costMicros > 0 && value > 0 ? value / (costMicros / MICROS) : null,
+  };
+}
+
+/** Kosten und Klicks je Tag (lückenlos, Tage ohne Werbung = 0) */
+export function dailySeries(stats: AdsStat[], from: string, to: string) {
+  const byDay = new Map<string, { costMicros: number; clicks: number; conversions: number }>();
+  for (const s of stats) {
+    if (s.day < from || s.day > to) continue;
+    const d = byDay.get(s.day) ?? { costMicros: 0, clicks: 0, conversions: 0 };
+    d.costMicros += n(s.cost_micros);
+    d.clicks += n(s.clicks);
+    d.conversions += n(s.conversions);
+    byDay.set(s.day, d);
+  }
+  const days: { day: string; costMicros: number; clicks: number; conversions: number }[] = [];
+  for (let day = from, guard = 0; day <= to && guard < 400; day = dayBefore(day, -1), guard++) {
+    days.push({ day, ...(byDay.get(day) ?? { costMicros: 0, clicks: 0, conversions: 0 }) });
+  }
+  return days;
+}
+
+export type CampaignLine = AdsSummary & {
+  campaign_id: string;
+  name: string;
+  status: string | null;
+  channel: string | null;
+  budget_micros: number | null;
+};
+
+/**
+ * Kampagnen mit ihren Zahlen im Zeitraum, teuerste zuerst. Kampagnen ohne Ausspielung im Zeitraum
+ * erscheinen nur, wenn sie aktiv sind (dann sieht man, dass sie nichts ausgeben).
+ */
+export function campaignLines(campaigns: AdsCampaign[], stats: AdsStat[], from: string, to: string): CampaignLine[] {
+  const known = new Map(campaigns.map((c) => [c.campaign_id, c]));
+  const ids = new Set<string>();
+  for (const s of stats) if (s.day >= from && s.day <= to) ids.add(s.campaign_id);
+  for (const c of campaigns) if (c.status === 'ENABLED') ids.add(c.campaign_id);
+  return [...ids]
+    .map((id) => {
+      const c = known.get(id);
+      return {
+        ...summarize(stats, from, to, id),
+        campaign_id: id,
+        name: c?.name ?? `Kampagne ${id}`,
+        status: c?.status ?? null,
+        channel: c?.channel ?? null,
+        budget_micros: c?.budget_micros ?? null,
+      };
+    })
+    .sort((a, b) => b.costMicros - a.costMicros || b.clicks - a.clicks || a.name.localeCompare(b.name, 'de'));
+}
+
+/** Status einer Kampagne auf Deutsch */
+export function statusLabel(status: string | null | undefined): string {
+  if (status === 'ENABLED') return 'Aktiv';
+  if (status === 'PAUSED') return 'Pausiert';
+  if (status === 'REMOVED') return 'Entfernt';
+  return 'Unbekannt';
+}
+
+const CHANNEL: Record<string, string> = {
+  SEARCH: 'Suche',
+  DISPLAY: 'Display',
+  SHOPPING: 'Shopping',
+  VIDEO: 'Video',
+  PERFORMANCE_MAX: 'Performance Max',
+  DEMAND_GEN: 'Demand Gen',
+  MULTI_CHANNEL: 'App',
+  SMART: 'Smart',
+  LOCAL: 'Lokal',
+  LOCAL_SERVICES: 'Lokale Dienstleistungen',
+  HOTEL: 'Hotel',
+  TRAVEL: 'Reisen',
+};
+
+/** Kampagnentyp auf Deutsch */
+export const channelLabel = (channel: string | null | undefined) => (channel ? (CHANNEL[channel] ?? 'Sonstige') : '');
+
+/** Zahlen auffrischen? (verbunden, Konto gewählt und letzter Abgleich älter als `hours`) */
+export function needsSync(account: AdsAccount | null | undefined, now: number, hours = 3): boolean {
+  if (!account || account.status !== 'ok' || !account.customer_id) return false;
+  const at = account.last_synced_at ? Date.parse(account.last_synced_at) : NaN;
+  return !(now - at <= hours * 60 * 60 * 1000);
+}
+
+/** Kurzfassung für Luna: letzte 30 Tage und die stärksten Kampagnen */
+export function adsDigest(account: AdsAccount | null, campaigns: AdsCampaign[], stats: AdsStat[], today: string) {
+  if (!account || account.status === 'choose' || !account.customer_id) return null;
+  const from = rangeStart(today, 30);
+  const s = summarize(stats, from, today);
+  const cur = account.currency_code;
+  const fmt = (micros: number | null) => (micros === null ? null : money(micros, cur));
+  return {
+    konto: account.name ?? formatCustomerId(account.customer_id),
+    zeitraum: `${from} bis ${today}`,
+    ausgaben: money(s.costMicros, cur),
+    impressionen: s.impressions,
+    klicks: s.clicks,
+    klickrate: percent(s.ctr),
+    kosten_pro_klick: fmt(s.cpcMicros),
+    conversions: s.conversions,
+    kosten_pro_conversion: fmt(s.cpaMicros),
+    conversion_wert: s.value > 0 ? money(s.value * MICROS, cur) : null,
+    kampagnen: campaignLines(campaigns, stats, from, today)
+      .slice(0, 10)
+      .map((c) => ({
+        name: c.name,
+        status: statusLabel(c.status),
+        typ: channelLabel(c.channel),
+        ausgaben: money(c.costMicros, cur),
+        klicks: c.clicks,
+        impressionen: c.impressions,
+        conversions: c.conversions,
+        kosten_pro_conversion: fmt(c.cpaMicros),
+      })),
+    stand: account.last_synced_at,
+  };
+}
