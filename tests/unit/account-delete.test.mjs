@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { blockedReason, confirmMatches, handleRequest, purgeFolder } from '../../supabase/functions/account/index.ts';
+import { blockedReason, confirmMatches, handleRequest, purgeFolder, WAITLIST_API } from '../../supabase/functions/account/index.ts';
 
 const SB = 'https://projekt.supabase.co';
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -34,6 +34,12 @@ function fakeNet(routes, env = ENV) {
 const is = (method, part) => (url, init) => (init.method ?? 'GET') === method && url.includes(part);
 const signedIn = [is('GET', '/auth/v1/user'), [200, { id: USER, email: 'Tom@Example.de' }]];
 const info = (over = {}) => [is('POST', '/rpc/account_deletion_info'), [200, { ...INFO, ...over }]];
+/** Warteliste der Website (eigenes Projekt): Antwort auf action account_leave – wird nie wirklich aufgerufen */
+const leave = (status = 200, body = { ok: true, removed: true }, url = WAITLIST_API) => [
+  (u, init) => init.method === 'POST' && u === url,
+  typeof body === 'function' ? body : [status, body],
+];
+const waitlistCalls = (calls) => calls.filter((c) => c.url.includes('/functions/v1/waitlist'));
 const post = (body, headers = {}) =>
   new Request(`${SB}/functions/v1/account`, {
     method: 'POST',
@@ -119,8 +125,9 @@ test('check: Infos für die Warnungen, mit Service-Schlüssel für das angemelde
   assert.deepEqual(JSON.parse(rpc.body), { p_user: USER }, 'immer das eigene Konto, nie eine ID aus der Anfrage');
   assert.equal(rpc.headers.apikey, 'sb_secret_x');
   assert.equal(rpc.headers.Authorization, undefined, 'neuer Secret Key nur als apikey');
-  // Prüfen löscht nichts
+  // Prüfen löscht nichts – auch nicht von der Warteliste
   assert.equal(calls.some((c) => c.method === 'DELETE'), false);
+  assert.equal(waitlistCalls(calls).length, 0);
 });
 
 test('check: laufendes Abo -> blocked, fehlendes Skript -> setup_missing', async () => {
@@ -150,6 +157,7 @@ test('delete: laufendes Stripe-Abo -> 409, nichts gelöscht', async () => {
   assert.equal(body.error, 'subscription_active');
   assert.equal(body.subscription.running, true);
   assert.equal(calls.some((c) => c.url.includes('account_delete_prepare') || c.method === 'DELETE'), false);
+  assert.equal(waitlistCalls(calls).length, 0);
 });
 
 test('delete: Abo in der Datenbank doch noch aktiv (zweite Sicherung) -> 409 vor dem Löschen der Dateien', async () => {
@@ -161,9 +169,10 @@ test('delete: Abo in der Datenbank doch noch aktiv (zweite Sicherung) -> 409 vor
   const res = await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), deps);
   assert.equal(res.status, 409);
   assert.equal(calls.some((c) => c.url.includes('/storage/') || c.url.includes('/admin/users')), false);
+  assert.equal(waitlistCalls(calls).length, 0);
 });
 
-test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Belege aller Firmen, Konto', async () => {
+test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Belege aller Firmen, Warteliste, Konto', async () => {
   const { calls, deps } = fakeNet([
     signedIn,
     info(),
@@ -171,6 +180,7 @@ test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Beleg
     [is('GET', '/rest/v1/social_accounts'), [200, [{ id: 'sa1' }]]],
     [is('POST', '/functions/v1/social'), [200, { ok: true }]],
     ...storage({ [USER]: ['a.pdf', 'b.jpg'], [EXTRA]: ['c.png'] }, { [USER]: ['elster.pfx'], [EXTRA]: ['gewerbe.pdf'] }),
+    leave(),
     [is('DELETE', `/auth/v1/admin/users/${USER}`), [200, {}]],
   ]);
   const res = await handleRequest(post({ mode: 'delete', confirm: 'TOM@example.de' }), deps);
@@ -181,6 +191,8 @@ test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Beleg
   const at = (part) => order.findIndex((o) => o.includes(part));
   assert.ok(at('account_delete_prepare') < at('/functions/v1/social'), 'erst prüfen/vorbereiten');
   assert.ok(at('/functions/v1/social') < at('/storage/v1/object/list'), 'dann TikTok');
+  assert.ok(order.lastIndexOf(`DELETE /storage/v1/object/business-files`) < at('/functions/v1/waitlist'), 'Warteliste nach den Dateien');
+  assert.ok(at('/functions/v1/waitlist') < at('/auth/v1/admin/users'), 'Warteliste vor dem Konto (danach gilt die Anmeldung nicht mehr)');
   assert.ok(order.lastIndexOf(`DELETE /storage/v1/object/receipts`) < at('/auth/v1/admin/users'), 'Konto zuletzt');
 
   // TikTok trennen mit der Anmeldung des Nutzers (die Funktion "social" kennt den Token-Schlüssel)
@@ -194,6 +206,14 @@ test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Beleg
   const docs = calls.filter((c) => c.method === 'DELETE' && c.url.endsWith('/object/business-files')).flatMap((c) => JSON.parse(c.body).prefixes);
   assert.deepEqual(docs.sort(), [`${USER}/elster.pfx`, `${EXTRA}/gewerbe.pdf`].sort());
   assert.ok(order.lastIndexOf(`DELETE /storage/v1/object/business-files`) < at('/auth/v1/admin/users'), 'Dokumente vor dem Konto');
+  // Warteliste: Standard-Adresse, Anmeldung des Nutzers (prüft die Warteliste beim Auth-Server der App),
+  // kein Server-Schlüssel und kein apikey der App an das fremde Projekt, mit Zeitlimit
+  const [wl] = waitlistCalls(calls);
+  assert.equal(wl.url, 'https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist');
+  assert.deepEqual(wl.headers, { Authorization: 'Bearer user-jwt', 'Content-Type': 'application/json' });
+  assert.deepEqual(JSON.parse(wl.body), { action: 'account_leave' });
+  assert.ok(!JSON.stringify(wl).includes('sb_secret_x'), 'nie der Server-Schlüssel');
+  assert.equal(waitlistCalls(calls).length, 1);
   // Konto über die Admin-API, endgültig
   const del = calls.find((c) => c.url.includes('/auth/v1/admin/users/'));
   assert.equal(del.headers.apikey, 'sb_secret_x');
@@ -207,6 +227,7 @@ test('delete: ohne TikTok kein Aufruf von "social"; TikTok-Fehler hält nicht au
     [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER], files_released: 0 }]],
     [is('GET', '/rest/v1/social_accounts'), [200, []]],
     ...storage({}),
+    leave(200, { ok: true, removed: false }),
     [is('DELETE', '/auth/v1/admin/users/'), [200, {}]],
   ]);
   assert.equal((await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), none.deps)).status, 200);
@@ -219,6 +240,7 @@ test('delete: ohne TikTok kein Aufruf von "social"; TikTok-Fehler hält nicht au
     [is('GET', '/rest/v1/social_accounts'), [200, [{ id: 'sa1' }]]],
     [is('POST', '/functions/v1/social'), () => { throw new Error('timeout'); }],
     ...storage({ [USER]: ['a.pdf'] }),
+    leave(),
     [is('DELETE', '/auth/v1/admin/users/'), [200, {}]],
   ]);
   const res = await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), broken.deps);
@@ -238,6 +260,7 @@ test('delete: Speicher kaputt -> 502, Konto bleibt (noch einmal versuchen)', asy
   assert.equal(res.status, 502);
   assert.equal((await res.json()).error, 'storage_failed');
   assert.equal(calls.some((c) => c.url.includes('/admin/users')), false);
+  assert.equal(waitlistCalls(calls).length, 0, 'Konto bleibt -> auch der Platz auf der Warteliste');
 });
 
 test('delete: Konto-Löschen scheitert -> 500 delete_failed; schon gelöscht (404) -> ok', async () => {
@@ -247,6 +270,7 @@ test('delete: Konto-Löschen scheitert -> 500 delete_failed; schon gelöscht (40
     [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER] }]],
     [is('GET', '/rest/v1/social_accounts'), [404, { code: '42P01' }]],
     ...storage({}),
+    leave(),
     [is('DELETE', '/auth/v1/admin/users/'), [status, { msg: 'Database error deleting user' }]],
   ];
   const failed = await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), fakeNet(routes(500)).deps);
@@ -255,6 +279,115 @@ test('delete: Konto-Löschen scheitert -> 500 delete_failed; schon gelöscht (40
   assert.equal(body.error, 'delete_failed');
   assert.match(body.detail, /Database error deleting user/);
   assert.equal((await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), fakeNet(routes(404)).deps)).status, 200);
+});
+
+// ---------------------------------------------------------------------------
+// Warteliste der Website (Funktion "waitlist" im eigenen Projekt, action account_leave)
+// ---------------------------------------------------------------------------
+
+/** Konto mit einer Firma, ohne TikTok/Google, ohne Dateien – nur die Warteliste ist interessant */
+const plain = (wl, user = { id: USER, email: 'Tom@Example.de' }) => [
+  [is('GET', '/auth/v1/user'), [200, user]],
+  info({ companies: [{ id: USER, name: null, primary: true, members: 0 }], team_people: 0 }),
+  [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER] }]],
+  [is('GET', '/rest/v1/social_accounts'), [200, []]],
+  [is('GET', '/rest/v1/ads_accounts'), [200, []]],
+  ...storage({}),
+  ...(wl ? [wl] : []),
+  [is('DELETE', '/auth/v1/admin/users/'), [200, {}]],
+];
+
+/** console.log und console.warn mitschreiben (Log ohne Angaben zur Person) */
+async function captureLogs(fn) {
+  const logs = [];
+  const orig = { log: console.log, warn: console.warn };
+  console.log = (...a) => logs.push(a.join(' '));
+  console.warn = (...a) => logs.push(a.join(' '));
+  try {
+    return { result: await fn(), logs: logs.join('\n') };
+  } finally {
+    Object.assign(console, orig);
+  }
+}
+
+test('Warteliste: ausgetragen bzw. stand nicht drauf – Status im Log, ohne E-Mail und ohne Token', async () => {
+  for (const [body, status] of [
+    [{ ok: true, removed: true }, 'removed'],
+    [{ ok: true, removed: false }, 'not_listed'],
+  ]) {
+    const { calls, deps } = fakeNet(plain(leave(200, body)));
+    const { result: res, logs } = await captureLogs(() => handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), deps));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { deleted: true, files: 0 });
+    assert.equal(waitlistCalls(calls).length, 1);
+    const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
+    assert.ok(line, logs);
+    assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, status);
+    for (const secret of ['tom@example.de', 'Tom@Example.de', 'user-jwt', USER]) assert.ok(!logs.includes(secret), secret);
+  }
+});
+
+test('Warteliste: Fehler halten das Löschen nie auf (Server-Fehler, abgelehnt, kein JSON, Zeitüberschreitung)', async () => {
+  for (const [wl, label] of [
+    [leave(500, { error: 'db_error' }), '500'],
+    [leave(502, { error: 'auth_error' }), '502'],
+    [leave(401, { error: 'not_signed_in' }), '401'],
+    [leave(403, { error: 'email_not_confirmed' }), '403'],
+    [leave(410, { error: 'account_required' }), '410 (alte Funktion)'],
+    [leave(200, 'kein json'), 'kein JSON'],
+    [leave(200, { ok: false }), 'ok:false'],
+    [leave(200, null, WAITLIST_API), 'leer'],
+    [leave(0, () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); }), 'Zeitüberschreitung'],
+    [leave(0, () => { throw new TypeError('fetch failed'); }), 'offline'],
+    [null, 'Adresse unbekannt (unerwarteter Aufruf)'],
+  ]) {
+    const { calls, deps } = fakeNet(plain(wl));
+    const { result: res, logs } = await captureLogs(() => handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), deps));
+    assert.equal(res.status, 200, label);
+    assert.deepEqual(await res.json(), { deleted: true, files: 0 });
+    assert.equal(calls.filter((c) => c.url.includes('/auth/v1/admin/users/')).length, 1, `${label}: Konto trotzdem gelöscht`);
+    const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
+    assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, 'failed', label);
+    assert.ok(!logs.includes('tom@example.de') && !logs.includes('user-jwt'), label);
+  }
+});
+
+test('Warteliste: mit Zeitlimit (AbortSignal), WAITLIST_FUNCTION_URL ersetzt die Adresse, „aus“ schaltet ab', async () => {
+  // Das Signal steckt im init (fakeNet merkt sich nur Teile davon) -> fetch zusätzlich mitlesen
+  const std = fakeNet(plain(leave()));
+  const sent = [];
+  const spy = { ...std.deps, fetch: async (url, init = {}) => (sent.push(init), std.deps.fetch(url, init)) };
+  assert.equal((await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), spy)).status, 200);
+  const wlInit = sent.find((i) => typeof i.body === 'string' && i.body.includes('account_leave'));
+  assert.ok(wlInit?.signal instanceof AbortSignal, 'mit Zeitlimit');
+
+  const other = 'https://test.example/functions/v1/waitlist';
+  const custom = fakeNet(plain(leave(200, { ok: true, removed: true }, other)), { ...ENV, WAITLIST_FUNCTION_URL: ` ${other} ` });
+  assert.equal((await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), custom.deps)).status, 200);
+  assert.deepEqual(waitlistCalls(custom.calls).map((c) => c.url), [other]);
+
+  for (const off of ['aus', 'http://unsicher.example/waitlist', 'javascript:alert(1)']) {
+    const s = fakeNet(plain(null), { ...ENV, WAITLIST_FUNCTION_URL: off });
+    const { result: res, logs } = await captureLogs(() => handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), s.deps));
+    assert.equal(res.status, 200, off);
+    assert.equal(waitlistCalls(s.calls).length, 0, off);
+    assert.equal(s.calls.some((c) => c.url.includes('unsicher.example')), false);
+    const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
+    assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, 'skipped', off);
+  }
+  // leer = Standard-Adresse
+  const empty = fakeNet(plain(leave()), { ...ENV, WAITLIST_FUNCTION_URL: '  ' });
+  await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), empty.deps);
+  assert.deepEqual(waitlistCalls(empty.calls).map((c) => c.url), [WAITLIST_API]);
+});
+
+test('Warteliste: Konto ohne E-Mail-Adresse -> kein Aufruf', async () => {
+  const { calls, deps } = fakeNet(plain(null, { id: USER, email: null }));
+  const { result: res, logs } = await captureLogs(() => handleRequest(post({ mode: 'delete', confirm: 'LÖSCHEN' }), deps));
+  assert.equal(res.status, 200);
+  assert.equal(waitlistCalls(calls).length, 0);
+  const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
+  assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, 'skipped');
 });
 
 test('purgeFolder: seitenweise löschen, Ordner überspringen, fehlender Speicher = nichts zu tun', async () => {

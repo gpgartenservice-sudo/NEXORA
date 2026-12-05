@@ -61,18 +61,21 @@
  * Alle drei Kunden-Mails holen ihre Daten nur mit dem Server-Schlüssel.
  *
  * Tester-Anfragen (Skript 20261216090000_tester_anfragen.sql):
- * kind "tester_request" kommt vom Formular auf lunaxora.de/Tester/ ohne Anmeldung
- * (Name, E-Mail, „Was machst du selbstständig?“, Gerät; Feld „website“ = Falle für
- * Bots). Die Anfrage landet über tester_request_create in der Datenbank (Bremse
- * dort: 3 je IP in 24 h, 40 insgesamt pro Stunde). Gespeichert wird nur ein
- * HMAC-Hash der IP (IP aus cf-connecting-ip, sonst erster Eintrag von
- * x-forwarded-for; Schlüssel TESTER_IP_SALT bzw. der Server-Schlüssel) – die IP
- * selbst nie, auch nicht im Log. Zu lange Eingaben werden vor dem Säubern
- * abgewiesen, Namen mit Links oder E-Mail-Adressen ebenso (invalid_name).
- * Nur bei einer NEUEN Anfrage geht eine Mail an TESTER_NOTIFY_TO, mit
- * Antwort-an der Person. Die Antwort ist immer gleich, ob neu oder schon da –
- * auch wenn diese Benachrichtigung scheitert (die Anfrage steht trotzdem auf
- * lunaxora.de/Plan/).
+ * kind "tester_request" kommt vom Formular auf lunaxora.de/Tester/ und geht NUR
+ * angemeldet mit dem LUNAXORA-Konto (Website-Konto = App-Konto, Kopfzeile
+ * Authorization: Bearer <Zugangstoken>). Die E-Mail-Adresse kommt aus dem Konto
+ * (bestätigt, kein anonymes Konto – sonst 403 email_not_confirmed); ein Feld
+ * „email“ in der Anfrage zählt nicht. Aus dem Formular: Name, „Was machst du
+ * selbstständig?“, Gerät; Feld „website“ = Falle für Bots. Die Anfrage landet über
+ * tester_request_create in der Datenbank (Bremse dort: 3 je IP in 24 h, 40
+ * insgesamt pro Stunde). Gespeichert wird nur ein HMAC-Hash der IP (IP aus
+ * cf-connecting-ip, sonst erster Eintrag von x-forwarded-for; Schlüssel
+ * TESTER_IP_SALT bzw. der Server-Schlüssel) – die IP selbst nie, auch nicht im
+ * Log. Zu lange Eingaben werden vor dem Säubern abgewiesen, Namen mit Links oder
+ * E-Mail-Adressen ebenso (invalid_name). Nur bei einer NEUEN Anfrage geht eine
+ * Mail an TESTER_NOTIFY_TO, mit Antwort-an der Person. Antwort { ok: true, new }
+ * (new = neue Anfrage) – auch wenn die Benachrichtigung scheitert (die Anfrage
+ * steht trotzdem auf lunaxora.de/Plan/).
  * kind "tester_decision" kommt von lunaxora.de/Plan/ und geht NUR angemeldet als
  * TESTER_ADMIN_EMAIL: annehmen (persönlicher Code, Anleitung für iPhone, Android
  * und Browser) oder ablehnen (freundliche Absage mit Link zur Warteliste, grüßt
@@ -147,7 +150,7 @@ type Body = {
   invite_id?: unknown;
   /** Online-Widerruf / Auftragsbestätigung: geheimer Angebots-Link; Kündigung: Schlüssel der Kündigung */
   token?: unknown;
-  /** Tester-Anfrage (lunaxora.de/Tester/) */
+  /** Tester-Anfrage (lunaxora.de/Tester/); email zählt nicht mehr – die Adresse kommt aus dem Konto */
   name?: unknown;
   email?: unknown;
   business?: unknown;
@@ -1118,10 +1121,10 @@ function handleCancellation(body: Body, deps: Deps): Promise<Response> {
 
 // ---------------------------------------------------------------------------
 // Tester-Anfragen (Skript 20261216090000_tester_anfragen.sql): Wer vor dem
-// Start testen will, fragt auf lunaxora.de/Tester/ an (ohne Anmeldung), Tom
-// oder Pascal nehmen auf lunaxora.de/Plan/ an, lehnen ab oder löschen Spam
-// ohne Mail (nur angemeldet als TESTER_ADMIN_EMAIL). Datenbank nur mit dem
-// Server-Schlüssel.
+// Start testen will, fragt auf lunaxora.de/Tester/ an (angemeldet mit dem
+// LUNAXORA-Konto, E-Mail-Adresse aus dem Konto), Tom oder Pascal nehmen auf
+// lunaxora.de/Plan/ an, lehnen ab oder löschen Spam ohne Mail (nur angemeldet
+// als TESTER_ADMIN_EMAIL). Datenbank nur mit dem Server-Schlüssel.
 // ---------------------------------------------------------------------------
 
 const TESTER_DEVICES: Record<string, string> = { iphone: 'iPhone', android: 'Android', browser: 'Browser' };
@@ -1130,14 +1133,15 @@ const TESTER_STATUS = ['approved', 'rejected'];
 const TESTER_ADMIN = 'kontakt@lunaxora.de';
 const TESTER_PLAN_URL = 'https://lunaxora.de/Plan/';
 const TESTER_APK_URL = 'https://lunaxora.de/Tester/lunaxora-beta.apk';
-const TESTER_WEB_URL = 'https://lunaxora.de/Web/register';
+/** Browser-Version: Angenommene haben jetzt (fast immer) schon ein Konto -> Anmelden statt Registrieren */
+const TESTER_WEB_URL = 'https://lunaxora.de/Web/';
 const TESTER_WAITLIST_URL = 'https://lunaxora.de/#warteliste';
 const TESTER_PRO_UNTIL = '28. Februar 2027';
 /** Persönlicher Code (LX-XXXX-XXXX); tester_codes erlaubt Großbuchstaben, Ziffern und Bindestriche, 4 bis 40 Zeichen */
 const TESTER_CODE = /^[A-Z0-9-]{4,40}$/;
 
-/** Rohe Eingaben (String.length) vor dem Säubern: alles darüber wird sofort abgewiesen */
-const TESTER_RAW_MAX = { name: 400, business: 2000, email: 320, device: 20 } as const;
+/** Rohe Eingaben (String.length) vor dem Säubern: alles darüber wird sofort abgewiesen (E-Mail kommt aus dem Konto) */
+const TESTER_RAW_MAX = { name: 400, business: 2000, device: 20 } as const;
 /** Namen mit Link oder E-Mail-Adresse (z. B. „paket-info.example/x“, „www.x“, „a@b“, „Max.Muster“, „Hans <b>“) */
 const TESTER_NAME_LINK = /[@\/\\<>]|:\/\/|www\.|[\p{L}\p{N}]\.\p{L}{2,}/iu;
 /**
@@ -1293,7 +1297,7 @@ export function testerApprovalMail(a: TesterApproval, testflightUrl: string | nu
   if (!a.account) {
     lines.push(
       '',
-      `Registriere dich mit genau dieser E-Mail-Adresse (${oneLine(a.email)}) und bestätige sie über den Link in unserer Bestätigungs-Mail – dann bist du sofort drin und hast Pro bis zum ${until}. Hast du schon ein Konto mit dieser Adresse, reicht die Bestätigung.`,
+      `Registriere dich mit genau dieser E-Mail-Adresse (${oneLine(a.email)}) und bestätige sie mit dem Code aus unserer Bestätigungs-Mail – dann bist du sofort drin und hast Pro bis zum ${until}. Hast du schon ein Konto mit dieser Adresse, reicht die Bestätigung.`,
     );
     if (a.code)
       lines.push('', `Nimmst du eine andere E-Mail-Adresse, tippe auf der Warte-Seite auf „Ich bin Tester“ und gib diesen Code ein: ${a.code}`);
@@ -1303,8 +1307,9 @@ export function testerApprovalMail(a: TesterApproval, testflightUrl: string | nu
 }
 
 /**
- * Abgelehnt: freundlich, mit Start am 1. Februar und Link zur Warteliste. Grüßt ohne Namen: Name und
- * E-Mail kommen vom Formular, so trägt eine Absage nie fremden Text an eine fremde Adresse.
+ * Abgelehnt: freundlich, mit Start am 1. Februar und Link zur Warteliste. Grüßt ohne Namen: Der Name kommt
+ * vom Formular (bei älteren Anfragen ohne Konto auch die E-Mail), so trägt eine Absage nie fremden Text an
+ * eine fremde Adresse.
  */
 export function testerRejectionMail() {
   return {
@@ -1359,13 +1364,35 @@ async function testerRpc(
   return { data: data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null };
 }
 
-/** kind "tester_request": Anfrage vom Formular auf lunaxora.de/Tester/ (ohne Anmeldung) */
+/**
+ * Angemeldetes Konto mit bestätigter E-Mail-Adresse (Prüfung beim Supabase-Auth-Server) -> Adresse (klein)
+ * oder fertige Fehler-Antwort: ohne Anmeldung / abgelaufen 401 not_signed_in, Auth-Server weg 502 auth_error,
+ * E-Mail nicht bestätigt, anonymes Konto oder keine brauchbare Adresse 403 email_not_confirmed.
+ */
+async function confirmedAccountEmail(req: Request, deps: Deps, url: string): Promise<{ email: string } | { response: Response }> {
+  const auth = req.headers.get('Authorization');
+  const apikey = req.headers.get('apikey');
+  if (!auth?.startsWith('Bearer ') || auth.length <= 'Bearer '.length || !apikey) return { response: json(401, { error: 'not_signed_in' }) };
+  const userRes = await deps.fetch(`${url}/auth/v1/user`, { headers: { Authorization: auth, apikey } }).catch(() => null);
+  if (!userRes) return { response: json(502, { error: 'auth_error' }) };
+  if (!userRes.ok)
+    return { response: json(userRes.status >= 500 ? 502 : 401, { error: userRes.status >= 500 ? 'auth_error' : 'not_signed_in' }) };
+  const user = (await userRes.json().catch(() => ({}))) as { email?: unknown; email_confirmed_at?: unknown; is_anonymous?: unknown } | null;
+  const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
+  const confirmed = typeof user?.email_confirmed_at === 'string' && user.email_confirmed_at.trim() !== '';
+  if (!confirmed || user?.is_anonymous === true || email.length < 3 || email.length > 254 || !EMAIL.test(email))
+    return { response: json(403, { error: 'email_not_confirmed' }) };
+  return { email };
+}
+
+/** kind "tester_request": Anfrage vom Formular auf lunaxora.de/Tester/ (nur angemeldet, E-Mail aus dem Konto) */
 async function handleTesterRequest(req: Request, body: Body, deps: Deps): Promise<Response> {
   // Falle für Bots: sieht aus wie geklappt, es passiert aber nichts
-  if (body.website !== undefined && body.website !== null && String(body.website).trim() !== '') return json(200, { ok: true });
+  if (body.website !== undefined && body.website !== null && String(body.website).trim() !== '')
+    return json(200, { ok: true, new: true });
 
-  // Größe zuerst, noch vor dem Säubern (Riesen-Eingaben kosten sonst Rechenzeit)
-  for (const field of ['name', 'business', 'email', 'device'] as const) {
+  // Größe zuerst, noch vor dem Säubern (Riesen-Eingaben kosten sonst Rechenzeit). body.email zählt nicht.
+  for (const field of ['name', 'business', 'device'] as const) {
     const v = body[field];
     if (typeof v === 'string' && v.length > TESTER_RAW_MAX[field]) return json(400, { error: `invalid_${field}` });
   }
@@ -1374,8 +1401,6 @@ async function handleTesterRequest(req: Request, body: Body, deps: Deps): Promis
   const name = oneLine(body.name);
   if (!name || chars(name) > 100 || TESTER_NAME_LINK.test(name) || TESTER_NAME_LINK.test(nameLinkProbe(name)))
     return json(400, { error: 'invalid_name' });
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (email.length < 3 || email.length > 254 || !EMAIL.test(email)) return json(400, { error: 'invalid_email' });
   const business = cleanText(body.business);
   if (chars(business) < 3 || chars(business) > 500) return json(400, { error: 'invalid_business' });
   const device = typeof body.device === 'string' ? body.device.trim().toLowerCase() : '';
@@ -1388,6 +1413,12 @@ async function handleTesterRequest(req: Request, body: Body, deps: Deps): Promis
   if ('error' in cfg) return json(cfg.status, { error: cfg.error });
   const notifyTo = testerNotifyTo(deps);
   if (!notifyTo) return json(500, { error: 'invalid_notify_to' });
+
+  // Wer ist angemeldet? Die E-Mail-Adresse kommt aus dem Konto (bestätigt), nie aus dem Formular.
+  // Vorher kein Zugriff auf die Datenbank.
+  const account = await confirmedAccountEmail(req, deps, url);
+  if ('response' in account) return account.response;
+  const email = account.email;
 
   const created = await testerRpc(deps, url, db, 'tester_request_create', {
     p_name: name,
@@ -1404,8 +1435,8 @@ async function handleTesterRequest(req: Request, body: Body, deps: Deps): Promis
     console.error('tester_request_create', JSON.stringify(r).slice(0, 300));
     return json(502, { error: 'db_error' });
   }
-  // Schon angefragt: nichts verschicken – die Antwort ist trotzdem dieselbe (verrät nichts)
-  if (r.new !== true) return json(200, { ok: true });
+  // Schon angefragt (dieselbe Konto-Adresse): nichts verschicken
+  if (r.new !== true) return json(200, { ok: true, new: false });
 
   const now = deps.now?.() ?? new Date();
   const m = testerNotifyMail({ name, email, business, device }, now);
@@ -1418,7 +1449,7 @@ async function handleTesterRequest(req: Request, body: Body, deps: Deps): Promis
   // Scheitert die Benachrichtigung: trotzdem 200 – die Anfrage ist gespeichert und steht auf lunaxora.de/Plan/
   // (im Log nur der Status, keine Angaben zur Person)
   if ('response' in sent) console.error('tester_request: Benachrichtigung fehlgeschlagen', sent.response.status);
-  return json(200, { ok: true });
+  return json(200, { ok: true, new: true });
 }
 
 /** Spam auf lunaxora.de/Plan/: offene oder abgelehnte Anfrage löschen, ohne Mail (angenommene bleiben) */
@@ -1525,7 +1556,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   if (parsed && typeof parsed === 'object' && parsed.kind === 'acceptance') return handleAcceptance(parsed, deps);
   // Kündigungsbestätigung („Verträge hier kündigen“): ebenfalls ohne Anmeldung
   if (parsed && typeof parsed === 'object' && parsed.kind === 'cancellation') return handleCancellation(parsed, deps);
-  // Tester-Anfrage von lunaxora.de/Tester/: ohne Anmeldung, Mail nur an LUNAXORA
+  // Tester-Anfrage von lunaxora.de/Tester/: nur angemeldet mit bestätigter E-Mail (prüft die Funktion selbst), Mail nur an LUNAXORA
   if (parsed && typeof parsed === 'object' && parsed.kind === 'tester_request') return handleTesterRequest(req, parsed, deps);
   // Tester annehmen/ablehnen/als Spam löschen von lunaxora.de/Plan/: nur angemeldet als TESTER_ADMIN_EMAIL (prüft die Funktion selbst)
   if (parsed && typeof parsed === 'object' && parsed.kind === 'tester_decision') return handleTesterDecision(req, parsed, deps);

@@ -15,8 +15,12 @@
  *           und Google-Ads-Zugang bei Google zurückziehen (über die Funktion "ads", wenn verbunden)
  *        4. Belege ("receipts") und Dokumente ("business-files") aller eigenen Firmen im Speicher
  *           löschen (Ordner = Firmen-ID)
- *        5. Konto löschen (Auth-Admin-API) – alles Weitere löscht die Datenbank mit
- *           (on delete cascade, siehe 20261206090000_konto_loeschen.sql)
+ *        5. Von der Warteliste der Website austragen (Funktion "waitlist" im eigenen Supabase-Projekt
+ *           der Website, mit der Anmeldung des Nutzers – die Warteliste prüft sie beim Auth-Server der
+ *           App). Nur „best effort“: klappt es nicht, wird das Konto trotzdem gelöscht.
+ *        6. Konto löschen (Auth-Admin-API) – alles Weitere löscht die Datenbank mit
+ *           (on delete cascade, siehe 20261206090000_konto_loeschen.sql; Tester-Anfrage, Türchen und
+ *           Sprache der Website: 20261217090000_website_konto.sql)
  *        -> { deleted: true }
  *
  * Unsere eigenen Rechnungen an den Kunden liegen bei Stripe und bleiben dort (Aufbewahrungspflicht).
@@ -24,6 +28,9 @@
  * Einrichtung: supabase/README.md, Abschnitt 18. Vorher das Skript 20261206090000_konto_loeschen.sql
  * ausführen. „Verify JWT“ ausschalten – die Funktion prüft die Anmeldung selbst.
  * Keine eigenen Geheimnisse: SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY stellt Supabase bereit.
+ *   WAITLIST_FUNCTION_URL  (optional) Adresse der Funktion "waitlist", Standard
+ *                          https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist;
+ *                          „aus“ (alles ohne https://) = nicht von der Warteliste austragen
  */
 
 type Deps = {
@@ -57,6 +64,8 @@ const PAGE = 1000;
 /** höchstens so viele Seiten je Firma (= 50.000 Belege) */
 const MAX_PAGES = 50;
 const SOCIAL_TIMEOUT_MS = 8000;
+/** Warteliste der Website: eigenes Supabase-Projekt (anderes Konto), Funktion "waitlist" */
+export const WAITLIST_API = 'https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist';
 /** Wer keine E-Mail-Adresse hat, tippt dieses Wort */
 export const CONFIRM_WORD = 'LÖSCHEN';
 
@@ -245,6 +254,40 @@ async function revokeGoogleAds(req: Request, deps: Deps, user: User): Promise<bo
   }
 }
 
+/** Ergebnis fürs Log: ausgetragen / stand nicht drauf / hat nicht geklappt / nicht versucht (keine E-Mail, abgeschaltet) */
+export type WaitlistResult = 'removed' | 'not_listed' | 'failed' | 'skipped';
+
+/**
+ * Warteliste der Website: den Eintrag mit der E-Mail des Kontos löschen – über die Funktion "waitlist"
+ * im Projekt der Website (action account_leave). Sie bekommt die Anmeldung des Nutzers aus dieser
+ * Lösch-Anfrage und prüft sie selbst beim Auth-Server der App; deshalb VOR dem Löschen des Kontos und
+ * ohne eigene Geheimnisse. Nur „best effort“: Fehler halten das Löschen nie auf. Im Log nur der Status.
+ */
+async function removeFromWaitlist(req: Request, deps: Deps, user: User): Promise<WaitlistResult> {
+  // ohne E-Mail-Adresse kann das Konto nicht auf der Warteliste stehen
+  if (!user.email?.trim()) return 'skipped';
+  const url = deps.env('WAITLIST_FUNCTION_URL')?.trim() || WAITLIST_API;
+  if (!url.startsWith('https://')) return 'skipped';
+  try {
+    const res = await deps.fetch(url, {
+      method: 'POST',
+      headers: { Authorization: req.headers.get('Authorization') ?? '', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'account_leave' }),
+      signal: AbortSignal.timeout(SOCIAL_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.warn('account: Warteliste austragen', res.status);
+      return 'failed';
+    }
+    const data = (await res.json().catch(() => null)) as { ok?: unknown; removed?: unknown } | null;
+    if (data?.ok !== true) return 'failed';
+    return data.removed === true ? 'removed' : 'not_listed';
+  } catch (e) {
+    console.warn('account: Warteliste austragen', String((e as Error)?.message ?? e).slice(0, 200));
+    return 'failed';
+  }
+}
+
 async function deleteAuthUser(deps: Deps, userId: string) {
   const res = await deps.fetch(`${base(deps)}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
     method: 'DELETE',
@@ -283,11 +326,23 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
   let files = 0;
   for (const bucket of BUCKETS) for (const id of companies) files += await purgeFolder(deps, bucket, id);
 
+  // Warteliste der Website: direkt vor dem Konto (danach gilt die Anmeldung nicht mehr; scheitert
+  // vorher etwas, bleibt der Eintrag stehen)
+  const waitlist = await removeFromWaitlist(req, deps, user);
+
   await deleteAuthUser(deps, user.id);
 
   console.log(
     'account: Konto gelöscht',
-    JSON.stringify({ companies: info.companies.length, team_people: info.team_people, files, tiktok, google_ads: googleAds, released: prepared?.files_released ?? 0 }),
+    JSON.stringify({
+      companies: info.companies.length,
+      team_people: info.team_people,
+      files,
+      tiktok,
+      google_ads: googleAds,
+      waitlist,
+      released: prepared?.files_released ?? 0,
+    }),
   );
   return json(200, { deleted: true, files });
 }

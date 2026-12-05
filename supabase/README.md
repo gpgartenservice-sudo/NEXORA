@@ -55,7 +55,8 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261121090000_kosten.sql` | Kosten pro Konto: jede Luna-Nachricht, jeder Beleg, jedes Vorlesen und jede Spracheingabe mit Verbrauch; Übersicht `kosten.pro_konto` (Abschnitt 16) |
 | `20261122090000_einnahmen.sql` | Einnahmen pro Konto neben den Kosten: Zahlungen (`kosten.zahlungen`), Abo-Wert pro Monat und Gewinn in `kosten.pro_konto` / `kosten.pro_kunde` (Abschnitt 16) |
 | `20261123090000_lagerbestand.sql` | Lagerbestand (vorher Inventar): Art Gerät/Produkt, Einheit, Menge mit Komma, Mindestbestand („Wird knapp“), Verkaufspreis, `inventory_adjust()` für +/− |
-| `20261215090000_werbung_google_ads.sql` | Bereich Werbung – Google Ads verbinden: Werbekonto (Zugang verschlüsselt), Kampagnen und ihre Zahlen pro Tag (Abschnitt 26) |
+| `20261215090000_werbung_google_ads.sql` | Bereich Werbung – Google Ads verbinden: Werbekonto (Zugang verschlüsselt), Kampagnen und ihre Zahlen pro Tag (Abschnitt 27) |
+| `20261217090000_website_konto.sql` | Konto auf der Website: Sprache, Türchen des Adventskalenders, Stand der Tester-Anfrage; Konto gelöscht → Tester-Anfrage weg (Abschnitt 28) |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
@@ -294,8 +295,8 @@ Zum Schutz: höchstens 3 Empfänger pro E-Mail, nur PDFs als Anhang, höchstens 
 
 Dieselbe Funktion `mail` verschickt auch die Mails rund um die Tester vor dem Start (Skript `20261216090000_tester_anfragen.sql` muss gelaufen sein, sonst antwortet sie mit `missing_tester_function`):
 
-- **kind `tester_request`** (Formular auf lunaxora.de/Tester/, ohne Anmeldung): speichert die Anfrage (Name, E-Mail, „Was machst du selbstständig?“, Gerät) und schickt bei einer **neuen** Anfrage eine Mail an `TESTER_NOTIFY_TO` – Antwort-an ist die Person; der Link zur Plan-Seite steht oben, der Freitext der Person nur als Zitat („> …“) darunter (er kann keine eigenen Links als unsere Zeilen tarnen). Zu lange Eingaben weist die Funktion ab, bevor sie sie säubert (Name > 400, Text > 2000, E-Mail > 320, Gerät > 20 Zeichen); Namen mit Link oder E-Mail-Adresse (`@`, `/`, `<`, `www.`, `name.de` …, auch mit Vollbreiten-Zeichen wie `．` `＠` oder unsichtbaren Zeichen vor dem Punkt) → `invalid_name`. Bremse in der Datenbank (3 je IP in 24 Stunden, 40 insgesamt pro Stunde). Gespeichert wird nur ein HMAC-Hash der IP (IP aus `cf-connecting-ip`, sonst erster Eintrag von `x-forwarded-for`, nur wenn sie wie eine IP aussieht) – die IP selbst nie, auch nicht im Log. **Klappt die Mail an `TESTER_NOTIFY_TO` nicht, antwortet die Funktion trotzdem mit 200** – die Anfrage ist gespeichert und steht auf lunaxora.de/Plan/; im Log steht nur der Fehler, ohne Angaben zur Person.
-- **kind `tester_decision`** (Block „Tester-Anfragen“ auf lunaxora.de/Plan/): nur angemeldet als `TESTER_ADMIN_EMAIL`. Annehmen → Mail mit Anleitung (iPhone/TestFlight, Android-APK, Browser) und persönlichem Code, Pro bis 28. Februar 2027; ablehnen → freundliche Absage mit Link zur Warteliste (grüßt nur mit „Hallo,“ – ohne den Namen aus dem Formular). Klappt die Mail nicht, bleibt die Entscheidung gespeichert – dieselbe Entscheidung nochmal schickt die Mail erneut.
+- **kind `tester_request`** (Formular auf lunaxora.de/Tester/, **nur angemeldet** mit dem LUNAXORA-Konto, seit Abschnitt 28): Die Seite schickt `apikey` und `Authorization: Bearer <Zugangstoken>`, die Funktion fragt beim Auth-Server nach, wer das ist (ohne Anmeldung 401 `not_signed_in`, Auth-Server nicht erreichbar 502 `auth_error`, E-Mail nicht bestätigt oder anonymes Konto 403 `email_not_confirmed` – jeweils ohne Datenbank). Die **E-Mail-Adresse kommt aus dem Konto**, ein Feld `email` in der Anfrage zählt nicht. Reihenfolge: Bot-Falle → Felder → Einstellungen → Anmeldung → Datenbank. Antwort `{"ok":true,"new":true}` bzw. `"new":false`, wenn es die Anfrage schon gibt. Speichert die Anfrage (Name, E-Mail des Kontos, „Was machst du selbstständig?“, Gerät) und schickt bei einer **neuen** Anfrage eine Mail an `TESTER_NOTIFY_TO` – Antwort-an ist die Person; der Link zur Plan-Seite steht oben, der Freitext der Person nur als Zitat („> …“) darunter (er kann keine eigenen Links als unsere Zeilen tarnen). Zu lange Eingaben weist die Funktion ab, bevor sie sie säubert (Name > 400, Text > 2000, Gerät > 20 Zeichen); Namen mit Link oder E-Mail-Adresse (`@`, `/`, `<`, `www.`, `name.de` …, auch mit Vollbreiten-Zeichen wie `．` `＠` oder unsichtbaren Zeichen vor dem Punkt) → `invalid_name`. Bremse in der Datenbank (3 je IP in 24 Stunden, 40 insgesamt pro Stunde). Gespeichert wird nur ein HMAC-Hash der IP (IP aus `cf-connecting-ip`, sonst erster Eintrag von `x-forwarded-for`, nur wenn sie wie eine IP aussieht) – die IP selbst nie, auch nicht im Log. **Klappt die Mail an `TESTER_NOTIFY_TO` nicht, antwortet die Funktion trotzdem mit 200** – die Anfrage ist gespeichert und steht auf lunaxora.de/Plan/; im Log steht nur der Fehler, ohne Angaben zur Person.
+- **kind `tester_decision`** (Block „Tester-Anfragen“ auf lunaxora.de/Plan/): nur angemeldet als `TESTER_ADMIN_EMAIL`. Annehmen → Mail mit Anleitung (iPhone/TestFlight, Android-APK, Browser `https://lunaxora.de/Web/`) und – nur wenn es noch kein bestätigtes Konto mit der Adresse gibt (ältere Anfragen) – persönlichem Code, Pro bis 28. Februar 2027; ablehnen → freundliche Absage mit Link zur Warteliste (grüßt nur mit „Hallo,“ – ohne den Namen aus dem Formular). Klappt die Mail nicht, bleibt die Entscheidung gespeichert – dieselbe Entscheidung nochmal schickt die Mail erneut.
 - **Spam** (Knopf „Spam – ohne Mail löschen“ auf lunaxora.de/Plan/): `tester_decision` mit `spam: true` (genau `true`, `approve` zählt dann nicht) löscht eine offene oder abgelehnte Anfrage über `tester_request_delete` – **ohne Mail**. Antwort 200 `{"ok":true,"status":"deleted"}`, 404 `not_found`, 409 `already_decided` (schon angenommen – bleibt). Gleiche Anmelde-Prüfung wie beim Entscheiden.
 - Secrets (alle optional): `TESTER_NOTIFY_TO` (wer neue Anfragen bekommt, Standard `kontakt@lunaxora.de`, mehrere mit Komma), `TESTER_ADMIN_EMAIL` (wer entscheiden darf, Standard `kontakt@lunaxora.de`), `TESTER_TESTFLIGHT_URL` (öffentlicher TestFlight-Link `https://testflight.apple.com/join/…` – ohne steht in der Mail, dass der Link nachkommt und es bis dahin im Browser geht), `TESTER_IP_SALT` (geheimer Schlüssel für den Hash der IP, z. B. `openssl rand -hex 32`; ohne nimmt die Funktion den Server-Schlüssel `SUPABASE_SERVICE_ROLE_KEY`. Wer ihn wechselt, setzt die Bremse je IP für 24 Stunden zurück).
 
@@ -529,6 +530,9 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
    **Verify JWT** ausschalten (die Funktion prüft die Anmeldung selbst). Keine eigenen Secrets nötig.
 3. Funktion `billing` neu einspielen (Stripe-Meldungen zu gelöschten Konten werden jetzt bestätigt statt
    tagelang wiederholt).
+4. Seit Abschnitt 28: Funktion `account` neu einspielen – sie trägt beim Löschen auch von der Warteliste der Website aus.
+   Keine neuen Secrets. Optional `WAITLIST_FUNCTION_URL` (Standard: Funktion `waitlist` im Wartelisten-Projekt,
+   `https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist`; `aus` = nicht austragen).
 
 **Was beim Löschen passiert** (Funktion `account`, `mode: "delete"`):
 1. Prüfen: angemeldet, E-Mail richtig abgetippt, **kein laufendes Stripe-Abo**. Läuft eins (nicht gekündigt), bricht
@@ -539,12 +543,20 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
 2. `account_delete_prepare`: Abo noch einmal prüfen, Kündigung „Mein ganzes LUNAXORA-Konto“ als erledigt markieren,
    Einträge zum Missbrauchsschutz löschen, Kalender-Links der Teams, in denen die Person Mitglied war, ungültig machen
    (wie beim Entfernen aus dem Team), Besitz an Dateien im Speicher lösen.
-3. TikTok-Zugang bei TikTok zurückziehen (über die Funktion `social`, nur wenn verbunden; Fehler halten nicht auf).
+3. TikTok-Zugang bei TikTok zurückziehen (über die Funktion `social`, nur wenn verbunden) und Google-Ads-Zugang bei
+   Google (über die Funktion `ads`, nur wenn verbunden); Fehler halten nicht auf.
 4. Alle Belege im Speicher `receipts` und alle Dokumente im Speicher `business-files` der eigenen Firmen löschen
    (Ordner = Firmen-ID; erste Firma und weitere).
-5. Konto über die Auth-Admin-API löschen. Den Rest löscht die Datenbank selbst (`on delete cascade`): Profil,
+5. Von der **Warteliste der Website** austragen (Abschnitt 29): Funktion `waitlist` im Wartelisten-Projekt,
+   `{"action":"account_leave"}`, mit der Anmeldung des Nutzers aus der Lösch-Anfrage – die Warteliste prüft sie selbst
+   beim Auth-Server der App. Deshalb direkt vor dem Konto (danach gilt die Anmeldung nicht mehr). Nur „best effort“:
+   klappt es nicht (8 Sekunden Zeitlimit), wird das Konto trotzdem gelöscht. Im Log der Funktion `account` steht
+   `"waitlist"`: `removed` (ausgetragen), `not_listed` (stand nicht drauf), `failed` (nicht geklappt – dann von Hand,
+   siehe unten) oder `skipped` (Konto ohne E-Mail bzw. abgeschaltet) – ohne E-Mail-Adresse.
+6. Konto über die Auth-Admin-API löschen. Den Rest löscht die Datenbank selbst (`on delete cascade`): Profil,
    Abo-Eintrag, Kontingent, Geräte, Push-Tokens, TikTok/Instagram, alle eigenen Firmen mit Kunden, Aufträgen,
-   Rechnungen, Finanzen, Terminen, Kalender-Link, Logo, To-dos, Lager, Social und deren Teams.
+   Rechnungen, Finanzen, Terminen, Kalender-Link, Logo, To-dos, Lager, Social und deren Teams – und von der Website
+   (Skript `20261217090000_website_konto.sql`) Sprache, Türchen und die Tester-Anfrage mit derselben E-Mail.
 
 **Was bleibt:**
 - **Unsere Rechnungen an den Kunden** liegen bei Stripe und bleiben dort (Aufbewahrungspflicht). Der Stripe-Kunde
@@ -564,6 +576,8 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
    ```
 3. Storage → `receipts` und `business-files` → die Ordner mit diesen Firmen-IDs löschen.
 4. Authentication → Users → Nutzer → **Delete user**.
+5. Warteliste: im SQL Editor **des Wartelisten-Projekts** (Abschnitt 29)
+   `select public.waitlist_account_leave('kunde@example.com');` (gibt einen frei gewordenen Pro-Platz richtig zurück).
 
 **Prüfen nach dem Einrichten** (ohne etwas zu löschen):
 ```sql
@@ -735,7 +749,6 @@ Wer sich vor dem Start (1. Februar 2027, 0 Uhr) ein Konto anlegt, macht das Onbo
 
 Fehlt das Skript oder ist das Netz weg, lässt die App niemanden draußen (offen bzw. letzter bekannter Stand).
 
-<<<<<<< HEAD
 ## 26. Tester vor dem Start (Tester-Code und Tester-Anfragen)
 
 Zwei Skripte im SQL Editor, **in dieser Reihenfolge** (Voraussetzung: Abschnitt 25 sowie `20261128090000_teams.sql`, `20261204090000_sicherheit.sql`, `20261208090000_store_abos.sql`):
@@ -745,8 +758,10 @@ Zwei Skripte im SQL Editor, **in dieser Reihenfolge** (Voraussetzung: Abschnitt 
 3. **pg_cron** für das tägliche Aufräumen (3:17 Uhr UTC: abgelehnte Anfragen 30 Tage nach der Entscheidung, IP-Hash nach 25 Stunden, ab 1. August 2027 alle Anfragen): Skript 2 schaltet pg_cron selbst ein und legt den Job `lunaxora-tester-aufraeumen` an. Steht beim Ausführen die Meldung „pg_cron fehlt …“: **Database → Extensions → pg_cron** einschalten und Skript 2 nochmal ausführen. Prüfen: `select jobname, schedule, command, active from cron.job;` – ohne pg_cron räumen nur neue Anfragen, Entscheidungen und die Plan-Seite auf.
 
 Beide Skripte dürfen mehrfach laufen (Skript 2 schaltet `LUNA-BETA` dabei wieder ab). Befehle zum Nachsehen, Entscheiden und Löschen per SQL stehen oben in Skript 2.
-=======
-## 26. Google Ads verbinden (Bereich Werbung)
+
+**Seit Abschnitt 28** gehen Tester-Anfragen nur noch mit einem LUNAXORA-Konto: angemeldet auf lunaxora.de/Tester/, mit der bestätigten E-Mail-Adresse des Kontos. Die Seite zeigt den Stand (offen, angenommen, abgelehnt); wird das Konto gelöscht, ist auch die Anfrage weg. Anfragen von vorher (ohne Konto) bleiben, wie sie sind.
+
+## 27. Google Ads verbinden (Bereich Werbung)
 
 Im Bereich **Werbung** verbindet man sein Google-Ads-Konto. Danach zeigt Lunaxora Ausgaben, Klicks, Impressionen, Conversions, Klickrate, Kosten pro Klick und pro Conversion – für 7, 30 oder 90 Tage, als Verlauf pro Tag und für jede Kampagne. Lunaxora **liest nur** und ändert nichts an Kampagnen oder Anzeigen. Den Bereich sehen nur Inhaber und Mitgründer; verbinden ist eine Pro-Funktion.
 
@@ -796,7 +811,142 @@ https://DEIN-PROJEKT.supabase.co/functions/v1/ads/callback
 **5. Testen:** In der App **Werbung → Mit Google verbinden** (am besten im Browser oder am Handy). Hat das Google-Konto mehrere Werbekonten (z. B. über eine Agentur), wählt man danach eins aus; wechseln geht über **Konto wechseln**. Typische Meldungen: „nur für Testkonten freigegeben“ = Explorer/Basic fehlt; „kein Google-Ads-Konto“ = mit dem falschen Google-Konto angemeldet; „abgelaufen oder entzogen“ = neu verbinden. Details: **Edge Functions → ads → Logs**.
 
 **Datenschutz:** Gespeichert werden Name, Kunden-ID, Währung und Zeitzone des Werbekontos, die Kampagnen (Name, Status, Typ, Tagesbudget) und ihre Zahlen pro Tag (90 Tage). Luna bekommt eine Zusammenfassung der letzten 30 Tage. Beim **Trennen** wird der Zugang bei Google zurückgezogen und alles gelöscht.
->>>>>>> 192d5c3a58f7c1bc3077f397fdf4ad6efe0e6e95
+
+## 28. Konto auf der Website (lunaxora.de)
+
+Auf lunaxora.de braucht man jetzt für **jede Aktion ein Konto**: Warteliste, Tester-Anfrage und Adventskalender (Rubbeln). Lesen und Stöbern geht weiter ohne Konto. Das Website-Konto **ist** das LUNAXORA-Konto der App (Supabase Auth im App-Projekt): Wer sich auf der Startseite anmeldet, ist auch unter lunaxora.de/Web/ angemeldet und umgekehrt. Der Fortschritt hängt am Konto, nicht am Gerät – Platz auf der Warteliste, Tester-Anfrage mit Stand, freigerubbelte Türchen und Sprache (DE/EN). Nur die Cookie-Einwilligung und die Anmeldung selbst gelten pro Gerät.
+
+- **Anmelden / Konto anlegen** im eigenen Fenster der Website (`js/konto.js`; supabase-js 2.118.0 liegt selbst gehostet unter `js/supabase-2.118.0.js`, kein CDN). E-Mail bestätigen und Passwort zurücksetzen per **Code** wie in der App (Abschnitt 1). **Abmelden** auf der Website meldet nur diesen Browser ab, nie das Handy.
+- **Warteliste:** Wer auf der Website ein Konto anlegt, steht automatisch auf der Warteliste (sofort bestätigt, Willkommens-Mail). Eintragen nur mit E-Mail (Double-Opt-in) ist abgeschaltet; Bestätigen und Austragen über die Links in alten Mails gehen weiter. Alte Plätze bleiben – wer sich mit derselben Adresse ein Konto anlegt, behält seinen Platz. Details: Abschnitt 29.
+- **Tester-Anfrage:** nur angemeldet, mit der E-Mail-Adresse des Kontos (Funktion `mail`, Abschnitt 10); die Seite zeigt den Stand.
+- **Adventskalender:** Die Türchen hängen am Konto und sind auf jedem Gerät gleich. Die Türchen von 2026 löscht die Datenbank ab dem 1. Februar 2027 von selbst.
+- **Konto löschen** (Abschnitt 18) löscht auch Tester-Anfrage, Türchen und Sprache und trägt von der Warteliste aus.
+- `www.lunaxora.de` leitet auf `lunaxora.de` um (sonst bräuchte man dort eine eigene Anmeldung).
+
+**Keine neuen Secrets:** Die Warteliste prüft die Anmeldung beim Auth-Server der App mit dem öffentlichen Publishable Key; die Funktion `account` reicht beim Löschen die Anmeldung des Nutzers weiter.
+
+**Einrichten – Schritt für Schritt.** Die Schritte 2 bis 4 direkt nacheinander machen: Ab Schritt 2 nimmt die Warteliste nur noch Einträge mit Konto an, ab Schritt 3 auch die Tester-Anfrage – die alte Startseite und die alte Tester-Seite funktionieren erst mit Schritt 4 wieder.
+
+1. **SQL im App-Projekt** (`txifgiuxecaphmaucmdf`): Skript [`migrations/20261217090000_website_konto.sql`](migrations/20261217090000_website_konto.sql) im SQL Editor ausführen (Voraussetzung: alle Skripte bis `20261216090000_tester_anfragen.sql`). Es legt die Tabellen `website_profile` (Sprache) und `website_advent` (Türchen) an – RLS an, Zugriff nur über die Funktionen `website_state`, `website_set_lang` und `website_advent_add` –, dazu das tägliche Aufräumen (pg_cron-Job `lunaxora-website-aufraeumen`, 3:27 Uhr UTC) und einen Trigger: Wird ein Konto gelöscht, wird auch seine Tester-Anfrage gelöscht. Darf mehrfach laufen. Prüfen:
+   ```sql
+   select proname from pg_proc where proname in ('website_state', 'website_set_lang', 'website_advent_add');   -- 3 Zeilen
+   select jobname, schedule from cron.job where jobname = 'lunaxora-website-aufraeumen';                     -- 27 3 * * *
+   ```
+   Fehlt die Zeile mit dem Job: **Database → Extensions → pg_cron** einschalten und das Skript nochmal ausführen.
+2. **Wartelisten-Projekt** (`foqjsghohiykixqtruwq`, anderes Supabase-Konto, Abschnitt 29): im SQL Editor **dieses** Projekts den kompletten Inhalt von [`website/waitlist-konto.sql`](website/waitlist-konto.sql) einfügen → **Run** (darf mehrfach laufen). Dann **Edge Functions → waitlist** → Inhalt durch [`functions/waitlist/index.ts`](functions/waitlist/index.ts) ersetzen → **Deploy**. **Verify JWT bleibt aus** (die Funktion prüft die Anmeldung selbst). Prüfen:
+   ```sql
+   select proname from pg_proc where proname like 'waitlist_account_%';   -- 3 Zeilen
+   ```
+   Im Browser `https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist` öffnen → wie bisher `{"bonus_left":…,"bonus_slots":20}`.
+3. **Funktionen `mail` und `account` im App-Projekt neu deployen:** **Edge Functions → mail** → Inhalt von [`functions/mail/index.ts`](functions/mail/index.ts) → **Deploy**; genauso **account** mit [`functions/account/index.ts`](functions/account/index.ts). Die Einstellungen bleiben, wie sie sind (Verify JWT aus).
+4. **Dateien hochladen** aus `~/Downloads/lunaxora-upload-konten/` per SFTP (z. B. FileZilla) in den Hauptordner von lunaxora.de, mit diesen Ordnern:
+   - `index.html`
+   - `datenschutz.html`
+   - `weihnachten.js`
+   - `js/supabase-2.118.0.js` (Ordner `js` anlegen, falls es ihn noch nicht gibt)
+   - `js/konto.js`
+   - `Tester/index.html`
+   - `App/datenschutz.html` – kommt aus `web-recht/datenschutz.html` im Repository: `bash scripts/web-hochladen.sh recht` (lädt AGB und AV-Vertrag unverändert mit hoch)
+
+   Danach jede Seite einmal mit **Cmd + Shift + R** neu laden (Browser-Cache).
+5. **Testen** – am besten in einem privaten Fenster und mit einer Test-Adresse wie `deinname+web1@…`:
+   1. lunaxora.de → **Auf die Warteliste** → Konto erstellen (Häkchen bei AGB und AV-Vertrag) → Code aus der Mail eingeben → das Fenster zeigt deinen Platz, die Willkommens-Mail kommt. Kommt kein Code: Spam-Ordner, sonst Abschnitt 13 (eigener Mailversand).
+   2. Wartelisten-Projekt, SQL Editor: `select place, status, consent from public.waitlist where email = 'deinname+web1@…';` → `confirmed`, `konto-2026-12-05`.
+   3. Oben auf **EN** umschalten → in einem anderen Browser (oder am Handy) mit demselben Konto anmelden → die Seite ist englisch.
+   4. Adventskalender: ein Türchen rubbeln → im anderen Browser ist es auch offen. Abgemeldet zeigt ein Türchen „Anmelden & rubbeln“.
+   5. lunaxora.de/Tester/ → angemeldet: Formular ohne E-Mail-Feld → absenden → „Deine Anfrage ist bei uns“. An kontakt@lunaxora.de kommt „Neue Tester-Anfrage“ mit Antwort-an deiner Test-Adresse; auf lunaxora.de/Plan/ steht sie.
+   6. lunaxora.de/Web/ öffnen → du bist schon angemeldet. Auf der Startseite **Abmelden** → auch /Web/ ist abgemeldet, das Handy nicht.
+   7. `https://www.lunaxora.de/Tester/` öffnen → landet auf `https://lunaxora.de/Tester/`.
+   8. Test-Konto wieder löschen: lunaxora.de/Web/ → (ein neues Konto muss erst das kurze Onboarding durchklicken) → Warte-Seite → **Konto löschen**. Danach im Wartelisten-Projekt `select count(*) from public.waitlist where email = 'deinname+web1@…';` → 0, im App-Projekt `select count(*) from public.tester_requests where email = 'deinname+web1@…';` → 0. Unter **Edge Functions → account → Logs** steht `"waitlist":"removed"` (bei `"failed"` von Hand austragen, Abschnitt 18 „Von Hand löschen“).
+
+**Gut zu wissen:** Tester-Anfragen von vorher (ohne Konto) bleiben; die Annahme-Mail nennt dann wie bisher den persönlichen Code. Der Stand einer Anfrage ist auf der Website nur für ein Konto mit **bestätigter** E-Mail-Adresse sichtbar und nur als Status (offen, angenommen, abgelehnt) – nie Name, Text oder Code.
+
+## 29. Warteliste auf der Website (lunaxora.de)
+
+> **Eigenes Projekt:** Die Warteliste läuft in einem eigenen Supabase-Projekt nur für die Website – `foqjsghohiykixqtruwq` (anderes Supabase-Konto als die App, Frankfurt) –, **nicht** im Projekt der App (`txifgiuxecaphmaucmdf`). Alle Schritte in diesem Abschnitt also in diesem Projekt machen (außer „Pro freischalten“ unten).
+
+Auf lunaxora.de gibt es den Knopf **Auf die Warteliste**. **Seit Abschnitt 28 nur mit Konto:** anmelden oder ein LUNAXORA-Konto anlegen (E-Mail per Code bestätigt) – dann trägt die Website die E-Mail-Adresse des Kontos ein, der Platz ist sofort bestätigt und die Willkommens-E-Mail von `emails@lunaxora.de` kommt. Die **ersten 20 bestätigten Plätze bekommen 3 Monate Pro kostenlos**, die Website zeigt „Noch X Plätze frei“. Austragen geht angemeldet auf der Website, über den Link in jeder E-Mail oder von selbst beim Löschen des Kontos. Bis Dezember 2026 lief es ohne Konto per Double-Opt-in (E-Mail eingeben, „Platz bestätigen“ in der Mail). Dieses Eintragen ohne Konto ist abgeschaltet; die Links in alten Mails (Bestätigen, Austragen) gehen weiter. Unbestätigte Adressen werden nach 30 Tagen gelöscht.
+
+Anfragen an die Funktion `waitlist` (die Aktionen mit Konto schicken `Authorization: Bearer <Zugangstoken der App>`, die Funktion prüft es beim Auth-Server der App):
+
+| Anfrage | Antwort |
+|---|---|
+| `GET` | `{ bonus_left, bonus_slots }` (Anzeige „Noch X Plätze frei“) |
+| `POST { action: 'me' }` | Stand des Kontos: `{ ok, status, place, bonus, slots, bonus_left }` |
+| `POST { action: 'account_join' }` | eintragen und bestätigen: `{ ok, place, bonus, slots, new }` |
+| `POST { action: 'account_leave' }` | austragen: `{ ok, removed }` (auch beim Löschen des Kontos, Abschnitt 18) |
+| `POST { action: 'confirm', token }` / `{ action: 'leave', token }` | Links aus alten Mails |
+| `POST { action: 'join', … }` | abgeschaltet: 410 `account_required` |
+
+**Einrichten** (einmalig; die Konto-Fassung kommt danach mit Abschnitt 28, Schritt 2):
+
+1. **Datenbank:** Im SQL Editor des Wartelisten-Projekts den kompletten Inhalt von [`website/waitlist.sql`](website/waitlist.sql) einfügen → **Run** (nicht im App-Projekt, deshalb liegt es auch nicht bei den App-Skripten in `migrations/`). Es richtet auch das stündliche Aufräumen ein (Erweiterung pg_cron). Prüfen in einer neuen Abfrage: `select jobname, schedule from cron.job where jobname = 'lunaxora-waitlist-cleanup';` – es muss eine Zeile mit `17 * * * *` erscheinen. Kommt ein Fehler oder keine Zeile, fehlt pg_cron (**Database → Extensions → pg_cron** einschalten und das Skript noch einmal ausführen); ohne pg_cron wird nur bei jeder Anmeldung und Bestätigung aufgeräumt. Eine ältere Datenbank (vor dem 3. Dezember 2026) bekommt die Korrektur der freien Pro-Plätze mit [`website/waitlist-fix-pro-plaetze.sql`](website/waitlist-fix-pro-plaetze.sql) (steht schon in `waitlist.sql`).
+2. **Postfach:** Im webgo-Kundenbereich (WebCP) das Postfach `emails@lunaxora.de` anlegen, mit eigenem Passwort. Beim Postfach unter den Einstellungen für Mailprogramme nachsehen: **Postausgangsserver (SMTP)** (bei webgo z. B. `s179.goserver.host`) und **Benutzername** (bei webgo entweder die E-Mail-Adresse oder ein Postfachname wie `web123p1`).
+3. **Funktion:** **Edge Functions → Deploy a new function → Via Editor**, Name genau `waitlist`, Inhalt von [`functions/waitlist/index.ts`](functions/waitlist/index.ts) → **Deploy**. Danach in den Einstellungen der Funktion **Verify JWT** (bzw. „Enforce JWT Verification“) **ausschalten**: Die Funktion prüft Anmeldungen selbst (beim Auth-Server der App), Zähler und Links aus den E-Mails gehen ohne Anmeldung. Geschützt ist alles durch die Anmeldung, die geheimen Links in den E-Mails und die Bremsen in der Datenbank.
+4. **Edge Functions → Secrets**:
+   - `WAITLIST_SMTP_HOST` = Postausgangsserver, **genau so geschrieben wie bei webgo**
+   - `WAITLIST_SMTP_USER` = Benutzername aus Schritt 2
+   - `WAITLIST_SMTP_PASS` = Passwort dieses Postfachs
+   - `WAITLIST_FROM` = `emails@lunaxora.de` (nur nötig, wenn der Benutzername keine E-Mail-Adresse ist, z. B. `web123p1`)
+   - `WAITLIST_IMPRINT` = eure Anbieter-Angaben für den Fuß jeder E-Mail, z. B. `Lunaxora · Vorname Nachname · Straße 1 · 12345 Ort` (gehört in geschäftliche E-Mails; dieselben Angaben wie im Impressum)
+   - optional `WAITLIST_PAGE_URL`, falls die Website nicht unter `https://lunaxora.de/` liegt; dorthin führen die Links in den E-Mails
+   - optional `APP_SUPABASE_URL` und `APP_SUPABASE_KEY` – nur, wenn die App einmal ein anderes Projekt nimmt (Standard: App-Projekt `txifgiuxecaphmaucmdf` und sein öffentlicher Publishable Key)
+   > Das Passwort **niemals** in die App, ins Repository oder in einen Chat schreiben – nur in Supabase als Geheimnis.
+5. **Verbindung testen:** Im Browser `https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist` öffnen. Erscheint `{"bonus_left":…,"bonus_slots":20}`, ist alles verbunden. Erscheint stattdessen eine Meldung wie `{"error":"…"}` oder `Missing authorization header`, steht die Lösung in der Tabelle unten.
+6. **Konto-Fassung, Website und Testen:** Abschnitt 28 (Schritte 2, 4 und 5).
+
+Eine Test-Adresse wieder austragen (wie ein Nutzer – ein frei gewordener Pro-Platz zählt dann richtig): `select public.waitlist_account_leave('deine@adresse.de');`
+
+Meldet die Website einen Fehler, steht der Grund meist unter **Edge Functions → waitlist → Logs** (Ausnahme: erste Zeile):
+
+| Meldung | Lösung |
+|---|---|
+| `Missing authorization header` / `Invalid JWT` (die Funktion schreibt dann nichts in die Logs) | **Verify JWT** der Funktion ausschalten (Schritt 3) |
+| `missing_sql` | Skript aus Schritt 1 fehlt (bzw. `waitlist-konto.sql` aus Abschnitt 28) |
+| `not_signed_in` (401) | Anmeldung fehlt oder ist abgelaufen – auf der Website ab- und wieder anmelden |
+| `email_not_confirmed` (403) | E-Mail-Adresse des Kontos ist nicht bestätigt (oder anonymes Konto) |
+| `auth_error` (502) | Auth-Server der App nicht erreichbar – oder `APP_SUPABASE_URL` / `APP_SUPABASE_KEY` falsch gesetzt (am besten löschen) |
+| `account_required` (410) | Alte Startseite: `index.html` aus Abschnitt 28 hochladen, Browser-Cache leeren |
+| `missing_mail_login` | `WAITLIST_SMTP_HOST`, `WAITLIST_SMTP_USER` oder `WAITLIST_SMTP_PASS` (bzw. `RESEND_API_KEY`) fehlen oder sind falsch geschrieben |
+| `missing_mail_from` | Benutzername ist keine E-Mail-Adresse: `WAITLIST_FROM` = `emails@lunaxora.de` setzen |
+| `smtp_auth_failed` | Benutzername oder Passwort des Postfachs falsch |
+| `smtp_connect_failed` / `smtp_timeout` | `WAITLIST_SMTP_HOST` falsch geschrieben oder Port 465 nicht freigeschaltet |
+| `smtp_rejected` | Kommt es bei jeder Adresse, lehnt der Mailserver den Absender ab: `WAITLIST_FROM` muss genau die Adresse dieses Postfachs sein (`emails@lunaxora.de`). Nur bei einzelnen Adressen: die Adresse gibt es nicht |
+| `page_url` | `WAITLIST_PAGE_URL` muss eine vollständige Adresse mit `https://` sein (z. B. `https://lunaxora.de/`) – oder das Secret löschen |
+| `db_key` | Unter **Project Settings → API Keys** einen **Secret Key** anlegen und als Secret `WAITLIST_SECRET_KEY` speichern (nur nötig, wenn der Standard-Schlüssel der Funktion nicht passt) |
+
+Statt des webgo-Postfachs geht auch Resend (Abschnitt 10, Weg B): dann nur `RESEND_API_KEY` und `WAITLIST_FROM` = `emails@lunaxora.de` setzen, ohne `WAITLIST_SMTP_…`. Die E-Mails gehen dann über Resend (USA) – das gehört dann in die Datenschutzerklärung.
+
+**E-Mails landen im Spam-Ordner?** Stand 08.11.2026 ist die Technik in Ordnung: mail-tester.com gibt 10/10. SPF, DKIM (webgo signiert mit `d=lunaxora.de`, Selektor `dkim`, auch die `List-Unsubscribe`-Kopfzeilen) und DMARC stehen auf `pass`, und der webgo-Server `185.30.32.179` steht auf keiner Sperrliste. Der Grund ist die junge Domain: Gmail, GMX und Outlook kennen lunaxora.de noch nicht. Das bessert sich mit der Zeit, wenn regelmäßig Mails rausgehen, niemand sie als Spam meldet und Empfänger sie aus dem Spam holen („Kein Spam“) bzw. `emails@lunaxora.de` in ihre Kontakte speichern. Website und Willkommens-E-Mail bitten darum.
+- Optional, für Rückmeldungen der großen Anbieter: den DMARC-Eintrag bei webgo (DNS von lunaxora.de, Name `_dmarc`) auf `v=DMARC1; p=quarantine; rua=mailto:emails@lunaxora.de` ändern. Dann schicken Google & Co. tägliche Berichte an dieses Postfach.
+- Bleibt es nach einigen Wochen beim Spam-Ordner, lohnt ein eigener Versanddienst statt des geteilten webgo-Servers (z. B. Resend, siehe oben, oder Brevo).
+
+**Die ersten 20 ansehen** (SQL Editor des Wartelisten-Projekts):
+
+```sql
+select place, email, confirmed_at, bonus_granted_at
+from public.waitlist where status = 'confirmed' and bonus order by place;
+```
+
+Alle bestätigten Plätze: dieselbe Abfrage ohne `and bonus`.
+
+**Zum Start: 3 Monate Pro von Hand freischalten.** Sobald sich jemand aus der Liste mit derselben E-Mail-Adresse in der App registriert hat (mit Konto-Eintrag ist das immer so), im SQL Editor **des App-Projekts** (`txifgiuxecaphmaucmdf`, Abschnitt 12) ausführen – E-Mail-Adresse anpassen:
+
+```sql
+insert into public.subscriptions (user_id, status, source, current_period_end)
+select id, 'active', 'manual', now() + interval '3 months' from auth.users where email = 'person@beispiel.de'
+on conflict (user_id) do update set status = 'active', source = 'manual', current_period_end = now() + interval '3 months';
+```
+
+Danach im Wartelisten-Projekt festhalten, dass es erledigt ist:
+
+```sql
+update public.waitlist set bonus_granted_at = now() where email = 'person@beispiel.de';
+```
+
+Die Anzahl der Bonus-Plätze steht in `public.waitlist_counter.bonus_slots` (Standard 20). Freie Pro-Plätze = Bonus-Plätze minus bestätigte Einträge, gezählt direkt in `public.waitlist` (unbestätigte zählen nicht). Pro bekommt, wer beim Bestätigen weniger als 20 Bestätigte vor sich hat. Wer sich austrägt oder gelöscht wird, zählt nicht mehr mit. Platznummern werden nicht neu vergeben, wenn sich jemand austrägt – außer es war der zuletzt vergebene Platz und noch niemand hat danach bestätigt. `waitlist_counter.last_place` bestimmt nur die nächste Platznummer.
+
+**Datenschutz** (Stoff für die Datenschutzerklärung; die Fassung mit Konto steht in `datenschutz.html` der Website): Gespeichert werden E-Mail-Adresse (seit Abschnitt 28 die des Kontos), Platz auf der Warteliste und ob er zu den ersten 20 gehört, Zeitpunkt der Anmeldung, der Bestätigung und der Pro-Freischaltung, die Fassung des Hinweises (bei Einträgen mit Konto `konto-2026-12-05`) und die Zahl der verschickten E-Mails. Bei den alten Einträgen ohne Konto wurde gegen Missbrauch je Anmeldung ein verschlüsselter, nicht umkehrbarer Fingerabdruck der IP-Adresse gespeichert und nach einer Stunde gelöscht. Zum Start werden die Adressen der Bonus-Plätze mit den App-Konten abgeglichen, um 3 Monate Pro freizuschalten. Die Website fragt beim Laden die Zahl der freien Plätze bei Supabase (Frankfurt) ab, dabei sieht Supabase die IP-Adresse des Besuchers. Die E-Mails gehen über euer webgo-Postfach (bzw. Resend, falls ihr den Weg nehmt). Unbestätigte Adressen werden nach 30 Tagen gelöscht, „Austragen“ und das Löschen des Kontos löschen sofort.
 
 ## Sicherheit
 

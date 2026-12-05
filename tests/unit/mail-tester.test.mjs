@@ -1,5 +1,6 @@
 // Unit-Tests: Tester-Anfragen (Funktion "mail", kinds "tester_request" und "tester_decision",
-// Skript 20261216090000_tester_anfragen.sql). Start: npm run test:unit
+// Skript 20261216090000_tester_anfragen.sql). Tester-Anfragen gehen nur noch angemeldet: die
+// E-Mail-Adresse kommt aus dem Konto (Website-Konto = App-Konto). Start: npm run test:unit
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
@@ -19,14 +20,17 @@ const ID = '11111111-2222-4333-8444-555555555555';
 const IP = '203.0.113.7';
 const ADDRESS = 'LUNAXORA GbR, Zu den Gärten 60, 59755 Arnsberg, kontakt@lunaxora.de';
 
+// ohne E-Mail: die kommt aus dem angemeldeten Konto (ACCOUNT)
 const REQ = {
   kind: 'tester_request',
   name: 'Erika Beispiel',
-  email: ' Erika@Example.com ',
   business: 'Ich mache Gartenpflege und Hausmeisterdienste,\nmeist für Privatkunden.',
   device: 'iphone',
   website: '',
 };
+
+/** Angemeldetes Konto bei einer Tester-Anfrage (Antwort von /auth/v1/user) */
+const ACCOUNT = { id: 'u-erika', email: ' Erika@Example.com ', email_confirmed_at: '2026-12-01T10:00:00Z', is_anonymous: false };
 
 const APPROVED = {
   ok: true,
@@ -66,14 +70,24 @@ function setup({
   deleteStatus = 200,
   user = { id: 'u1', email: 'kontakt@lunaxora.de' },
   userStatus = 200,
+  // Konto bei kind "tester_request" (user/userStatus gelten für "tester_decision")
+  account = ACCOUNT,
+  accountStatus = 200,
   resendStatus = 200,
   env = {},
 } = {}) {
   const calls = [];
+  let kind = null;
   const fetch = async (url, init = {}) => {
     const u = String(url);
     calls.push({ url: u, init });
-    if (u === `${SB}/auth/v1/user`) return Response.json(user, { status: userStatus });
+    if (u === `${SB}/auth/v1/user`) {
+      if (kind === 'tester_request') {
+        if (accountStatus === 'offline') throw new Error('offline');
+        return Response.json(account, { status: accountStatus });
+      }
+      return Response.json(user, { status: userStatus });
+    }
     if (u === `${SB}/rest/v1/rpc/tester_request_create`) return Response.json(create, { status: createStatus });
     if (u === `${SB}/rest/v1/rpc/tester_request_decide`) return Response.json(decided, { status: decideStatus });
     if (u === `${SB}/rest/v1/rpc/tester_request_mailed`) return new Response(null, { status: 204 });
@@ -83,16 +97,16 @@ function setup({
   };
   const all = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: KEY, RESEND_API_KEY: 're_test', MAIL_FROM: 'emails@lunaxora.de', ...env };
   const deps = { env: (k) => all[k], fetch, now: () => new Date('2026-12-04T13:05:00Z') };
-  const call = (body, headers = { 'x-forwarded-for': `${IP}, 10.0.0.1` }) =>
-    handleRequest(
-      new Request(`${SB}/functions/v1/mail`, {
-        method: 'POST',
-        headers: { apikey: 'sb_publishable_x', 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify(body),
-      }),
-      deps,
-    );
-  const decide = (body, headers = { Authorization: 'Bearer token-abc' }) => call({ kind: 'tester_decision', id: ID, approve: true, by: 'Tom', ...body }, headers);
+  /** Anfrage an die Funktion; Kopfzeilen mit Wert null fallen weg */
+  const send = (body, headers) => {
+    kind = body?.kind ?? null;
+    const h = { apikey: 'sb_publishable_x', 'Content-Type': 'application/json', ...headers };
+    for (const k of Object.keys(h)) if (h[k] === null) delete h[k];
+    return handleRequest(new Request(`${SB}/functions/v1/mail`, { method: 'POST', headers: h, body: JSON.stringify(body) }), deps);
+  };
+  // Tester-Anfrage: immer angemeldet (Authorization: null = ohne Anmeldung), dazu die IP-Kopfzeilen
+  const call = (body, headers = { 'x-forwarded-for': `${IP}, 10.0.0.1` }) => send(body, { Authorization: 'Bearer token-abc', ...headers });
+  const decide = (body, headers = { Authorization: 'Bearer token-abc' }) => send({ kind: 'tester_decision', id: ID, approve: true, by: 'Tom', ...body }, headers);
   const mails = () => calls.filter((c) => c.url === RESEND).map((c) => JSON.parse(c.init.body));
   const rpc = (name) => calls.filter((c) => c.url === `${SB}/rest/v1/rpc/${name}`);
   return { calls, call, decide, mails, rpc };
@@ -158,10 +172,11 @@ test('testerApprovalMail: Anleitung, Code als Ausweg, Pro bis 28. Februar 2027',
   assert.match(m.text, /iPhone: Den Link für TestFlight schicken wir dir, sobald Apple die Testversion freigegeben hat – bis dahin geht alles im Browser\./);
   assert.match(m.text, /Android: https:\/\/lunaxora\.de\/Tester\/lunaxora-beta\.apk/);
   assert.match(m.text, /Android fragt einmal, ob dein Browser Apps installieren darf/);
-  assert.match(m.text, /Browser: https:\/\/lunaxora\.de\/Web\/register/);
+  assert.match(m.text, /^Browser: https:\/\/lunaxora\.de\/Web\/$/m);
+  assert.doesNotMatch(m.text, /Web\/register/);
   assert.match(
     m.text,
-    /Registriere dich mit genau dieser E-Mail-Adresse \(erika@example\.com\) und bestätige sie über den Link in unserer Bestätigungs-Mail – dann bist du sofort drin und hast Pro bis zum 28\. Februar 2027\. Hast du schon ein Konto mit dieser Adresse, reicht die Bestätigung\./,
+    /Registriere dich mit genau dieser E-Mail-Adresse \(erika@example\.com\) und bestätige sie mit dem Code aus unserer Bestätigungs-Mail – dann bist du sofort drin und hast Pro bis zum 28\. Februar 2027\. Hast du schon ein Konto mit dieser Adresse, reicht die Bestätigung\./,
   );
   assert.match(m.text, /Nimmst du eine andere E-Mail-Adresse, tippe auf der Warte-Seite auf „Ich bin Tester“ und gib diesen Code ein: LX-AB2C-D3EF/);
   assert.match(m.text, /Antworte einfach auf diese E-Mail/);
@@ -183,15 +198,19 @@ test('testerRejectionMail: freundlich, Start 1. Februar, 14 Tage kostenlos, Wart
 });
 
 // ---------------------------------------------------------------------------
-// kind "tester_request" (lunaxora.de/Tester/, ohne Anmeldung)
+// kind "tester_request" (lunaxora.de/Tester/, nur angemeldet, E-Mail aus dem Konto)
 // ---------------------------------------------------------------------------
 
-test('Anfrage: Falle für Bots -> 200, aber keine Datenbank, keine Mail', async () => {
+test('Anfrage: Falle für Bots -> 200, aber keine Anmeldung, keine Datenbank, keine Mail', async () => {
   const { calls, call } = setup();
   const res = await call({ ...REQ, website: 'https://spam.example' });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true });
+  assert.deepEqual(await res.json(), { ok: true, new: true });
   assert.equal(calls.length, 0);
+  // auch ohne Anmeldung sieht es für Bots aus wie geklappt
+  const anon = setup();
+  assert.equal((await anon.call({ ...REQ, website: 'x' }, { Authorization: null })).status, 200);
+  assert.equal(anon.calls.length, 0);
 });
 
 test('Anfrage: ungültige Felder -> 400 mit Feldname, nichts passiert', async () => {
@@ -200,9 +219,6 @@ test('Anfrage: ungültige Felder -> 400 mit Feldname, nichts passiert', async ()
     [{ name: '   ' }, 'invalid_name'],
     [{ name: 'x'.repeat(101) }, 'invalid_name'],
     [{ name: 42 }, 'invalid_name'],
-    [{ email: 'kein-at' }, 'invalid_email'],
-    [{ email: `${'a'.repeat(250)}@x.de` }, 'invalid_email'],
-    [{ email: 'a@b' }, 'invalid_email'],
     [{ business: 'ab' }, 'invalid_business'],
     [{ business: 'x'.repeat(501) }, 'invalid_business'],
     [{ business: undefined }, 'invalid_business'],
@@ -215,7 +231,11 @@ test('Anfrage: ungültige Felder -> 400 mit Feldname, nichts passiert', async ()
     const res = await call({ ...REQ, ...patch });
     assert.equal(res.status, 400, JSON.stringify(patch).slice(0, 60));
     assert.deepEqual(await res.json(), { error });
-    assert.equal(calls.length, 0);
+    assert.equal(calls.length, 0, 'Felder zuerst – noch vor der Anmeldung');
+    // Reihenfolge: Felder vor der Anmelde-Prüfung (auch ohne Anmeldung 400)
+    const anon = setup();
+    assert.deepEqual(await (await anon.call({ ...REQ, ...patch }, { Authorization: null })).json(), { error });
+    assert.equal(anon.calls.length, 0);
   }
   // Grenzen: genau 100 Zeichen Name, 500 Zeichen Text, Emoji zählt als ein Zeichen
   const { call } = setup();
@@ -226,7 +246,7 @@ test('Anfrage: neu -> Datenbank mit Server-Schlüssel, Mail an kontakt@ mit Antw
   const { calls, call, mails, rpc } = setup();
   const res = await call({ ...REQ, device: 'Android', to: 'boese@example.com', text: 'Spam' });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true });
+  assert.deepEqual(await res.json(), { ok: true, new: true });
 
   const [create] = rpc('tester_request_create');
   assert.equal(create.init.headers.apikey, 'sb_secret_test');
@@ -251,7 +271,124 @@ test('Anfrage: neu -> Datenbank mit Server-Schlüssel, Mail an kontakt@ mit Antw
   );
   assert.match(sent[0].text, /^Neue Anfrage zum Testen von LUNAXORA:\n\nAnnehmen oder ablehnen: https:\/\/lunaxora\.de\/Plan\/\n/);
   assert.doesNotMatch(sent[0].text, /Spam/);
-  assert.ok(!calls.some((c) => c.url.includes('/auth/v1/user')), 'keine Anmeldung nötig');
+
+  // Anmeldung geprüft – beim Auth-Server, mit dem Token der Person, VOR der Datenbank
+  assert.equal(calls[0].url, `${SB}/auth/v1/user`);
+  assert.deepEqual(calls[0].init.headers, { Authorization: 'Bearer token-abc', apikey: 'sb_publishable_x' });
+  assert.ok(calls.indexOf(create) > 0, 'erst die Anmeldung, dann die Datenbank');
+  assert.equal(calls.filter((c) => c.url.includes('/auth/v1/user')).length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Anmeldung: nur mit Konto, E-Mail-Adresse aus dem Konto (bestätigt)
+// ---------------------------------------------------------------------------
+
+test('Anfrage: ohne Anmeldung -> 401 not_signed_in, ohne Datenbank', async () => {
+  for (const headers of [
+    { Authorization: null },
+    { Authorization: 'Bearer ' },
+    { Authorization: 'Basic dG9tOmdlaGVpbQ==' },
+    { Authorization: 'token-abc' },
+    { apikey: null }, // ohne apikey fragt der Auth-Server gar nicht erst
+  ]) {
+    const { calls, call, mails } = setup();
+    const res = await call(REQ, headers);
+    assert.equal(res.status, 401, JSON.stringify(headers));
+    assert.deepEqual(await res.json(), { error: 'not_signed_in' });
+    assert.equal(calls.length, 0, JSON.stringify(headers));
+    assert.equal(mails().length, 0);
+  }
+});
+
+test('Anfrage: Token ungültig/abgelaufen -> 401, Auth-Server kaputt/weg -> 502 auth_error – nie die Datenbank', async () => {
+  for (const [accountStatus, status, error] of [
+    [401, 401, 'not_signed_in'],
+    [403, 401, 'not_signed_in'],
+    [404, 401, 'not_signed_in'],
+    [500, 502, 'auth_error'],
+    [503, 502, 'auth_error'],
+    ['offline', 502, 'auth_error'],
+  ]) {
+    const { calls, call, mails } = setup({ accountStatus, account: { message: 'invalid JWT' } });
+    const res = await call(REQ);
+    assert.equal(res.status, status, String(accountStatus));
+    assert.deepEqual(await res.json(), { error });
+    assert.deepEqual(calls.map((c) => c.url), [`${SB}/auth/v1/user`]);
+    assert.equal(mails().length, 0);
+  }
+});
+
+test('Anfrage: E-Mail nicht bestätigt, anonym oder ohne Adresse -> 403 email_not_confirmed, keine Datenbank, keine Mail', async () => {
+  for (const account of [
+    { ...ACCOUNT, email_confirmed_at: undefined },
+    { ...ACCOUNT, email_confirmed_at: null },
+    { ...ACCOUNT, email_confirmed_at: '' },
+    { ...ACCOUNT, email_confirmed_at: '   ' },
+    { ...ACCOUNT, email_confirmed_at: true },
+    { ...ACCOUNT, is_anonymous: true },
+    { ...ACCOUNT, email: undefined },
+    { ...ACCOUNT, email: '' },
+    { ...ACCOUNT, email: 'kein-at' },
+    { ...ACCOUNT, email: 'a@b' },
+    { ...ACCOUNT, email: `${'a'.repeat(250)}@x.de` },
+    { ...ACCOUNT, email: 42 },
+    null,
+    [],
+  ]) {
+    const s = setup({ account });
+    const { result: res, logs } = await captureErrors(() => s.call(REQ));
+    assert.equal(res.status, 403, JSON.stringify(account));
+    assert.deepEqual(await res.json(), { error: 'email_not_confirmed' });
+    assert.deepEqual(s.calls.map((c) => c.url), [`${SB}/auth/v1/user`]);
+    assert.equal(s.mails().length, 0);
+    assert.ok(!logs.includes('erika'), 'keine Adresse im Log');
+  }
+  // Antwort des Auth-Servers ist kein JSON: ebenfalls 403
+  const env = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: KEY, RESEND_API_KEY: 're_test', MAIL_FROM: 'emails@lunaxora.de' };
+  const others = [];
+  const res = await handleRequest(
+    new Request(`${SB}/functions/v1/mail`, {
+      method: 'POST',
+      headers: { apikey: 'sb_publishable_x', Authorization: 'Bearer token-abc', 'Content-Type': 'application/json' },
+      body: JSON.stringify(REQ),
+    }),
+    {
+      env: (k) => env[k],
+      fetch: async (url) => {
+        if (String(url) === `${SB}/auth/v1/user`) return new Response('kein json', { status: 200 });
+        others.push(String(url));
+        return new Response('unerwartet', { status: 500 });
+      },
+    },
+  );
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: 'email_not_confirmed' });
+  assert.deepEqual(others, []);
+});
+
+test('Anfrage: E-Mail aus dem Formular zählt nicht – immer die Adresse des Kontos', async () => {
+  const { call, rpc, mails } = setup();
+  const res = await call({ ...REQ, email: 'boese@example.com' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, new: true });
+  assert.equal(JSON.parse(rpc('tester_request_create')[0].init.body).p_email, 'erika@example.com');
+  const [m] = mails();
+  assert.equal(m.reply_to, 'erika@example.com');
+  assert.match(m.text, /Antworten auf diese E-Mail gehen direkt an erika@example\.com\./);
+  assert.match(m.text, /E-Mail: erika@example\.com\n/);
+  assert.doesNotMatch(JSON.stringify(m), /boese/);
+
+  // auch kaputte oder riesige E-Mail-Felder stören nicht (werden gar nicht angesehen)
+  for (const email of ['kein-at', 42, null, { x: 1 }, 'x'.repeat(5_000_000)]) {
+    const s = setup();
+    assert.equal((await s.call({ ...REQ, email })).status, 200, typeof email);
+    assert.equal(JSON.parse(s.rpc('tester_request_create')[0].init.body).p_email, 'erika@example.com');
+  }
+  // ein anderes Konto -> dessen Adresse
+  const other = setup({ account: { ...ACCOUNT, email: 'Max@Beispiel.de' } });
+  await other.call({ ...REQ, email: 'erika@example.com' });
+  assert.equal(JSON.parse(other.rpc('tester_request_create')[0].init.body).p_email, 'max@beispiel.de');
+  assert.equal(other.mails()[0].reply_to, 'max@beispiel.de');
 });
 
 test('Anfrage: nur der Hash der IP geht an die Datenbank, nie die IP selbst', async () => {
@@ -286,11 +423,11 @@ test('Anfrage: Zeilenumbrüche im Namen landen nicht im Betreff', async () => {
   assert.equal(b.calls.length, 0);
 });
 
-test('Anfrage: schon da -> 200 wie neu, aber keine Mail', async () => {
+test('Anfrage: schon da -> 200 mit new:false, keine Mail', async () => {
   const { call, mails } = setup({ create: { ok: true, id: ID, new: false } });
   const res = await call(REQ);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true });
+  assert.deepEqual(await res.json(), { ok: true, new: false });
   assert.equal(mails().length, 0);
 });
 
@@ -323,6 +460,12 @@ test('Anfrage: Empfänger aus TESTER_NOTIFY_TO, fehlende Konfiguration -> 500', 
   const noMail = setup({ env: { RESEND_API_KEY: undefined } });
   assert.equal((await noMail.call(REQ)).status, 500);
   assert.equal(noMail.calls.length, 0, 'ohne Mail-Einstellungen nichts speichern');
+  const noUrl = setup({ env: { SUPABASE_URL: undefined } });
+  assert.deepEqual(await (await noUrl.call(REQ)).json(), { error: 'missing_config' });
+  assert.equal(noUrl.calls.length, 0);
+  const badNotify = setup({ env: { TESTER_NOTIFY_TO: 'kein-at' } });
+  assert.deepEqual(await (await badNotify.call(REQ)).json(), { error: 'invalid_notify_to' });
+  assert.equal(badNotify.calls.length, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -388,7 +531,7 @@ test('Entscheidung: annehmen -> Mail mit Code und Links, danach tester_request_m
   assert.match(m.text, /^Hallo Erika Beispiel,/);
   assert.match(m.text, /gib diesen Code ein: LX-AB2C-D3EF/);
   assert.match(m.text, /https:\/\/lunaxora\.de\/Tester\/lunaxora-beta\.apk/);
-  assert.match(m.text, /https:\/\/lunaxora\.de\/Web\/register/);
+  assert.match(m.text, /^Browser: https:\/\/lunaxora\.de\/Web\/$/m);
   assert.match(m.text, /Registriere dich mit genau dieser E-Mail-Adresse \(erika@example\.com\)/);
   assert.match(m.text, /Pro bis zum 28\. Februar 2027/);
   assert.match(m.text, /Tom und Pascal von LUNAXORA/);
@@ -584,7 +727,6 @@ test('Anfrage: Riesen-Eingaben (5 MB) -> sofort 400, ohne die Zeichen einzeln du
     for (const [field, error] of [
       ['name', 'invalid_name'],
       ['business', 'invalid_business'],
-      ['email', 'invalid_email'],
       ['device', 'invalid_device'],
     ]) {
       const { calls, call } = setup();
@@ -606,7 +748,6 @@ test('Anfrage: Größe zählt VOR dem Säubern (Leerraum zählt mit)', async () 
   const cases = [
     [{ name: `${' '.repeat(397)}Anna` }, 'invalid_name'], // 401 Zeichen, gesäubert nur „Anna“
     [{ business: `Gartenpflege${'\n'.repeat(1989)}` }, 'invalid_business'], // 2001
-    [{ email: `${' '.repeat(315)}a@b.de` }, 'invalid_email'], // 321
     [{ device: `iphone${' '.repeat(15)}` }, 'invalid_device'], // 21
   ];
   for (const [patch, error] of cases) {
@@ -620,7 +761,6 @@ test('Anfrage: Größe zählt VOR dem Säubern (Leerraum zählt mit)', async () 
   const ok = [
     { name: `${' '.repeat(396)}Anna` },
     { business: `Gartenpflege${'\n'.repeat(1988)}` },
-    { email: `${' '.repeat(314)}a@b.de` },
     { device: `iphone${' '.repeat(14)}` },
   ];
   for (const patch of ok) {
@@ -729,11 +869,11 @@ test('Anfrage: Benachrichtigungs-Mail scheitert -> 200, Anfrage gespeichert, Log
     const s = setup({ resendStatus });
     const { result: res, logs } = await captureErrors(() => s.call(REQ));
     assert.equal(res.status, 200, String(resendStatus));
-    assert.deepEqual(await res.json(), { ok: true });
+    assert.deepEqual(await res.json(), { ok: true, new: true });
     assert.equal(s.rpc('tester_request_create').length, 1);
     assert.equal(s.mails().length, 1, 'Versand wurde versucht');
     assert.match(logs, /tester_request: Benachrichtigung fehlgeschlagen/);
-    for (const secret of ['Erika', 'erika@example.com', 'Gartenpflege', IP]) assert.ok(!logs.includes(secret), secret);
+    for (const secret of ['Erika', 'erika@example.com', 'Gartenpflege', IP, 'token-abc']) assert.ok(!logs.includes(secret), secret);
   }
   // Mail-Dienst gar nicht erreichbar: ebenfalls 200
   const env = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: KEY, RESEND_API_KEY: 're_test', MAIL_FROM: 'emails@lunaxora.de' };
@@ -741,13 +881,18 @@ test('Anfrage: Benachrichtigungs-Mail scheitert -> 200, Anfrage gespeichert, Log
     env: (k) => env[k],
     fetch: async (url) => {
       if (String(url) === RESEND) throw new Error('offline');
+      if (String(url) === `${SB}/auth/v1/user`) return Response.json(ACCOUNT);
       return Response.json({ ok: true, id: ID, new: true });
     },
   };
-  const req = new Request(`${SB}/functions/v1/mail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(REQ) });
+  const req = new Request(`${SB}/functions/v1/mail`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: 'sb_publishable_x', Authorization: 'Bearer token-abc' },
+    body: JSON.stringify(REQ),
+  });
   const { result: off } = await captureErrors(() => handleRequest(req, deps));
   assert.equal(off.status, 200);
-  assert.deepEqual(await off.json(), { ok: true });
+  assert.deepEqual(await off.json(), { ok: true, new: true });
 });
 
 // ---------------------------------------------------------------------------
