@@ -10,6 +10,7 @@ import {
   Megaphone,
   MessagesSquare,
   Route,
+  Target,
   UserRound,
   Users,
   Wallet,
@@ -34,6 +35,7 @@ export type NavItem = {
     | '/finanzen'
     | '/inventar'
     | '/social'
+    | '/werbung'
     | '/assistent'
     | '/profil'
     | '/mehr';
@@ -168,6 +170,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Social Media',
     icon: Megaphone,
     description: 'Content-Ideen sammeln, Posts planen und deine Zahlen verfolgen.',
+  },
+  {
+    name: 'werbung',
+    href: '/werbung',
+    label: 'Werbung',
+    icon: Target,
+    description: 'Deine Google-Ads-Kampagnen im Blick: Ausgaben, Klicks und Conversions – automatisch.',
   },
   {
     name: 'assistent',
