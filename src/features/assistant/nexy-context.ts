@@ -144,6 +144,8 @@ export type ContextInput = {
   /** Steuer-Topf: % vom Gewinn (Firmendaten) */
   taxPercent?: number;
   today?: Date;
+  /** Bereich Werbung: Kurzfassung der Google-Ads-Zahlen (adsDigest), null = nicht verbunden */
+  ads?: Record<string, unknown> | null;
 };
 
 const MAX_CHARS = 26000;
@@ -172,6 +174,7 @@ export function buildNexyContext({
   customerFiles = [],
   taxPercent = DEFAULT_RESERVE_PERCENT,
   today = new Date(),
+  ads = null,
 }: ContextInput) {
   const customerName = new Map(customers.map((c) => [c.id, c.name]));
   const todayKey = dayKey(today);
@@ -340,6 +343,8 @@ export function buildNexyContext({
         beitraege: a.media_count,
       })),
     },
+    // Google Ads (Bereich Werbung): letzte 30 Tage – Beträge schon in der Währung des Werbekontos
+    werbung: ads,
   };
 
   // Notbremse für sehr große Konten: Listen kürzen, bis es passt
