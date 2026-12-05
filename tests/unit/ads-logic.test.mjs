@@ -1,0 +1,141 @@
+// Unit-Tests für die Logik des Bereichs Werbung (Google Ads). Start: npm run test:unit
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  adsDigest,
+  campaignLines,
+  channelLabel,
+  dailySeries,
+  formatCustomerId,
+  money,
+  needsSync,
+  percent,
+  rangeStart,
+  statusLabel,
+  summarize,
+  todayIn,
+} from '../../src/features/ads/ads-logic.ts';
+
+const plain = (s) => s.replace(/ | /g, ' ');
+const stat = (campaign_id, day, x = {}) => ({
+  account_id: 'k',
+  campaign_id,
+  day,
+  impressions: 0,
+  clicks: 0,
+  cost_micros: 0,
+  conversions: 0,
+  conversions_value: 0,
+  ...x,
+});
+const STATS = [
+  stat('1', '2026-12-01', { impressions: 1000, clicks: 50, cost_micros: 25_000_000, conversions: 2, conversions_value: 300 }),
+  stat('1', '2026-12-03', { impressions: 500, clicks: 10, cost_micros: 5_000_000 }),
+  stat('2', '2026-12-02', { impressions: 200, clicks: 5, cost_micros: 10_000_000, conversions: 0.5 }),
+  stat('2', '2026-10-01', { impressions: 999, clicks: 99, cost_micros: 99_000_000 }),
+];
+const CAMPAIGNS = [
+  { account_id: 'k', campaign_id: '1', name: 'Rasen', status: 'ENABLED', channel: 'SEARCH', budget_micros: 10_000_000 },
+  { account_id: 'k', campaign_id: '2', name: 'Hecke', status: 'PAUSED', channel: 'PERFORMANCE_MAX', budget_micros: null },
+  { account_id: 'k', campaign_id: '3', name: 'Neu', status: 'ENABLED', channel: 'DISPLAY', budget_micros: 5_000_000 },
+  { account_id: 'k', campaign_id: '4', name: 'Alt', status: 'PAUSED', channel: 'VIDEO', budget_micros: null },
+];
+
+test('Summen und Kennzahlen im Zeitraum', () => {
+  const s = summarize(STATS, '2026-11-05', '2026-12-04');
+  assert.equal(s.impressions, 1700);
+  assert.equal(s.clicks, 65);
+  assert.equal(s.costMicros, 40_000_000);
+  assert.equal(s.conversions, 2.5);
+  assert.equal(s.value, 300);
+  assert.equal(s.ctr, 65 / 1700);
+  assert.equal(s.cpcMicros, 40_000_000 / 65);
+  assert.equal(s.cpaMicros, 16_000_000);
+  assert.equal(s.roas, 7.5);
+  const empty = summarize([], '2026-11-05', '2026-12-04');
+  assert.deepEqual([empty.ctr, empty.cpcMicros, empty.cpaMicros, empty.roas], [null, null, null, null]);
+});
+
+test('Tagesverlauf ist lückenlos', () => {
+  const days = dailySeries(STATS, '2026-11-30', '2026-12-04');
+  assert.deepEqual(
+    days.map((d) => [d.day, d.costMicros, d.clicks]),
+    [
+      ['2026-11-30', 0, 0],
+      ['2026-12-01', 25_000_000, 50],
+      ['2026-12-02', 10_000_000, 5],
+      ['2026-12-03', 5_000_000, 10],
+      ['2026-12-04', 0, 0],
+    ],
+  );
+  assert.equal(dailySeries([], rangeStart('2026-12-04', 90), '2026-12-04').length, 90);
+});
+
+test('Kampagnen: teuerste zuerst, aktive ohne Ausgaben sichtbar, pausierte ohne Ausgaben nicht', () => {
+  const lines = campaignLines(CAMPAIGNS, STATS, '2026-11-05', '2026-12-04');
+  assert.deepEqual(
+    lines.map((l) => [l.campaign_id, l.name, l.costMicros]),
+    [
+      ['1', 'Rasen', 30_000_000],
+      ['2', 'Hecke', 10_000_000],
+      ['3', 'Neu', 0],
+    ],
+  );
+  // Zahlen ohne bekannte Kampagne (z. B. gerade gelöscht) bekommen einen Namen
+  assert.equal(campaignLines([], [stat('9', '2026-12-01', { clicks: 1 })], '2026-12-01', '2026-12-01')[0].name, 'Kampagne 9');
+});
+
+test('Formatierung: Geld aus Micros, Prozent, Kunden-ID, Status und Typ', () => {
+  assert.equal(plain(money(23_456_789, 'EUR')), '23,46 €');
+  assert.equal(plain(money(0, null)), '0,00 €');
+  assert.match(plain(money(1_500_000, 'USD')), /1,50 \$/);
+  assert.match(plain(money(1_000_000, 'KEINE')), /1,00/);
+  assert.equal(plain(percent(0.0423)), '4,2 %');
+  assert.equal(percent(null), '–');
+  assert.equal(formatCustomerId('1234567890'), '123-456-7890');
+  assert.equal(formatCustomerId('123'), '123');
+  assert.equal(statusLabel('ENABLED'), 'Aktiv');
+  assert.equal(statusLabel('PAUSED'), 'Pausiert');
+  assert.equal(channelLabel('PERFORMANCE_MAX'), 'Performance Max');
+  assert.equal(channelLabel('NEU_VON_GOOGLE'), 'Sonstige');
+  assert.equal(channelLabel(null), '');
+});
+
+test('Heute in der Zeitzone des Werbekontos', () => {
+  const late = Date.parse('2026-12-04T23:30:00Z');
+  assert.equal(todayIn('Europe/Berlin', late), '2026-12-05');
+  assert.equal(todayIn('America/New_York', late), '2026-12-04');
+  assert.equal(todayIn('Kaputt/Zone', late), '2026-12-05');
+  assert.equal(todayIn(null, late), '2026-12-05');
+});
+
+test('Automatisch auffrischen nur, wenn verbunden, Konto gewählt und älter als 3 Stunden', () => {
+  const now = Date.parse('2026-12-04T12:00:00Z');
+  const base = { status: 'ok', customer_id: '1', last_synced_at: '2026-12-04T10:00:00Z' };
+  assert.equal(needsSync(base, now), false);
+  assert.equal(needsSync({ ...base, last_synced_at: '2026-12-04T08:00:00Z' }, now), true);
+  assert.equal(needsSync({ ...base, last_synced_at: null }, now), true);
+  assert.equal(needsSync({ ...base, status: 'reconnect', last_synced_at: null }, now), false);
+  assert.equal(needsSync({ ...base, status: 'choose', last_synced_at: null }, now), false);
+  assert.equal(needsSync(null, now), false);
+});
+
+test('Kurzfassung für Luna: 30 Tage, Beträge in der Kontowährung, nichts ohne gewähltes Konto', () => {
+  const account = {
+    id: 'k',
+    name: 'Gartenservice',
+    customer_id: '1234567890',
+    currency_code: 'EUR',
+    status: 'ok',
+    last_synced_at: '2026-12-04T10:00:00Z',
+  };
+  const d = adsDigest(account, CAMPAIGNS, STATS, '2026-12-04');
+  assert.equal(d.konto, 'Gartenservice');
+  assert.equal(plain(d.ausgaben), '40,00 €');
+  assert.equal(d.klicks, 65);
+  assert.equal(d.kampagnen[0].name, 'Rasen');
+  assert.equal(plain(d.kampagnen[0].ausgaben), '30,00 €');
+  assert.equal(adsDigest({ ...account, status: 'choose' }, CAMPAIGNS, STATS, '2026-12-04'), null);
+  assert.equal(adsDigest(null, [], [], '2026-12-04'), null);
+});

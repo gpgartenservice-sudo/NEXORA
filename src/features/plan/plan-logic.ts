@@ -54,6 +54,7 @@ export type ProFeature =
   | 'dunning'
   | 'tax_zip'
   | 'social_connect'
+  | 'ads_connect'
   | 'calendar_feed'
   | 'no_branding'
   | 'social_import'
@@ -67,6 +68,7 @@ export const FEATURE_LABEL: Record<ProFeature, string> = {
   dunning: '1. Mahnung und letzte Mahnung',
   tax_zip: 'Steuer-Export als ZIP',
   social_connect: 'TikTok verbinden',
+  ads_connect: 'Google Ads verbinden',
   calendar_feed: 'Kalender verbinden',
   no_branding: 'PDFs ohne „Erstellt mit Lunaxora“',
   social_import: 'Beiträge aus TikTok übernehmen',
@@ -105,6 +107,7 @@ export const COMPARISON: ({ label: string } & Record<'free' | PaidTier, Cell>)[]
   { label: FEATURE_LABEL.dunning, ...both(false, true) },
   { label: FEATURE_LABEL.tax_zip, ...both(false, true) },
   { label: FEATURE_LABEL.social_connect, ...both(false, true) },
+  { label: FEATURE_LABEL.ads_connect, ...both(false, true) },
   { label: FEATURE_LABEL.calendar_feed, ...both(false, true) },
   { label: 'PDFs ohne „Erstellt mit Lunaxora“', ...both(false, true) },
   { label: 'Lagerbestand, Wetter im Kalender, Benachrichtigungen', ...both(true, true) },

@@ -55,6 +55,7 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261121090000_kosten.sql` | Kosten pro Konto: jede Luna-Nachricht, jeder Beleg, jedes Vorlesen und jede Spracheingabe mit Verbrauch; Übersicht `kosten.pro_konto` (Abschnitt 16) |
 | `20261122090000_einnahmen.sql` | Einnahmen pro Konto neben den Kosten: Zahlungen (`kosten.zahlungen`), Abo-Wert pro Monat und Gewinn in `kosten.pro_konto` / `kosten.pro_kunde` (Abschnitt 16) |
 | `20261123090000_lagerbestand.sql` | Lagerbestand (vorher Inventar): Art Gerät/Produkt, Einheit, Menge mit Komma, Mindestbestand („Wird knapp“), Verkaufspreis, `inventory_adjust()` für +/− |
+| `20261215090000_werbung_google_ads.sql` | Bereich Werbung – Google Ads verbinden: Werbekonto (Zugang verschlüsselt), Kampagnen und ihre Zahlen pro Tag (Abschnitt 26) |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
@@ -734,6 +735,7 @@ Wer sich vor dem Start (1. Februar 2027, 0 Uhr) ein Konto anlegt, macht das Onbo
 
 Fehlt das Skript oder ist das Netz weg, lässt die App niemanden draußen (offen bzw. letzter bekannter Stand).
 
+<<<<<<< HEAD
 ## 26. Tester vor dem Start (Tester-Code und Tester-Anfragen)
 
 Zwei Skripte im SQL Editor, **in dieser Reihenfolge** (Voraussetzung: Abschnitt 25 sowie `20261128090000_teams.sql`, `20261204090000_sicherheit.sql`, `20261208090000_store_abos.sql`):
@@ -743,8 +745,60 @@ Zwei Skripte im SQL Editor, **in dieser Reihenfolge** (Voraussetzung: Abschnitt 
 3. **pg_cron** für das tägliche Aufräumen (3:17 Uhr UTC: abgelehnte Anfragen 30 Tage nach der Entscheidung, IP-Hash nach 25 Stunden, ab 1. August 2027 alle Anfragen): Skript 2 schaltet pg_cron selbst ein und legt den Job `lunaxora-tester-aufraeumen` an. Steht beim Ausführen die Meldung „pg_cron fehlt …“: **Database → Extensions → pg_cron** einschalten und Skript 2 nochmal ausführen. Prüfen: `select jobname, schedule, command, active from cron.job;` – ohne pg_cron räumen nur neue Anfragen, Entscheidungen und die Plan-Seite auf.
 
 Beide Skripte dürfen mehrfach laufen (Skript 2 schaltet `LUNA-BETA` dabei wieder ab). Befehle zum Nachsehen, Entscheiden und Löschen per SQL stehen oben in Skript 2.
+=======
+## 26. Google Ads verbinden (Bereich Werbung)
+
+Im Bereich **Werbung** verbindet man sein Google-Ads-Konto. Danach zeigt Lunaxora Ausgaben, Klicks, Impressionen, Conversions, Klickrate, Kosten pro Klick und pro Conversion – für 7, 30 oder 90 Tage, als Verlauf pro Tag und für jede Kampagne. Lunaxora **liest nur** und ändert nichts an Kampagnen oder Anzeigen. Den Bereich sehen nur Inhaber und Mitgründer; verbinden ist eine Pro-Funktion.
+
+- **Handy:** Anmeldefenster des Systems (wie bei TikTok).
+- **Browser:** Die Seite wechselt zu Google und kommt auf `…/werbung` zurück.
+- **Mac-App:** Google erlaubt die Anmeldung nicht in eingebetteten Fenstern. Die Mac-App öffnet deshalb `https://lunaxora.de/Web/werbung` im normalen Browser – dort verbinden, danach in der Mac-App auf **Neu laden**.
+- Zahlen werden beim Öffnen aufgefrischt, wenn sie älter als 3 Stunden sind (letzte 90 Tage, jedes Mal neu – Google korrigiert Conversions oft noch Tage später).
+
+**Neu seit 9.9.2026:** Die Google Ads API braucht **keinen Developer Token und kein Verwaltungskonto (MCC)** mehr. Der Zugang hängt am **Google-Cloud-Projekt**, zu dem der OAuth-Client gehört. Stufen: *Test* (nur Testkonten) → *Explorer* (echte Konten, 2.880 Abrufe/Tag) → *Basic* (15.000/Tag) → *Standard* (unbegrenzt, manuelle Prüfung ~10 Werktage). Ein Abgleich braucht 2–3 Abrufe.
+
+**1. Datenbank-Skript** `20261215090000_werbung_google_ads.sql` ausführen (siehe Abschnitt 3).
+
+**2. Server-Funktion anlegen**
+
+1. **Edge Functions → Deploy a new function → Via Editor**, Name genau `ads`, Inhalt von [`functions/ads/index.ts`](functions/ads/index.ts) → **Deploy**.
+2. **Verify JWT ausschalten** (Pflicht: Google leitet nach der Anmeldung ohne Lunaxora-Anmeldung zur Funktion zurück; alle anderen Anfragen prüft die Funktion selbst).
+3. Die Funktion `account` neu einspielen ([`functions/account/index.ts`](functions/account/index.ts)) – sie zieht beim Konto-Löschen jetzt auch den Google-Zugang zurück.
+
+Rückleitungs-Adresse (brauchst du gleich bei Google):
+
+```
+https://DEIN-PROJEKT.supabase.co/functions/v1/ads/callback
+```
+
+**3. Google Cloud (einmalig, ca. 1–2 Stunden)**
+
+1. [console.cloud.google.com](https://console.cloud.google.com) → Projekt anlegen (z. B. „Lunaxora“) oder das vorhandene nehmen. Achtung: Projekte im **kostenlosen Testzeitraum** (Free Trial) lehnt Google beim Zugang manchmal ab – dann das Rechnungskonto auf „bezahlt“ umstellen (die Ads API selbst kostet nichts) oder die Abrechnung im Projekt entfernen.
+2. **Google Ads API aktivieren** (APIs & Dienste → Bibliothek → „Google Ads API“ → Aktivieren). Damit hat das Projekt die Stufe *Test*.
+3. **Explorer-Zugang beantragen:** in der Cloud Console die Übersichtsseite der Google Ads API öffnen → *Upgrade access level* → Explorer. Wird meist sofort automatisch freigegeben. Erst damit gehen echte Werbekonten (sonst meldet die App „nur für Testkonten freigegeben“).
+4. **Google Auth Platform → Branding:** App-Name **Lunaxora**, Logo, Support-E-Mail, Startseite `https://lunaxora.de`, Datenschutzerklärung `https://lunaxora.de/App/datenschutz.html` (aus `web-recht/datenschutz.html` – vorher die neue Fassung hochladen, Abschnitt 12 nennt Google Ads), Nutzungsbedingungen, autorisierte Domain `lunaxora.de`. Die Domain vorher in der [Google Search Console](https://search.google.com/search-console) bestätigen.
+5. **Zielgruppe:** Nutzertyp **Extern**. Zum Testen erst im Status *Testing* lassen und dein Google-Konto als **Testnutzer** eintragen (Achtung: im Testing-Status läuft die Zustimmung nach 7 Tagen ab – dann in der App „Neu verbinden“).
+6. **Datenzugriff:** Scope `https://www.googleapis.com/auth/adwords` hinzufügen.
+7. **Clients → Client erstellen → Webanwendung**, Name z. B. „Lunaxora Web“. Autorisierte Weiterleitungs-URI: die Rückleitungs-Adresse von oben. Client-ID und Clientschlüssel kopieren.
+8. Wenn alles klappt: Status auf **In Produktion** stellen → **Markenprüfung** (dauert laut Google meist Minuten) → **Basic-Zugang** beantragen (setzt die Markenprüfung voraus, automatisch in Minuten).
+9. **App-Prüfung (OAuth-Verifizierung)** einreichen: Begründung für den Scope („Lunaxora zeigt Werbetreibenden die Zahlen ihrer eigenen Google-Ads-Kampagnen an, nur lesend“) und ein **Demo-Video** (z. B. nicht gelistet auf YouTube), das den ganzen Ablauf zeigt: Bereich Werbung → „Mit Google verbinden“ → Google-Zustimmung mit sichtbarer Client-ID in der Adresszeile → Zahlen in Lunaxora. Eine feste Frist nennt Google nicht. **Bis zur Freigabe** sehen Nutzer eine Warnseite, und es können sich insgesamt nur **100 neue Nutzer** verbinden – diese Grenze gilt für immer. Deshalb vorher `GOOGLE_ADS_TESTERS` setzen (siehe unten).
+
+**4. Geheimnisse in Supabase** (Edge Functions → Secrets)
+
+| Name | Inhalt |
+| --- | --- |
+| `GOOGLE_ADS_CLIENT_ID` | Client-ID (`….apps.googleusercontent.com`) |
+| `GOOGLE_ADS_CLIENT_SECRET` | Clientschlüssel – daraus wird auch der Schlüssel für die gespeicherten Zugänge abgeleitet (wird er geändert, muss jeder neu verbinden) |
+| `GOOGLE_ADS_TESTERS` | optional, aber bis zur App-Prüfung empfohlen: E-Mail-Adressen von Lunaxora-Konten, mit Komma getrennt. Nur diese können verbinden, alle anderen sehen „Kommt bald“. Nach der Freigabe durch Google löschen – dann können alle verbinden, ohne App-Update. |
+| `GOOGLE_ADS_API_VERSION` | optional, Standard `v26` (läuft laut Google bis November 2027; etwa einmal im Jahr auf die nächste Version heben und testen) |
+| `ADS_APP_ORIGINS` | optional: weitere Web-Adressen für die Rückleitung (sonst `SOCIAL_APP_ORIGINS`; `https://lunaxora.de` und `localhost` sind immer erlaubt) |
+
+**5. Testen:** In der App **Werbung → Mit Google verbinden** (am besten im Browser oder am Handy). Hat das Google-Konto mehrere Werbekonten (z. B. über eine Agentur), wählt man danach eins aus; wechseln geht über **Konto wechseln**. Typische Meldungen: „nur für Testkonten freigegeben“ = Explorer/Basic fehlt; „kein Google-Ads-Konto“ = mit dem falschen Google-Konto angemeldet; „abgelaufen oder entzogen“ = neu verbinden. Details: **Edge Functions → ads → Logs**.
+
+**Datenschutz:** Gespeichert werden Name, Kunden-ID, Währung und Zeitzone des Werbekontos, die Kampagnen (Name, Status, Typ, Tagesbudget) und ihre Zahlen pro Tag (90 Tage). Luna bekommt eine Zusammenfassung der letzten 30 Tage. Beim **Trennen** wird der Zugang bei Google zurückgezogen und alles gelöscht.
+>>>>>>> 192d5c3a58f7c1bc3077f397fdf4ad6efe0e6e95
 
 ## Sicherheit
 
 - In der App steht nur der **Publishable Key** (`.env`). Der ist öffentlich und darf in die App.
-- **Niemals** in die App oder ins Repository: Datenbank-Passwort, `secret`- bzw. `service_role`-Key, Anthropic-API-Schlüssel (`sk-ant-…`), Groq-Schlüssel (`gsk_…`), Stripe-Secret-Key (`sk_live_…`/`sk_test_…`/`rk_…`) und Webhook-Secret (`whsec_…`), TikTok-Client-Secret und Instagram-App-Geheimcode – diese Schlüssel nur als Supabase-Geheimnis.
+- **Niemals** in die App oder ins Repository: Datenbank-Passwort, `secret`- bzw. `service_role`-Key, Anthropic-API-Schlüssel (`sk-ant-…`), Groq-Schlüssel (`gsk_…`), Stripe-Secret-Key (`sk_live_…`/`sk_test_…`/`rk_…`) und Webhook-Secret (`whsec_…`), TikTok-Client-Secret, Instagram-App-Geheimcode und Google-Ads-Clientschlüssel (`GOOGLE_ADS_CLIENT_SECRET`) – diese Schlüssel nur als Supabase-Geheimnis.
