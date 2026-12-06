@@ -39,10 +39,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#000000",
-          "dark": {
-            "backgroundColor": "#000000"
-          }
+          "backgroundColor": "#000000"
         }
       ],
       "expo-sharing",
@@ -52,7 +49,7 @@
         {
           "photosPermission": "Lunaxora öffnet deine Fotos, damit du Belege und dein Logo auswählen kannst.",
           "cameraPermission": "Lunaxora nutzt die Kamera, damit du Belege fotografieren kannst – Luna liest sie dann aus.",
-          "microphonePermission": false
+          "microphonePermission": "Lunaxora nutzt das Mikrofon nur, wenn du mit Luna sprichst."
         }
       ],
       [
@@ -64,7 +61,8 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Lunaxora nutzt das Mikrofon nur, wenn du mit Luna sprichst."
+          "microphonePermission": "Lunaxora nutzt das Mikrofon nur, wenn du mit Luna sprichst.",
+          "enableBackgroundPlayback": false
         }
       ],
       "expo-iap",
