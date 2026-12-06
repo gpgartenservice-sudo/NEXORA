@@ -7,7 +7,8 @@ import { useCrm } from '@/features/crm/crm-provider';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { useFinance } from '@/features/finance/finance-provider';
 import { NotificationScheduler } from '@/features/notifications/notification-scheduler';
-import { OfferReplyWatcher, PushRegistrar } from '@/features/notifications/offer-reply-watcher';
+import { OfferReplyWatcher } from '@/features/notifications/offer-reply-watcher';
+import { NotificationTaps, PushRegistrar } from '@/features/notifications/push-registrar';
 import { preloadSounds } from '@/features/sound/ui-sound';
 import { GoalCheer } from '@/features/goals/goal-cheer';
 import { useAccess } from '@/features/team/team-provider';
@@ -18,7 +19,7 @@ import { MoneyCelebrationHost } from './money-celebration';
 
 /**
  * Was über allen Seiten läuft: fliegende Geldscheine, das Erkennen neuer Einnahmen,
- * Lunas Jubel bei erreichten Zielen und das Planen der Benachrichtigungen.
+ * Lunas Jubel bei erreichten Zielen, das Planen der Benachrichtigungen, Push und das Antippen von Mitteilungen.
  */
 export function AppExtras() {
   useEffect(() => preloadSounds(), []);
@@ -31,6 +32,7 @@ export function AppExtras() {
       <NotificationScheduler />
       <OfferReplyWatcher />
       <PushRegistrar />
+      <NotificationTaps />
       {access.can('luna') && <LunaGreeting />}
       {access.can('luna') && <GoalCheer />}
       {money && <MoneyCelebrationHost />}

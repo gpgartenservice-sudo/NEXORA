@@ -1,5 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
@@ -7,19 +6,20 @@ import { useCrm } from '@/features/crm/crm-provider';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { useWorkspaceId } from '@/features/team/team-provider';
 import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/providers/auth-provider';
 
 import { offerReplyNotes, replyTime, type OfferReply } from './notify-logic';
 import { notifyNow } from './notify-platform';
-import { loadNotifyPrefs, useNotifyPrefs } from './notify-prefs';
-import { onPushOpen, pushActive, registerPush, unregisterPush } from './push';
+import { loadNotifyPrefs } from './notify-prefs';
+import { pushActive } from './push';
+import { offerNote } from './push-logic';
 
 /** So oft wird nachgesehen, solange Lunaxora offen ist */
 const CHECK_EVERY = 60_000;
 
 /**
  * Antworten auf Angebote: Nimmt ein Kunde ein Angebot über den Link an oder lehnt es ab, kommt eine
- * Mitteilung – solange Lunaxora läuft (Mac auch im Hintergrund), sonst beim nächsten Öffnen.
+ * Mitteilung – solange Lunaxora läuft (Mac auch im Hintergrund), sonst beim nächsten Öffnen. Mit
+ * „Nachrichtentext zeigen“ aus nur neutral (ohne Nummer und Namen), wie der Push vom Server.
  * Nachgesehen wird jede Minute und beim Zurückkehren in die App; jede Antwort wird pro Gerät
  * nur einmal gemeldet. Ein- und ausschalten: Profil → Benachrichtigungen → Angebote.
  */
@@ -66,9 +66,13 @@ export function OfferReplyWatcher() {
         // in der App gleich als angenommen/abgelehnt zeigen
         void latest.current.reload();
         const prefs = await loadNotifyPrefs();
-        // iPhone mit Push: die Mitteilung kam schon vom Server
+        // iPhone/Android mit (bestätigtem) Push: die Mitteilung kam schon vom Server
         if (!prefs.offers || !alive || (await pushActive())) return;
-        for (const n of notes) await notifyNow(n.title, n.body);
+        // „Nachrichtentext zeigen“ aus: neutral wie der Push („LUNAXORA“ / „Neue Antwort auf ein Angebot“)
+        for (const n of notes) {
+          const text = offerNote(prefs.preview, n);
+          await notifyNow(text.title, text.body);
+        }
       } catch (e) {
         console.warn('[Angebote]', e);
       } finally {
@@ -87,43 +91,6 @@ export function OfferReplyWatcher() {
       sub.remove();
     };
   }, [ws]);
-
-  return null;
-}
-
-/**
- * iPhone: für Push-Mitteilungen anmelden (Angebote auch bei geschlossener App) – nur solange
- * „Angebote“ unter Profil → Benachrichtigungen an ist. Tippen auf die Mitteilung öffnet den Auftrag.
- */
-export function PushRegistrar() {
-  const { user } = useAuth();
-  const { prefs } = useNotifyPrefs();
-  const userId = user?.id;
-  const wanted = prefs.offers;
-
-  useEffect(() => {
-    if (!userId) return;
-    if (!wanted) {
-      void unregisterPush();
-      return;
-    }
-    void registerPush();
-    // z. B. nach dem Erlauben der Mitteilungen
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void registerPush();
-    });
-    return () => sub.remove();
-  }, [userId, wanted]);
-
-  useEffect(
-    () =>
-      onPushOpen((data) => {
-        if (data.kind !== 'offers') return;
-        if (typeof data.order_id === 'string' && data.order_id) router.push(`/auftraege/${data.order_id}`);
-        else router.push('/auftraege');
-      }),
-    [],
-  );
 
   return null;
 }

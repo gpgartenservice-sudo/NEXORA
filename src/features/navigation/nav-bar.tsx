@@ -42,6 +42,8 @@ import { useNavVisible } from '@/features/team/area-gate';
 import { useTeamHubOptional } from '@/features/team/team-hub-provider';
 import { usePlan } from '@/features/plan/plan-provider';
 import { playSound } from '@/features/sound/ui-sound';
+import { unreadBadge } from '@/features/tester-chat/tester-chat-logic';
+import { useTesterChat } from '@/features/tester-chat/tester-chat-provider';
 import { useHover } from '@/hooks/use-hover';
 import { useProfile } from '@/providers/profile-provider';
 
@@ -133,9 +135,10 @@ function SidebarToggle({ collapsed }: { collapsed: boolean }) {
  * von links mit allen Bereichen – wie die Seitenleiste auf dem Mac.
  */
 function MenuDrawer({ main, footer, ...rest }: ViewProps & { main: ReactElement[]; footer: ReactElement[] }) {
-  // Team: Punkt am ☰-Knopf bei ungelesenen Nachrichten oder offenen Anträgen
+  // Team + Tester-Chat: Punkt am ☰-Knopf bei ungelesenen Nachrichten oder offenen Anträgen
   const hub = useTeamHubOptional();
-  const news = hub ? hub.unread + hub.openRequests : 0;
+  const tester = useTesterChat();
+  const news = (hub ? hub.unread + hub.openRequests : 0) + (tester.member ? tester.unread : 0);
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const showButton = useMenuButtonShown();
@@ -186,7 +189,7 @@ function MenuDrawer({ main, footer, ...rest }: ViewProps & { main: ReactElement[
             accessibilityRole="button"
             accessibilityLabel="Menü öffnen">
             <Menu size={21} color={Colors.text} strokeWidth={2} />
-            {news > 0 && <View style={styles.menuDot} accessibilityLabel={`${news} neu im Team`} />}
+            {news > 0 && <View style={styles.menuDot} accessibilityLabel={`${news} neu`} />}
           </Pressable>
         </Glass>
       )}
@@ -276,9 +279,12 @@ function useNavAnimation(isFocused: boolean) {
 function SidebarItem({ item, isFocused, compact, ...pressable }: ItemProps & { item: NavItem }) {
   const { active, hover, press, handlers } = useNavAnimation(isFocused);
   const Icon = item.icon;
-  // Team: ungelesene Nachrichten + offene Urlaubsanträge
+  // Team: ungelesene Nachrichten + offene Urlaubsanträge; Tester-Chat: ungelesene Nachrichten
   const hub = useTeamHubOptional();
-  const badge = item.name === 'team' && hub ? hub.unread + hub.openRequests : 0;
+  const tester = useTesterChat();
+  const badge =
+    item.name === 'team' && hub ? hub.unread + hub.openRequests : item.name === 'tester-chat' && tester.member ? tester.unread : 0;
+  const badgeText = item.name === 'tester-chat' ? unreadBadge(badge) : badge > 99 ? '99+' : String(badge);
 
   const rowStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(Math.max(active.get(), hover.get() * 0.55), [0, 1], ['rgba(255,255,255,0)', 'rgba(255,255,255,0.075)']),
@@ -318,7 +324,7 @@ function SidebarItem({ item, isFocused, compact, ...pressable }: ItemProps & { i
             <View style={styles.badgeDot} accessibilityLabel={`${badge} neu`} />
           ) : (
             <View style={styles.badge} accessibilityLabel={`${badge} neu`}>
-              <Text style={styles.badgeText}>{badge > 99 ? '99+' : badge}</Text>
+              <Text style={styles.badgeText}>{badgeText}</Text>
             </View>
           ))}
       </Animated.View>

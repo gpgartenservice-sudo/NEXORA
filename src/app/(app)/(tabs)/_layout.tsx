@@ -25,6 +25,7 @@ import { PlanProvider } from '@/features/plan/plan-provider';
 import { useCompanies } from '@/features/companies/company-provider';
 import { TutorialProvider } from '@/features/tutorial/tutorial-provider';
 import { TeamHubProvider } from '@/features/team/team-hub-provider';
+import { TesterChatProvider } from '@/features/tester-chat/tester-chat-provider';
 import { TeamProvider, useWorkspaceId } from '@/features/team/team-provider';
 import { DeviceGate } from '@/features/team/device-gate';
 import { AppExtras } from '@/features/dashboard/app-extras';
@@ -109,6 +110,8 @@ function Workspace() {
                           <TutorialProvider>
                             <GuideProvider>
                               <TeamHubProvider>
+                              {/* Tester-Chat: für alle Tester – unabhängig von Abo, Team und Firma */}
+                              <TesterChatProvider>
                               <View style={styles.root}>
                               {sharedBackdrop && <AppBackdrop />}
                               <Tabs style={[styles.slot, wide ? styles.row : styles.columnReverse]}>
@@ -137,6 +140,7 @@ function Workspace() {
                               </View>
                               <AppExtras />
                               <PlanWall />
+                              </TesterChatProvider>
                               </TeamHubProvider>
                             </GuideProvider>
                           </TutorialProvider>

@@ -52,6 +52,7 @@ test('deletedItems: eine Firma mit Namen, mehrere Firmen aufgezählt', () => {
   assert.match(two[0], /^Alle 2 Firmen \(Grau Gartenservice und Zweitfirma\)/);
   assert.match(deletedItems(null)[0], /^Deine Firma mit/);
   assert.ok(deletedItems(base).some((t) => /TikTok, Instagram und Google Ads/.test(t)));
+  assert.ok(deletedItems(base).some((t) => /Nachrichten im Tester-Chat/.test(t)));
 });
 
 test('deletionNotes: ohne Abo und Team keine Hinweise', () => {

@@ -11,6 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "de.lunaxora.ios",
+      "buildNumber": "3",
       "appleTeamId": "6K2MJVWZ7A",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -18,6 +19,7 @@
     },
     "android": {
       "package": "de.lunaxora.app",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -66,6 +68,14 @@
         }
       ],
       "expo-iap",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#2FE39A",
+          "defaultChannel": "default"
+        }
+      ],
       "./plugins/with-release-signing"
     ],
     "experiments": {

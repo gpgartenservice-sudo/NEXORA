@@ -38,8 +38,8 @@ export type AnalysisPhase = 'running' | 'done' | 'failed';
  */
 type Step = 'intro' | 'scan' | 'return' | 'done' | 'failed';
 
-/** Bereiche, die Luna nicht auswertet (Start, sie selbst, Profil, „Mehr“) */
-const NOT_ANALYZED = new Set(['home', 'assistent', 'profil', 'mehr']);
+/** Bereiche, die Luna nicht auswertet (Start, sie selbst, Profil, „Mehr“, Tester-Chat – den sieht Luna nie) */
+const NOT_ANALYZED = new Set(['home', 'assistent', 'profil', 'mehr', 'tester-chat']);
 /** So lange läuft die Animation mindestens – auch wenn Luna schneller antwortet */
 const MIN_MS = 4200;
 /** So lange steht „Analyse fertig“, bevor es zurück in den Chat geht */

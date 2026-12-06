@@ -4,29 +4,59 @@
  * Antworten auf Angebote (online angenommen oder abgelehnt).
  */
 
-export type NotifyKind = 'appointments' | 'invoices' | 'offers' | 'team' | 'todos' | 'goals' | 'motivation';
+export type NotifyKind = 'appointments' | 'invoices' | 'offers' | 'team' | 'tester' | 'todos' | 'goals' | 'motivation';
 
-export type NotifyPrefs = Record<NotifyKind, boolean>;
+/** Pro Gerät: welche Arten kommen – und ob der Nachrichtentext in Chat-Mitteilungen steht (preview) */
+export type NotifyPrefs = Record<NotifyKind, boolean> & { preview: boolean };
+export type NotifyPrefKey = keyof NotifyPrefs;
 
 export const DEFAULT_PREFS: NotifyPrefs = {
   appointments: true,
   invoices: true,
   offers: true,
   team: true,
+  tester: true,
   todos: true,
   goals: true,
   motivation: true,
+  preview: true,
 };
 
+/**
+ * Schalter mit Push vom Server (iPhone/Android, sobald erlaubt und eingerichtet – auch bei geschlossener
+ * App): Chat-Nachrichten (Team-Chat, Tester-Chat) und Antworten auf Angebote. Urlaub, Krankmeldungen,
+ * Arbeitsplan und To-dos aus dem Team (ebenfalls Schalter „team“) meldet die App selbst – nur solange
+ * sie offen ist.
+ */
+export const PUSH_KINDS = ['team', 'tester', 'offers'] as const satisfies readonly NotifyKind[];
+
 export const NOTIFY_OPTIONS: { key: NotifyKind; title: string; text: string }[] = [
+  {
+    key: 'team',
+    title: 'Team',
+    text: 'Neue Nachrichten im Team-Chat – auf iPhone und Android auch, wenn Lunaxora geschlossen ist. Urlaubsanträge, Krankmeldungen, Arbeitspläne und To-dos von der Leitung nur, solange Lunaxora offen ist.',
+  },
+  {
+    key: 'tester',
+    title: 'Tester-Chat',
+    text: 'Neue Nachrichten von anderen Testern und vom LUNAXORA-Team – auf iPhone und Android auch, wenn Lunaxora geschlossen ist.',
+  },
+  {
+    key: 'offers',
+    title: 'Angebote',
+    text: 'Sobald ein Kunde ein Angebot online annimmt, ablehnt oder widerruft – auf iPhone und Android auch, wenn Lunaxora geschlossen ist.',
+  },
   { key: 'appointments', title: 'Termine', text: 'Eine Stunde vorher (ganztägige morgens um 8).' },
   { key: 'invoices', title: 'Fällige Rechnungen', text: 'Am Tag, an dem eine Rechnung fällig wird – und am Tag danach, wenn sie noch offen ist.' },
-  { key: 'offers', title: 'Angebote', text: 'Sobald ein Kunde ein Angebot online annimmt oder ablehnt.' },
-  { key: 'team', title: 'Team', text: 'Neue Nachrichten in den Team-Chats, Urlaubsanträge, Krankmeldungen und Antworten darauf.' },
   { key: 'todos', title: 'To-dos für heute', text: 'Morgens um halb neun, wenn etwas ansteht.' },
   { key: 'goals', title: 'Ziele', text: 'Sonntagabends: wie weit du diese Woche gekommen bist.' },
   { key: 'motivation', title: 'Motivation', text: 'Ab und zu ein Impuls von Luna, der dich weiterbringt.' },
 ];
+
+export const PREVIEW_OPTION = {
+  title: 'Nachrichtentext in Mitteilungen zeigen',
+  text: 'Aus: Da steht nur „Neue Nachricht im Team-Chat“ bzw. „Neue Antwort auf ein Angebot“ – ohne Namen, Text und Nummer. Gut für den Sperrbildschirm.',
+};
 
 export type PlannedNotification = { id: string; kind: NotifyKind; title: string; body: string; at: Date };
 

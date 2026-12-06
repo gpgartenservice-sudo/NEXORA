@@ -57,5 +57,54 @@ test('AGB und Datenschutz der App: keine Browser-Version mehr, Stripe nur in der
   assert.match(ds, /Ein Abo schließt du in der Mac-App über Stripe ab/);
   // Website-Konto bleibt beschrieben
   assert.match(ds, /Dein LUNAXORA-Konto nutzt du auch auf lunaxora\.de/);
-  assert.match(ds, /Stand: 5\. Dezember 2026/);
+  assert.match(ds, /Stand: 6\. Dezember 2026/);
+});
+
+test('Datenschutz der App: Push direkt über Apple und Google (ohne Expo), Tester-Chat beschrieben', () => {
+  const ds = text(read('web-recht/datenschutz.html'));
+  assert.doesNotMatch(ds, /\bExpo\b|650 Industries|exp\.host/);
+  assert.match(ds, /Apple Push Notification service \(APNs\) der Apple Inc\./);
+  assert.match(ds, /Firebase Cloud Messaging \(FCM\) der Google Ireland Limited/);
+  assert.match(ds, /Nachrichtentext in Mitteilungen zeigen/);
+  assert.match(ds, /Vornamen und den ersten Buchstaben deines Nachnamens/);
+  assert.match(ds, /am 3\. März 2027/);
+  // Push nur für Chats und Angebote – Urlaub, Krank, Arbeitsplan, Aufgaben zeigt die App nur selbst
+  assert.match(ds, /Nur dafür gibt es Push-Mitteilungen\./);
+  assert.match(ds, /Urlaubsanträgen, Krankmeldungen, dem Arbeitsplan oder zugewiesenen Aufgaben, kommen nicht als Push-Mitteilung/);
+});
+
+test('Datenschutz der App: Abschnittsnummern bleiben stabil (Links von außen)', () => {
+  const html = read('web-recht/datenschutz.html');
+  const heads = [...html.matchAll(/<h2 id="s(\d+)">(\d+)\. ([^<]+)<\/h2>/g)].map((m) => [Number(m[1]), Number(m[2]), m[3]]);
+  // Nummern fortlaufend, Inhaltsverzeichnis passt
+  assert.deepEqual(heads.map(([id]) => id), heads.map((_, i) => i + 1));
+  assert.deepEqual(heads.map(([, n]) => n), heads.map((_, i) => i + 1));
+  const toc = [...html.matchAll(/<li><a href="#s(\d+)">/g)].map((m) => Number(m[1]));
+  assert.deepEqual(toc, heads.map(([id]) => id));
+  // Die Website verlinkt #s4 und #s19, die AGB nennen Abschnitt 7, die AVV Abschnitt 17,
+  // „Konto löschen“ in der App nennt „Datenschutz § 19“ – diese Nummern dürfen nicht wandern.
+  const title = (n) => heads.find(([id]) => id === n)?.[2] ?? '';
+  assert.equal(heads.length, 23);
+  assert.match(title(4), /^Konto, Anmeldung und Geräte/);
+  assert.match(title(6), /^Team-Funktionen/);
+  assert.match(title(7), /^Luna/);
+  assert.match(title(10), /^Push-Mitteilungen/);
+  assert.match(title(17), /^Empfänger im Überblick/);
+  assert.match(title(19), /^Speicherdauer und Löschung/);
+  assert.match(title(23), /^Änderungen/);
+  // Tester-Chat ist ein Unterabschnitt von 6 mit eigenem Anker, keine eigene Nummer
+  const s6 = html.slice(html.indexOf('<h2 id="s6">'), html.indexOf('<h2 id="s7">'));
+  assert.match(s6, /<h3 id="tester-chat">/);
+  assert.doesNotMatch(html, /<h2 id="s\d+">\d+\. Tester-Chat/);
+  assert.match(read('web-recht/avv.html'), /datenschutz\.html \(Abschnitt 17\)/);
+  assert.match(text(read('web-recht/agb.html')), /Datenschutzerklärung \(Abschnitt 7\)/);
+  assert.match(read('src/features/account/delete-account-screen.tsx'), /\(Datenschutz § 19\)/);
+});
+
+test('AVV Anlage 2: Apple und Google statt Expo', () => {
+  const avv = text(read('web-recht/avv.html'));
+  assert.doesNotMatch(avv, /\bExpo\b|650 Industries/);
+  assert.match(avv, /Apple Inc\., USA \(Apple Push Notification service\) Zustellung der Push-Mitteilungen aufs iPhone USA nur wenn Push-Mitteilungen erlaubt sind/);
+  assert.match(avv, /Google Ireland Limited, Irland, und Google LLC, USA \(Firebase Cloud Messaging\) Zustellung der Push-Mitteilungen auf Android/);
+  assert.match(avv, /Stand: 6\. Dezember 2026/);
 });

@@ -74,4 +74,12 @@ export async function notifyNow(title: string, body: string, data?: NotifyData):
   return true;
 }
 
+/** Kanäle gibt es nur auf Android (notify-platform.native.ts) */
+export async function ensureChannels(): Promise<void> {}
+
+/** Kaltstart über eine Mitteilung gibt es hier nicht – ein Klick kommt über onNotificationOpen */
+export async function takeLaunchNotification(): Promise<NotifyData | null> {
+  return null;
+}
+
 export const sendTest = notifyNow;

@@ -44,6 +44,9 @@ import { designActive } from '@/features/design/design-logic';
 import { useSwipeBack } from '@/features/navigation/edge-swipe';
 import { SIDEBAR_BREAKPOINT } from '@/features/navigation/nav-items';
 import { useScreenTop } from '@/features/navigation/use-screen-top';
+import { askNotifyPermissionOnce } from '@/features/notifications/notify-permission';
+import { clearOpenChat, setOpenChat as setOpenNotifyChat } from '@/features/notifications/open-chat';
+import { teamChatId } from '@/features/notifications/push-logic';
 import { playSound } from '@/features/sound/ui-sound';
 import { useHover } from '@/hooks/use-hover';
 import { supabase } from '@/lib/supabase';
@@ -374,13 +377,21 @@ function Chat({ chatKey, split = false }: { chatKey: ChatKey; split?: boolean })
     useCallback(() => {
       focused.current = true;
       setOpenChat(chatKey);
+      // auch für Push-Mitteilungen: für diesen Chat kein Banner, solange er offen ist
+      const notifyId = ws ? teamChatId(ws, chatKey) : null;
+      if (notifyId) setOpenNotifyChat(notifyId);
       readNow();
       return () => {
         focused.current = false;
         setOpenChat(null);
+        if (notifyId) clearOpenChat(notifyId);
       };
-    }, [setOpenChat, readNow, chatKey]),
+    }, [setOpenChat, readNow, chatKey, ws]),
   );
+  // Erster Chat auf dem Handy: einmal fragen, ob Lunaxora Mitteilungen schicken darf (neue Nachrichten)
+  useEffect(() => {
+    void askNotifyPermissionOnce();
+  }, []);
   // Zurück in der App (Mac-Fenster wieder vorn, Handy wieder offen): jetzt gelesen
   useEffect(() => {
     const back = () => {

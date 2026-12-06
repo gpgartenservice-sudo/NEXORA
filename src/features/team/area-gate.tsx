@@ -9,20 +9,25 @@ import { Card } from '@/components/ui/card';
 import { Colors, Spacing } from '@/constants/theme';
 import { usePlan } from '@/features/plan/plan-provider';
 import { hasTeamPlan } from '@/features/plan/plan-logic';
+import { useTesterChat } from '@/features/tester-chat/tester-chat-provider';
 
 import { AREA_LABEL, ROLE_LABEL, navArea, type Area } from './roles';
 import { useAccess } from './team-provider';
 
 /**
  * Welche Menüpunkte jemand sieht: Bereiche, die seine Rolle ausschaltet, verschwinden.
- * „Team“ (Chats, Arbeitsplan, Urlaub) gibt es mit Business/Teams oder als Teammitglied.
+ * „Team“ (Chats, Arbeitsplan, Urlaub) gibt es mit Business/Teams oder als Teammitglied,
+ * den „Tester-Chat“ nur für Tester und das LUNAXORA-Team.
  */
 export function useNavVisible(): (name: string) => boolean {
   const access = useAccess();
   const { info } = usePlan();
   const teamPlan = hasTeamPlan(info?.plan ?? 'free');
+  // Tester-Chat: nur Tester und das LUNAXORA-Team – unabhängig von Abo, Team und Rolle
+  const tester = useTesterChat().member;
   return useCallback(
     (name: string) => {
+      if (name === 'tester-chat') return tester;
       if (name === 'team') return access.inTeam || teamPlan;
       // Dokumente (ELSTER-Zertifikat, Verträge …): nur Inhaber und Mitgründer
       if (name === 'dokumente') return access.employer;
@@ -31,7 +36,7 @@ export function useNavVisible(): (name: string) => boolean {
       const area = navArea(name);
       return !area || access.can(area);
     },
-    [access, teamPlan],
+    [access, teamPlan, tester],
   );
 }
 

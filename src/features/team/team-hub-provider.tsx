@@ -1,10 +1,11 @@
-import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { useGoals } from '@/features/goals/goals-provider';
-import { notifyNow, onNotificationOpen } from '@/features/notifications/notify-platform';
+import { notifyNow } from '@/features/notifications/notify-platform';
 import { loadNotifyPrefs } from '@/features/notifications/notify-prefs';
+import { pushActive } from '@/features/notifications/push';
+import { chatNote } from '@/features/notifications/push-logic';
 import { playSound } from '@/features/sound/ui-sound';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/auth-provider';
@@ -34,6 +35,8 @@ import { useAccess, useTeam } from './team-provider';
  * ungelesene Chats (live über Supabase Realtime, sonst alle 30 Sekunden), offene
  * Urlaubsanträge (wer Personal verwaltet) und Antworten auf eigene Anträge.
  * Skript: 20261128090000_teams.sql (team_chats, team_chat_read, absences).
+ * Chat-Nachrichten meldet auf iPhone/Android mit Push der Server (auch bei geschlossener App) –
+ * dann hier keine eigene Mitteilung dafür. Antippen: NotificationTaps (notifications/push-registrar.tsx).
  */
 
 type Hub = {
@@ -162,19 +165,25 @@ export function TeamHubProvider({ children }: { children: ReactNode }) {
     if (first || !fresh.length) return;
     const prefs = await loadNotifyPrefs();
     if (!prefs.team) return;
+    // iPhone/Android mit Push: die Mitteilung kommt schon vom Server
+    if (await pushActive()) return;
     for (const c of fresh) {
       // Chat offen und man schaut gerade hin: keine Mitteilung
       if (c.chat === openChat.current && appInFront()) continue;
       const who = latest.current.nameOf(c.sender_id);
       const more = c.unread > 1 ? ` · ${c.unread} neue Nachrichten` : '';
-      // Gruppe: oben der Chat, darunter „Anna Berg: …“ – direkt: oben die Person
+      // Gruppe: oben der Chat, darunter „Anna Berg: …“ – direkt: oben die Person.
+      // „Nachrichtentext zeigen“ aus: nur „Neue Nachricht im Team-Chat“
       const direct = c.chat.startsWith('direkt:');
-      void notifyNow(direct ? `${who}${more}` : `${latest.current.chatName(c.chat)}${more}`, direct ? c.body : `${who}: ${c.body}`, {
-        kind: 'team',
-        chat: c.chat,
-      });
+      const note = chatNote(
+        prefs.preview,
+        'team',
+        direct ? `${who}${more}` : `${latest.current.chatName(c.chat)}${more}`,
+        direct ? c.body : `${who}: ${c.body}`,
+      );
+      void notifyNow(note.title, note.body, { kind: 'team', chat: c.chat, company: ws });
     }
-  }, [active, me]);
+  }, [active, me, ws]);
 
   const markRead = useCallback(
     async (key: ChatKey) => {
@@ -314,7 +323,7 @@ export function TeamHubProvider({ children }: { children: ReactNode }) {
     if (changed && !first) setAbsenceVersion((v) => v + 1);
     if (!notes.length) return;
     const prefs = await loadNotifyPrefs();
-    if (prefs.team) for (const n of notes) void notifyNow(n.title, n.body, { kind: 'team', tab: 'urlaub' });
+    if (prefs.team) for (const n of notes) void notifyNow(n.title, n.body, { kind: 'team', tab: 'urlaub', company: ws });
   }, [active, ws, hr, me]);
 
   // --- Fertige Wochenpläne (Skript 20261129090000_einsaetze.sql) -----------------
@@ -358,7 +367,7 @@ export function TeamHubProvider({ children }: { children: ReactNode }) {
     if (changed && !first) setPlanVersion((v) => v + 1);
     if (!notes.length) return;
     const prefs = await loadNotifyPrefs();
-    if (prefs.team) for (const n of notes) void notifyNow(n.title, n.body, { kind: 'team', tab: 'plan' });
+    if (prefs.team) for (const n of notes) void notifyNow(n.title, n.body, { kind: 'team', tab: 'plan', company: ws });
   }, [active, ws, me]);
 
   // --- To-dos von der Leitung (Skript 20261201090000_aufgaben_stunden.sql) ----------
@@ -418,22 +427,8 @@ export function TeamHubProvider({ children }: { children: ReactNode }) {
     if (changed && !first) void reloadTodos();
     if (!notes.length) return;
     const prefs = await loadNotifyPrefs();
-    if (prefs.team) for (const n of notes) void notifyNow(n.title, n.body, { kind: 'team', path: `/aufgaben/${n.id}` });
+    if (prefs.team) for (const n of notes) void notifyNow(n.title, n.body, { kind: 'team', path: `/aufgaben/${n.id}`, company: ws });
   }, [active, ws, me, reloadTodos]);
-
-  // Mitteilung angetippt/angeklickt: den Chat bzw. den Bereich im Team öffnen
-  useEffect(
-    () =>
-      onNotificationOpen((data) => {
-        if (data.kind !== 'team') return;
-        if (typeof data.path === 'string' && /^\/aufgaben\/[0-9a-f-]{36}$/.test(data.path))
-          router.push({ pathname: '/aufgaben/[id]', params: { id: data.path.slice('/aufgaben/'.length) } });
-        else if (isChatKey(data.chat)) router.push({ pathname: '/team/chat/[key]', params: { key: data.chat } });
-        else if (data.tab === 'urlaub' || data.tab === 'plan' || data.tab === 'stunden') router.push({ pathname: '/team', params: { tab: data.tab } });
-        else router.push('/team');
-      }),
-    [],
-  );
 
   useEffect(() => {
     if (!active) return;

@@ -60,6 +60,8 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261215090000_werbung_google_ads.sql` | Bereich Werbung – Google Ads verbinden: Werbekonto (Zugang verschlüsselt), Kampagnen und ihre Zahlen pro Tag (Abschnitt 27) |
 | `20261217090000_website_konto.sql` | Konto auf der Website: Sprache, Türchen des Adventskalenders, Stand der Tester-Anfrage; Konto gelöscht → Tester-Anfrage weg (Abschnitt 28) |
 | `20261218090000_tester_mac.sql` | Tester-Anfragen: Gerät **Mac** statt Browser (neue Anfragen nur iPhone, Android, Mac; alte Browser-Anfragen bleiben); danach `mail` neu deployen (Abschnitt 30) |
+| `20261219090000_push_mitteilungen.sql` | Echte Push-Mitteilungen direkt an Apple (APNs) und Google (FCM), ohne Expo: Geräte mit Schaltern, Warteschlange `push_outbox`, Push für Team-Chat und Angebote (löst den Expo-Push für Angebote aus `20261125090000_push_angebote.sql` ab, alte Expo-Kennzeichen werden ignoriert); danach Funktion `push` deployen (Abschnitt 31) |
+| `20261220090000_tester_chat.sql` | Tester-Chat für alle Tester + LUNAXORA-Team: Nachrichten, Moderation, Push, nach dem Start nur lesen, 30 Tage danach gelöscht; braucht das Skript davor, danach Admins eintragen (Abschnitt 32) |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
@@ -491,7 +493,9 @@ Vor dem Start Pflicht: Datenschutzerklärung der App, AGB, AV-Vertrag und der K�
 - **Registrierung:** Ohne Häkchen bei „Ich stimme den AGB und dem AV-Vertrag zu“ kein Konto. Fassung und Zeitpunkt
   stehen am Konto (Authentication → Users → User Metadata: `terms_version`, `terms_accepted_at`).
   Neue Fassung der Texte → `TERMS_VERSION` in `src/features/legal/legal-logic.ts` **und** in `js/konto.js` der Website
-  (Registrierung auf lunaxora.de, Abschnitt 28) hochsetzen. Stand 5. Dezember 2026: `2026-12-02` (AGB vom 2. Dezember 2026).
+  (Registrierung auf lunaxora.de, Abschnitt 28) hochsetzen. Stand 6. Dezember 2026: `2026-12-05` (AGB vom 5. Dezember 2026).
+  Die AVV vom 6. Dezember 2026 ändert nur Anlage 2 (Apple und Google statt Expo für Push, Abschnitt 31); für den Wechsel
+  von Unterauftragsverarbeitern gilt AVV § 9.
 - **App:** Profil → Rechtliches (Verträge hier kündigen, AGB, Datenschutz, AV-Vertrag, Impressum) und Profil → Abo
   („Verträge hier kündigen“).
 - **Widerrufsfunktion** (§ 356a BGB, seit 19.06.2026 Pflicht): dieselbe Seite mit `?widerrufen`
@@ -562,7 +566,9 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
 6. Konto über die Auth-Admin-API löschen. Den Rest löscht die Datenbank selbst (`on delete cascade`): Profil,
    Abo-Eintrag, Kontingent, Geräte, Push-Tokens, TikTok/Instagram, alle eigenen Firmen mit Kunden, Aufträgen,
    Rechnungen, Finanzen, Terminen, Kalender-Link, Logo, To-dos, Lager, Social und deren Teams – und von der Website
-   (Skript `20261217090000_website_konto.sql`) Sprache, Türchen und die Tester-Anfrage mit derselben E-Mail.
+   (Skript `20261217090000_website_konto.sql`) Sprache, Türchen und die Tester-Anfrage mit derselben E-Mail –
+   seit Abschnitt 31/32 außerdem die Push-Warteschlange und die eigenen Nachrichten im Tester-Chat samt Lesestand und
+   Stummschaltung (Antworten anderer darauf bleiben, nur ohne Zitat).
 
 **Was bleibt:**
 - **Unsere Rechnungen an den Kunden** liegen bei Stripe und bleiben dort (Aufbewahrungspflicht). Der Stripe-Kunde
@@ -722,6 +728,7 @@ Mit Abo läuft ein Konto auf einem iPhone und einem Mac gleichzeitig. Unter **Pr
 
 1. Skript [`migrations/20261210090000_geraet_abmelden.sql`](migrations/20261210090000_geraet_abmelden.sql) im SQL Editor ausführen (Voraussetzung: `20261124090000_zwei_geraete.sql`). Es legt die Spalte `account_devices.session_id`, die Tabelle `account_device_signouts` (RLS an, kein direkter Zugriff) und die Funktion `device_sign_out_other` an und ersetzt `device_claim`, `device_status` und `device_release`.
 2. Regeln (prüft die Datenbank): Abmelden darf nur ein Gerät, das selbst einen Platz hat – ein gesperrtes drittes Gerät kann niemanden abmelden. Die eigene Sitzung wird nie beendet. Die Sitzung des abgemeldeten Geräts wird zusätzlich beim Server beendet (`auth.sessions`); klappt das nicht, reicht die Prüfung in der App. Eine neue Anmeldung auf dem abgemeldeten Gerät (neue Sitzung) klappt ganz normal.
+3. Seit Abschnitt 31 (Skript `20261219090000_push_mitteilungen.sql`) löscht das Abmelden auch die **Push-Anmeldung** des abgemeldeten Geräts – es bekommt sofort keine Chat- und Angebots-Mitteilungen mehr, auch wenn es Lunaxora nicht mehr öffnet.
 
 ## 23. Wichtige Nummern (Dokumente → Nummern)
 
@@ -782,6 +789,8 @@ Skripte im SQL Editor, **in dieser Reihenfolge** (Voraussetzung: Abschnitt 25 so
 Alle Skripte dürfen mehrfach laufen (Skript 2 schaltet `LUNA-BETA` dabei wieder ab). **Läuft Skript 2 später nochmal, danach auch Skript 4 nochmal ausführen** – sonst nimmt die Datenbank bei neuen Anfragen wieder „browser“ statt „mac“ an. Befehle zum Nachsehen, Entscheiden und Löschen per SQL stehen oben in Skript 2.
 
 **Seit Abschnitt 28** gehen Tester-Anfragen nur noch mit einem LUNAXORA-Konto: angemeldet auf lunaxora.de/Tester/, mit der bestätigten E-Mail-Adresse des Kontos. Die Seite zeigt den Stand (offen, angenommen, abgelehnt); wird das Konto gelöscht, ist auch die Anfrage weg. Anfragen von vorher (ohne Konto) bleiben, wie sie sind.
+
+**Seit Abschnitt 32** sind alle Tester automatisch im **Tester-Chat** der App (nur das Apple-Demo-Konto `kontakt@lunaxora.de` nie).
 
 ## 27. Google Ads verbinden (Bereich Werbung)
 
@@ -1008,10 +1017,175 @@ Schritte 1 bis 3 direkt nacheinander und in dieser Reihenfolge: Zwischen 1 und 3
 4. Annehmen → die Mail an die Test-Adresse enthält die Zeile `Mac – für Macs mit Apple-Chip (M1 oder neuer): https://lunaxora.de/Tester/lunaxora-mac.dmg` mit dem Warnhinweis, aber nichts mehr zu `/Web/` oder „im Browser“.
 5. Test-Konto und Test-Anfrage wieder löschen: wie in Abschnitt 28, Schritt 8 (in der Mac-App → Warte-Seite → **Konto löschen**; die Tester-Anfrage geht mit).
 
+## 31. Push-Mitteilungen (iPhone + Android, auch bei geschlossener App)
+
+Bisher kamen Mitteilungen zum Team-Chat nur, solange Lunaxora offen war, und der Push für Antworten auf Angebote lief über den Expo-Push-Dienst (ohne Expo-Konto kam dort nie etwas an). Jetzt schickt der Server die Mitteilungen **direkt an Apple (APNs) und Google (FCM)** – ohne Expo, ohne Expo-Konto. Push gibt es **nur** für den **Team-Chat** (Alle im Team, Leitung, direkt), den **Tester-Chat** (Abschnitt 32) und **Antworten auf Angebote** (angenommen, abgelehnt, widerrufen). Urlaubsanträge, Krankmeldungen, Arbeitsplan und To-dos von der Leitung kommen weiter nur als Mitteilung der App selbst, solange sie läuft – dafür gibt es keinen Push vom Server.
+
+**Reihenfolge beim Einrichten:** erst das **SQL** (Schritt 1) → dann die **Funktion `push` und die Secrets** von Apple und Google (Schritte 2–4) → **erst danach neue App-Builds** verteilen (Schritt 5). Andersherum geht nichts kaputt (siehe „Sicherheitsnetz“), aber Push kommt erst an, wenn alles steht.
+
+So läuft es:
+1. Die App meldet das Gerät an – nach der Anmeldung, beim Zurückkommen in die App und bei jeder Änderung unter **Profil → Benachrichtigungen** (`push_register_device`): iPhone mit dem Apple-Kennzeichen (`apns`), Android mit dem Firebase-Kennzeichen (`fcm`), dazu die Gerätekennung der App (dieselbe wie unter Profil → Geräte) und die Schalter **Team-Chat**, **Tester-Chat**, **Angebote** und **„Nachrichtentext in Mitteilungen zeigen“**. Abmelden oder alle drei Schalter aus (der Schalter Tester-Chat zählt nur für Tester; alle anderen sehen ihn nicht) → das Gerät wird ausgetragen. **Wird ein Gerät unter Profil → Geräte von einem anderen Gerät aus abgemeldet** (Abschnitt 22), fliegt seine Push-Anmeldung ebenfalls raus – auch wenn das abgemeldete Handy Lunaxora nie wieder öffnet. Höchstens 10 Geräte je Konto (das älteste fliegt raus).
+2. Neue Chat-Nachricht oder Antwort auf ein Angebot → ein Trigger legt je Empfänger eine Zeile in `push_outbox` an und weckt die Funktion `push` (pg_net). Nie an den Absender selbst; im Team nur, wer den Chat sehen darf (Alle im Team: Inhaber + Team, Leitung: Inhaber + Mitgründer, direkt: nur die andere Person). Schreibt Luna für jemanden, zählt die Nachricht als seine.
+3. Die Funktion `push` schickt an Apple bzw. Google, hakt die Zeile ab und trägt beim Gerät ein, wann es zuletzt geklappt hat (`push_tokens.last_ok_at`). Zusätzlich weckt pg_cron sie jede Minute, falls noch etwas wartet (Job `lunaxora-push`), und räumt auf (verschickt: nach 1 Tag weg, sonst nach 2 Tagen).
+
+- **Texte:** Team-Chat oben „Alle im Team“ bzw. „Leitung“, darunter „Anna Berg: …“, direkt oben die Person; Tester-Chat „Tester-Chat“ / „Jonas M.: …“; Angebote „Angebot 2026-014 angenommen“ ohne Namen und Beträge. Nachrichten höchstens 200 Zeichen. Ist am Gerät „Nachrichtentext zeigen“ aus, kommt nur „LUNAXORA – Neue Nachricht im Team-Chat“ (bzw. „… im Tester-Chat“, „Neue Antwort auf ein Angebot“).
+- **Sicherheitsnetz – keine verlorenen Mitteilungen:** Ein Handy schaltet seine eigenen Mitteilungen zu Chats und Angeboten (die die App selbst zeigt, solange sie läuft) **erst ab, wenn der Server diesem Gerät mindestens einmal wirklich eine Push-Mitteilung zugestellt hat** – `push_register_device` antwortet dann mit `verified: true` (= `last_ok_at` dieses Geräts nicht älter als 30 Tage). Solange Apple-Schlüssel oder Firebase noch fehlen oder falsch sind, bleiben die Mitteilungen der App also an. **Apple und Firebase später einzurichten ist deshalb harmlos.** Einziger Nebeneffekt: Die allererste Push-Mitteilung auf einem Gerät kann doppelt kommen (Push + Mitteilung der App); ab dem nächsten Start der App (oder spätestens 30 Minuten später beim Zurückkommen in die App) gibt es nur noch den Push. Fällt Apple bzw. Google später aus (Schlüssel gelöscht oder abgelehnt, Firebase-API aus), setzt die Funktion `last_ok_at` dieser Geräte wieder zurück – dann zeigt die App ihre eigenen Mitteilungen wieder, bis Push erneut klappt.
+- **Kein Banner im offenen Chat:** Ist der Chat gerade offen, zeigt die App kein Banner. Antippen öffnet den Chat bzw. den Auftrag zum Angebot – gehört er zu einer anderen Firma, wechselt die App vorher dorthin (auch bei Angeboten).
+- **Erlaubnis:** Die App fragt beim ersten Öffnen eines Chats (Team oder Tester), sonst unter **Profil → Benachrichtigungen → Erlauben**. iOS zeigt die Frage nur einmal – danach nur noch in den iPhone-Einstellungen → Lunaxora → Mitteilungen.
+- **Mac-App:** kein Push. Mitteilungen wie bisher nur, solange die App läuft. Dasselbe gilt für Android-Builds ohne Firebase (Schritt 4).
+
+**1. Datenbank:** Skript [`migrations/20261219090000_push_mitteilungen.sql`](migrations/20261219090000_push_mitteilungen.sql) im SQL Editor ausführen (Voraussetzung: alle Skripte bis `20261218090000_tester_mac.sql`, vor allem `20261125090000_push_angebote.sql`, `20261128090000_teams.sql` und `20261203090000_widerruf_online.sql`). Darf mehrfach laufen. Es erweitert `push_tokens` (Spalten `provider`, `apns_env`, `notify_team`, `notify_tester`, `notify_offers`, `preview`, `device_id`, `last_ok_at`), legt die Warteschlange `push_outbox` an (RLS an, aus der App kein Zugriff; je Zeile auch, zu welcher Nachricht sie gehört und von wem sie ist – `source_id`, `sender_id`), dazu `push_register_device` (meldet `{"verified": …}` zurück), `nexora_push_enqueue`, `nexora_push_kick`, `push_claim`, `push_done`, den geteilten Speicher fürs Apple-Anmeldetoken (`push_provider_cache`, nur für die Funktion) und die Trigger für den Team-Chat. Wird eine Chat-Nachricht gelöscht, verschwinden ihre noch nicht verschickten Mitteilungen aus der Warteschlange (beim Tester-Chat auch, wenn jemand entfernt wird). Schreibt jemand mehr als 20 Team-Nachrichten in einer Minute, gehen für weitere keine Mitteilungen raus (die Nachrichten selbst schon).
+   **Damit ist der alte Expo-Weg abgelöst:** Das Skript ersetzt den Angebots-Push aus `20261125090000_push_angebote.sql` (dort ging es per `exp.host` an den Expo-Push-Dienst) – Antworten auf Angebote laufen jetzt auch über die Warteschlange und die Funktion `push`, mit der Firma im Push, damit Antippen in die richtige Firma wechselt. Alte Expo-Kennzeichen (`provider = 'expo'`) bleiben liegen und werden ignoriert. Prüfen:
+   ```sql
+   select proname from pg_proc where proname in ('push_register_device', 'nexora_push_enqueue', 'nexora_push_kick', 'push_claim', 'push_done');   -- 5 Zeilen
+   select column_name from information_schema.columns
+    where table_schema = 'public' and table_name = 'push_tokens' and column_name in ('device_id', 'last_ok_at');                                -- 2 Zeilen
+   select jobname, schedule from cron.job where jobname = 'lunaxora-push';                                                                     -- * * * * *
+   ```
+   Fehlt die Zeile mit dem Job: **Database → Extensions → pg_cron** einschalten und das Skript nochmal ausführen. Ohne den Job klappt Push trotzdem (der Trigger weckt die Funktion sofort) – nur ohne zweiten Versuch und ohne Aufräumen.
+
+**2. Funktion `push`:** Der Name muss **genau `push`** sein (klein; die Datenbank ruft `…/functions/v1/push` auf). Die Funktion hat **zwei Dateien**, `index.ts` und `logic.ts` – `index.ts` holt sich alles aus `./logic.ts`.
+- **Im Dashboard:** **Edge Functions → Deploy a new function → Via Editor** → Name `push`. Der Editor zeigt eine Datei `index.ts`: ihren Inhalt komplett durch [`functions/push/index.ts`](functions/push/index.ts) ersetzen. Dann im Editor eine **zweite Datei anlegen** (**Add file** bzw. **+** neben der Dateiliste) und sie **genau `logic.ts`** nennen – klein geschrieben, ohne Ordner, nicht `Logic.ts` oder `logic.tsx` – und den Inhalt von [`functions/push/logic.ts`](functions/push/logic.ts) hineinkopieren → **Deploy**. Fehlt die zweite Datei oder heißt sie anders, scheitert das Deploy mit einer Meldung wie „Module not found … logic.ts“. Bei späteren Änderungen immer **beide** Dateien ersetzen.
+- **Oder mit der Supabase-CLI** (lädt beide Dateien aus `supabase/functions/push/` und schaltet Verify JWT gleich aus): `npx supabase functions deploy push --no-verify-jwt --project-ref txifgiuxecaphmaucmdf`.
+- In den Einstellungen der Funktion **Verify JWT ausschalten** (Pflicht: die Datenbank weckt sie ohne Anmeldung; die Funktion verschickt nur, was schon in der Warteschlange steht).
+- **Prüfen** im Terminal: `curl -X POST https://txifgiuxecaphmaucmdf.supabase.co/functions/v1/push` → `{"ok":true}` (die Zahlen stehen unter **Edge Functions → push → Logs**). Im Browser öffnen zeigt `method_not_allowed` (GET) – das ist richtig so.
+
+**3. Apple (iPhone)** – braucht die Rolle Account Holder oder Admin im Apple-Developer-Team der GbR (`6K2MJVWZ7A`), also **Pascal**:
+1. [developer.apple.com/account](https://developer.apple.com/account) → **Certificates, Identifiers & Profiles → Identifiers** → `de.lunaxora.ios` → Haken bei **Push Notifications** → **Save**. Ein Zertifikat braucht es nicht – wir nehmen einen Schlüssel.
+2. **Keys → +** → Name z. B. „Lunaxora Push“ → Haken bei **Apple Push Notifications service (APNs)** → falls Apple nach der Umgebung fragt: **Sandbox & Production** (Team Scoped) → **Continue → Register → Download**. Die .p8-Datei gibt es **nur einmal** – sicher aufbewahren (Passwort-Manager), nie ins Repository oder in einen Chat. Die **Key ID** (10 Zeichen) notieren.
+3. **Edge Functions → Secrets:**
+
+| Name | Inhalt |
+| --- | --- |
+| `APNS_KEY_ID` | Key ID aus Schritt 2 |
+| `APNS_PRIVATE_KEY` | kompletter Inhalt der .p8-Datei, mit den Zeilen `-----BEGIN PRIVATE KEY-----` und `-----END PRIVATE KEY-----` (Zeilenumbrüche dürfen auch als `\n` geschrieben sein) |
+| `APNS_TEAM_ID` | optional, Standard `6K2MJVWZ7A` |
+| `APNS_BUNDLE_ID` | optional, Standard `de.lunaxora.ios` |
+
+4. **Profil:** Mit eingeschaltetem Push braucht der iPhone-Build ein Profil, das Push enthält. Mit automatischer Signierung in Xcode passiert das beim nächsten Build von selbst; ein von Hand angelegtes Profil unter **Profiles** neu erzeugen und laden.
+
+Umgebung: TestFlight und App Store schicken über **production**, ein Build direkt aus Xcode aufs iPhone über **sandbox**. Die Funktion versucht erst production, bei `BadDeviceToken` sandbox, und merkt sich je Gerät, was geklappt hat (`push_tokens.apns_env`). Das Anmelde-Token für Apple (aus dem .p8-Schlüssel) speichert die Funktion **geteilt in der Datenbank** und erneuert es nur selten – Apple erlaubt höchstens eine Erneuerung alle 20 Minuten.
+
+**4. Android (Firebase)** – jeder mit Google-Konto:
+1. [console.firebase.google.com](https://console.firebase.google.com) → **Projekt hinzufügen** (z. B. „Lunaxora“; Google Analytics ist nicht nötig) – oder dort das vorhandene Google-Cloud-Projekt wählen.
+2. **Projektübersicht → App hinzufügen → Android** → Paketname genau **`de.lunaxora.app`** (Android behält diese ID) → **App registrieren** → **`google-services.json` herunterladen** → in den Projektordner legen (neben `app.json`). `app.config.js` nimmt sie automatisch in den Android-Build, sobald sie da liegt; ohne Datei baut Android wie bisher, nur ohne Push. Die Datei ist kein Geheimnis (sie steckt in jeder APK), gehört aber trotzdem nicht an öffentliche Orte. Die übrigen Schritte des Firebase-Assistenten (SDK einbauen) überspringen – das erledigt `expo-notifications`.
+3. **Projekteinstellungen → Cloud Messaging:** **Firebase Cloud Messaging API (V1)** muss aktiviert sein (bei neuen Projekten Standard). Steht dort „deaktiviert“: in der [Google-Cloud-Konsole](https://console.cloud.google.com/apis/library/fcm.googleapis.com) dasselbe Projekt wählen → **Firebase Cloud Messaging API → Aktivieren**.
+4. **Projekteinstellungen → Dienstkonten → Neuen privaten Schlüssel generieren** → JSON-Datei. Den **ganzen Inhalt** als Secret **`FCM_SERVICE_ACCOUNT`** speichern. Diese Datei **ist** geheim: nie in die App, ins Repository oder in einen Chat – nach dem Eintragen am besten löschen.
+
+Fehlen die Apple- oder Google-Secrets, überspringt die Funktion diese Geräte still (eine Warnung im Log) – es staut sich nichts, und dank Sicherheitsnetz zeigen die Handys ihre eigenen Mitteilungen weiter.
+
+**5. Neue App-Builds** – **erst nach den Schritten 1–4** (Push braucht einen neuen nativen Build; Expo Go kann es nicht):
+- In `app.json` steckt jetzt das Plugin `expo-notifications` (iPhone: Fähigkeit Push Notifications / `aps-environment`; Android: Symbol, Farbe und Kanal für Mitteilungen). Die Ordner `ios/` und `android/` werden daraus erzeugt – vor dem Bauen neu erzeugen: `npx expo prebuild --clean` (dort nie von Hand etwas ändern).
+- **iPhone:** neuer Build → TestFlight. Erst dieser Build meldet sich bei Apple an.
+- **Android:** neue APK mit `google-services.json` im Projektordner bauen und als `Tester/lunaxora-beta.apk` hochladen.
+- **Mac-App:** für Push nichts zu tun. Für den Tester-Chat (Abschnitt 32) braucht sie trotzdem eine neue Version.
+- **Rechtstexte** (Stand 6. Dezember 2026) → `bash scripts/web-hochladen.sh recht`: `web-recht/datenschutz.html` beschreibt Push jetzt direkt über Apple und Google (statt Expo) in Abschnitt 10 und den Tester-Chat als Teil von Abschnitt 6 (Anker `#tester-chat`). Die Nummern der Abschnitte sind gleich geblieben – Links wie `datenschutz.html#s4` oder `#s19` von der Website stimmen weiter. `web-recht/avv.html` nennt in Anlage 2 Apple und Google statt Expo. Neue Unterauftragsverarbeiter kündigt der AV-Vertrag (§ 9) vier Wochen vorher per E-Mail oder in der App an – vor dem Start betrifft das nur Tester.
+
+**6. Testen** – zwei Konten im selben Team, z. B. du auf dem iPhone, ein Test-Konto in der Mac-App:
+1. Neuen Build auf dem iPhone öffnen, anmelden, den Team-Chat öffnen → „Lunaxora möchte dir Mitteilungen senden“ → **Erlauben**.
+2. Ist das Gerät angekommen? Im SQL Editor:
+   ```sql
+   select u.email, t.provider, t.platform, t.apns_env, t.device_id, t.last_ok_at,
+          t.notify_team, t.notify_tester, t.notify_offers, t.preview, t.updated_at
+     from public.push_tokens t join auth.users u on u.id = t.user_id
+    where t.provider in ('apns', 'fcm') order by t.updated_at desc;     -- apns / ios (Android: fcm / android), last_ok_at noch leer
+   ```
+3. Lunaxora auf dem iPhone **ganz schließen** (App-Umschalter, Lunaxora nach oben wegwischen) und das iPhone sperren.
+4. In der Mac-App im Chat „Alle im Team“ etwas schreiben → nach wenigen Sekunden kommt auf dem iPhone „Alle im Team – <Name>: …“. Antippen → der Chat öffnet sich. `apns_env` steht danach auf `production` (TestFlight) bzw. `sandbox` (Xcode), `last_ok_at` auf jetzt – ab der nächsten Anmeldung des Geräts zeigt das iPhone keine eigenen Chat-Mitteilungen mehr (Sicherheitsnetz).
+5. Profil → Benachrichtigungen → „Nachrichtentext in Mitteilungen zeigen“ aus → die nächste Nachricht kommt als „LUNAXORA – Neue Nachricht im Team-Chat“.
+6. Genauso: Tester-Chat (Abschnitt 32) und ein Angebot, das ein Kunde online annimmt.
+7. Abmelden testen: in der Mac-App **Profil → Geräte → iPhone abmelden** → die Zeile des iPhones in `push_tokens` ist weg, die nächste Chat-Nachricht kommt dort nicht mehr an.
+8. Kommt nichts: **Edge Functions → push → Logs** und die Warteschlange ansehen:
+   ```sql
+   select kind, count(*) filter (where sent_at is null) as offen,
+          count(*) filter (where sent_at is not null) as verschickt,
+          count(*) filter (where sent_at is null and attempts >= 5) as aufgegeben
+     from public.push_outbox group by kind;
+   select public.nexora_push_kick();   -- Funktion von Hand anstoßen
+   ```
+
+**Probleme** (Meldungen unter **Edge Functions → push → Logs**; Kennzeichen stehen dort nur mit den ersten 8 Zeichen, Nachrichtentexte nie):
+
+| Meldung | Lösung |
+|---|---|
+| `Missing authorization header` / `Invalid JWT` (401, nichts im Log) | **Verify JWT** der Funktion ausschalten (Schritt 2) |
+| Deploy scheitert mit `Module not found … logic.ts` | zweite Datei fehlt oder heißt anders: im Editor genau `logic.ts` anlegen (Schritt 2) |
+| `setup_missing` (500) | Skript aus Schritt 1 fehlt |
+| `APNS_KEY_ID / APNS_PRIVATE_KEY fehlen – iPhones übersprungen` | Apple-Secrets aus Schritt 3 fehlen oder sind falsch geschrieben |
+| `APNS_PRIVATE_KEY lässt sich nicht lesen` | den kompletten Inhalt der .p8-Datei eintragen, mit BEGIN- und END-Zeile |
+| Apple lehnt ab (InvalidProviderToken) | APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID und den Schlüssel prüfen: `APNS_KEY_ID` = Key ID genau dieses Schlüssels, `APNS_TEAM_ID` = `6K2MJVWZ7A`, `APNS_BUNDLE_ID` = `de.lunaxora.ios`. Hilft das nicht: Schlüssel widerrufen → neuen anlegen (Schritt 3) |
+| TooManyProviderTokenUpdates | kommt nicht mehr vor (Schlüssel wird geteilt gespeichert); falls doch: 20 Minuten warten |
+| `Apple lehnt ab (… TopicDisallowed)` / `BadTopic` | `APNS_BUNDLE_ID` muss `de.lunaxora.ios` sein, und am Identifier muss Push Notifications an sein |
+| `Apple-Sandbox lehnt ab … – ist der Schlüssel auch für Sandbox freigegeben?` | Schlüssel nur für Production angelegt. TestFlight geht trotzdem; für Builds direkt aus Xcode einen Schlüssel mit „Sandbox & Production“ anlegen |
+| `Gerät abcd1234… entfernt (Apple production 400 BadDeviceToken)` bzw. `… 410 Unregistered` | normal: Kennzeichen ungültig (App gelöscht, neu installiert, andere Umgebung). Das Gerät meldet sich beim nächsten Öffnen der App neu an |
+| `Apple (production) nicht erreichbar (HTTP/2?)` | Apple spricht nur HTTP/2. Einzeln: Netz, die Mitteilung wird bis zu 5-mal wiederholt. Dauerhaft: Supabase-Status prüfen und uns Bescheid geben |
+| `FCM_SERVICE_ACCOUNT fehlt – Android-Geräte übersprungen` | Secret aus Schritt 4 fehlt |
+| `FCM_SERVICE_ACCOUNT ist kein gültiges Dienstkonto-JSON` | die ganze JSON-Datei eintragen (beginnt mit `{"type": "service_account"`) |
+| Google lehnt ab (403) | in der Google-Cloud-Konsole die Firebase Cloud Messaging API einschalten (Schritt 4.3); das Dienstkonto muss aus demselben Firebase-Projekt sein wie `google-services.json` |
+| `Google-Anmeldung gescheitert` | `FCM_SERVICE_ACCOUNT` neu eintragen (ganze JSON-Datei, Schritt 4.4) |
+| `SENDER_ID_MISMATCH` | `google-services.json` (im Build) und `FCM_SERVICE_ACCOUNT` gehören zu verschiedenen Firebase-Projekten |
+| Android: keine Zeile `fcm` in `push_tokens` | Build ohne `google-services.json` (Firebase fehlt): Datei in den Projektordner, `npx expo prebuild --clean`, neu bauen. Bis dahin kommen Mitteilungen nur, solange Lunaxora offen ist |
+| iPhone: keine Zeile `apns` | Mitteilungen in den iPhone-Einstellungen → Lunaxora erlaubt? Alter Build ohne Push (Schritt 5)? Alle drei Schalter aus? |
+| Mitteilungen kommen doppelt | am Anfang normal (Sicherheitsnetz): bis Apple/Google dem Gerät einmal zugestellt haben und die App das erfährt (beim nächsten Start, spätestens 30 Minuten später beim Zurückkommen). Bleibt `last_ok_at` leer, kommt der Push nicht an – Logs prüfen |
+
+**Datenschutz:** Gespeichert werden je Gerät das Kennzeichen von Apple bzw. Google, iPhone oder Android, die Gerätekennung der App, die Apple-Umgebung, die Schalter, wann es sich zuletzt gemeldet hat und wann zuletzt eine Mitteilung zugestellt wurde – bis zum Abmelden (auch vom anderen Gerät aus), bis alle Schalter aus sind, bis zum Löschen des Kontos oder bis Apple/Google es für ungültig erklärt. Die Warteschlange (mit Empfänger und Text) leert sich nach spätestens 2 Tagen und ist für die App unsichtbar. Apple bzw. Google bekommen das Kennzeichen, Titel, Text und zufällige IDs (Firma, Chat, Angebot, Auftrag) – den Nachrichtentext nur, wenn „Nachrichtentext zeigen“ an ist. Steht in `web-recht/datenschutz.html`, Abschnitt 10.
+
+## 32. Tester-Chat (alle Tester und das LUNAXORA-Team)
+
+Ein gemeinsamer Gruppen-Chat in der App für **alle Tester und euch beide**: Menüpunkt **Tester-Chat** (nur für Mitglieder sichtbar, mit Zähler für ungelesene Nachrichten). Alle schreiben und antworten (mit Zitat), **Direktnachrichten zwischen Testern gibt es nicht**. Andere sehen nur **Vorname + ersten Buchstaben des Nachnamens** aus dem Namen im Profil („Jonas M.“) – nie E-Mail, Firmen- oder Geschäftsname; ohne Namen steht „Tester“ da. Eine Liste aller Mitglieder zeigt die App nicht. Admins haben das Abzeichen **„LUNAXORA-Team“**. Luna liest und schreibt dort nicht. Neue Nachrichten kommen als Push (Abschnitt 31, Schalter **Tester-Chat** unter Profil → Benachrichtigungen). Höchstens 8 Nachrichten pro Minute und Person, bis 2.000 Zeichen.
+
+**Wer drin ist** (automatisch, prüft die Datenbank):
+- wer einen **Tester-Code** eingelöst hat (`tester_redemptions`, Abschnitt 26),
+- wer **von Hand vorab freigeschaltet** ist (`launch_early_access`, Abschnitt 25),
+- wer eine **angenommene Tester-Anfrage** hat (`tester_requests`, Status `approved`) und mit derselben, **bestätigten** E-Mail-Adresse ein Konto hat,
+- die **Admins** aus `tester_chat_admins` – immer drin, lassen sich nicht stummschalten oder entfernen.
+
+**Nie drin:** das Demo-Konto für die Apple-Prüfung, **`kontakt@lunaxora.de`** – auch nicht, wenn es von Hand vorab freigeschaltet ist (`launch_early_access`). Es sieht den Menüpunkt nicht und bekommt keine Tester-Chat-Mitteilungen. Wer aus dem Chat entfernt wurde, sieht ihn ebenfalls nicht mehr.
+
+**Zeitplan** (hängt an `app_launch.launch_at`, Abschnitt 25):
+- **bis zum Start** (1. Februar 2027, 0 Uhr): alle schreiben;
+- **ab dem Start:** nur noch lesen – die App sagt das über dem Eingabefeld;
+- **30 Tage nach dem Start** (3. März 2027, 0 Uhr): Der Chat ist weg. Der pg_cron-Job `lunaxora-tester-chat` (täglich 3:30 Uhr UTC) löscht danach alle Nachrichten, Lesestände und Stummschaltungen. Wird der Start verschoben, wandern beide Termine mit.
+
+**Einrichten:**
+1. **Datenbank:** Skript [`migrations/20261220090000_tester_chat.sql`](migrations/20261220090000_tester_chat.sql) im SQL Editor ausführen – **nach** Abschnitt 31 (braucht die Push-Warteschlange) und den Skripten aus Abschnitt 25 und 26. Darf mehrfach laufen. Es legt `tester_messages`, `tester_chat_state` und `tester_chat_admins` an (RLS an; Nachrichten lesen und schreiben nur Mitglieder, alles andere nur über Funktionen), die Funktionen für die App (`tester_chat_state`, `tester_chat_people`, `tester_chat_read`, `tester_chat_delete`, `tester_chat_moderate`), den Push-Trigger, Realtime und den Löschjob. Prüfen:
+   ```sql
+   select proname from pg_proc where proname in ('tester_chat_state', 'tester_chat_people', 'tester_chat_read', 'tester_chat_delete', 'tester_chat_moderate');   -- 5 Zeilen
+   select jobname, schedule from cron.job where jobname = 'lunaxora-tester-chat';                                                                       -- 30 3 * * *
+   select * from public.nexora_tester_chat_window();      -- 2027-01-31 23:00:00+00 und 2027-03-02 23:00:00+00 (= 1.2. und 3.3., 0 Uhr deutscher Zeit)
+   select count(*) from public.nexora_tester_chat_members();   -- so viele sind drin (Admins + Tester)
+   select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'tester_messages';   -- 1
+   ```
+   Fehlt der Job: **Database → Extensions → pg_cron** einschalten und das Skript nochmal ausführen. Ohne Job sieht 30 Tage nach dem Start trotzdem niemand mehr etwas – gelöscht wird dann erst mit `select public.nexora_tester_chat_cleanup();` von Hand.
+2. **Admins eintragen:** [`website/tester-chat-admins.sql`](website/tester-chat-admins.sql) öffnen, `HIER-TOMS-EMAIL` und `HIER-PASCALS-EMAIL` durch die E-Mail-Adressen **eurer eigenen App-Konten** ersetzen (so, wie ihr euch in der App anmeldet) → im SQL Editor des App-Projekts ausführen. Die Abfrage darunter zeigt, wer Admin ist. **Nicht `kontakt@lunaxora.de`** – das ist das Demo-Konto für die Apple-Prüfung (das Skript überspringt es). Das Konto muss es schon geben.
+3. **App:** keine neue Server-Funktion. Den Menüpunkt bringen die neuen Builds aus Abschnitt 31 (iPhone, Android) und eine neue Mac-App (`npm run mac:dmg`, als `Tester/lunaxora-mac.dmg` hochladen, Abschnitt 30).
+4. **Datenschutz:** steht in `web-recht/datenschutz.html` als Teil von Abschnitt 6 („Tester-Chat in der Testphase“, Anker `#tester-chat`), Löschfristen in Abschnitt 19 – hochladen mit `bash scripts/web-hochladen.sh recht` (wie in Abschnitt 31).
+
+**Moderation in der App** (nur Admins): am Handy die Nachricht gedrückt halten, in der Mac-App mit der Maus darauf zeigen → **Nachricht löschen**, **24 h stummschalten**, **Stummschaltung aufheben**, **Aus dem Chat entfernen**. Eigene Nachrichten löschen darf jeder. Stummgeschaltete sehen über dem Eingabefeld, bis wann; Entfernte sehen den Chat gar nicht mehr (ihre alten Nachrichten bleiben, bis ein Admin sie löscht).
+
+**Im SQL Editor:**
+```sql
+-- letzte Nachrichten mit dem Namen, den alle sehen
+select m.created_at, public.nexora_tester_chat_name(m.sender_id) as name, m.body
+  from public.tester_messages m order by m.created_at desc limit 50;
+
+-- wer ist stummgeschaltet oder entfernt
+select u.email, s.muted_until, s.banned from public.tester_chat_state s
+  join auth.users u on u.id = s.user_id where s.banned or s.muted_until > now();
+
+-- jemanden wieder in den Chat holen (Entfernen rückgängig)
+update public.tester_chat_state set banned = false, updated_at = now()
+ where user_id = (select id from auth.users where lower(email) = lower('name@beispiel.de'));
+```
+
+**Testen:** mit einem Tester-Konto (z. B. Tester-Code eingelöst) und deinem Admin-Konto: beide sehen **Tester-Chat** im Menü; der Tester sieht dich als „Tom G.“ mit „LUNAXORA-Team“. Schreiben, antworten, eigene Nachricht löschen; als Admin den Tester 24 h stummschalten → er sieht den Hinweis und kann nicht schreiben → Stummschaltung aufheben. Ein Konto ohne Tester-Status sieht den Menüpunkt nicht. Push wie in Abschnitt 31, Schritt 6.
+
+**Konto löschen** (Abschnitt 18): eigene Nachrichten und Stand sind sofort weg; Antworten anderer darauf bleiben, nur ohne Zitat. Nichts am Chat hält das Löschen auf.
+
 ## Sicherheit
 
 - In der App steht nur der **Publishable Key** (`.env`). Der ist öffentlich und darf in die App.
-- **Niemals** in die App oder ins Repository: Datenbank-Passwort, `secret`- bzw. `service_role`-Key, Anthropic-API-Schlüssel (`sk-ant-…`), Groq-Schlüssel (`gsk_…`), Stripe-Secret-Key (`sk_live_…`/`sk_test_…`/`rk_…`) und Webhook-Secret (`whsec_…`), TikTok-Client-Secret, Instagram-App-Geheimcode und Google-Ads-Clientschlüssel (`GOOGLE_ADS_CLIENT_SECRET`) – diese Schlüssel nur als Supabase-Geheimnis.
+- **Niemals** in die App oder ins Repository: Datenbank-Passwort, `secret`- bzw. `service_role`-Key, Anthropic-API-Schlüssel (`sk-ant-…`), Groq-Schlüssel (`gsk_…`), Stripe-Secret-Key (`sk_live_…`/`sk_test_…`/`rk_…`) und Webhook-Secret (`whsec_…`), TikTok-Client-Secret, Instagram-App-Geheimcode, Google-Ads-Clientschlüssel (`GOOGLE_ADS_CLIENT_SECRET`), der APNs-Schlüssel von Apple (`.p8`, `APNS_PRIVATE_KEY`) und das Firebase-Dienstkonto (`FCM_SERVICE_ACCOUNT`) – diese Schlüssel nur als Supabase-Geheimnis. `google-services.json` ist kein Geheimnis (steckt in jeder Android-App), gehört aber nicht an öffentliche Orte.
 
 ## Missbrauch-Schutz (Sicherheitsprüfung vom 6. Dezember 2026)
 

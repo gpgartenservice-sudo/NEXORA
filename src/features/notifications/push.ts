@@ -1,8 +1,10 @@
+import type { NotifyPrefs } from './notify-logic';
+
 /**
- * Push-Mitteilungen vom Server gibt es nur auf dem iPhone (push.native.ts). Mac und Browser
- * melden Antworten auf Angebote selbst, solange Lunaxora offen ist (offer-reply-watcher.tsx).
+ * Push-Mitteilungen vom Server gibt es nur auf iPhone und Android (push.native.ts). Mac-App und
+ * Browser melden Chats und Antworten auf Angebote selbst, solange Lunaxora läuft.
  */
-export async function registerPush(): Promise<boolean> {
+export async function registerPush(_prefs?: NotifyPrefs): Promise<boolean> {
   return false;
 }
 
@@ -13,7 +15,12 @@ export function pushActive(): Promise<boolean> {
   return Promise.resolve(false);
 }
 
-/** Tippen auf eine Push-Mitteilung */
-export function onPushOpen(_open: (data: Record<string, unknown>) => void): () => void {
+/** Push an/aus hat sich geändert */
+export function onPushChange(_fn: (active: boolean) => void): () => void {
+  return () => {};
+}
+
+/** Neues Push-Kennzeichen */
+export function onPushTokenChange(_fn: () => void): () => void {
   return () => {};
 }

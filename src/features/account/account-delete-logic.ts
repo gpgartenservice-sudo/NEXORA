@@ -73,6 +73,7 @@ export function deletedItems(info: Pick<DeletionInfo, 'companies'> | null): stri
   return [
     `${firms} mit Kunden, Aufträgen, Angeboten, Rechnungen, Finanzen, Belegen, Terminen, Lager, To-dos und Social-Beiträgen.`,
     'Dein Profil, deine Anmeldung, Geräte, Push-Mitteilungen und der Kalender-Link.',
+    'Deine Nachrichten im Tester-Chat, falls du dort geschrieben hast.',
     'Verbindungen zu TikTok, Instagram und Google Ads.',
   ];
 }

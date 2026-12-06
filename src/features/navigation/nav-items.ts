@@ -8,6 +8,7 @@ import {
   House,
   ListChecks,
   Megaphone,
+  MessageCircleHeart,
   MessagesSquare,
   Route,
   Target,
@@ -37,6 +38,7 @@ export type NavItem = {
     | '/social'
     | '/werbung'
     | '/assistent'
+    | '/tester-chat'
     | '/profil'
     | '/mehr';
   label: string;
@@ -190,6 +192,14 @@ export const NAV_ITEMS: NavItem[] = [
     icon: NexyGlyph,
     description: 'Deine KI-Assistentin: beantwortet Fragen, legt Einträge an und erstellt PDFs – du bestätigst.',
     mobileTab: true,
+  },
+  {
+    // Nur für Tester und das LUNAXORA-Team (useNavVisible) – bis 30 Tage nach dem Start
+    name: 'tester-chat',
+    href: '/tester-chat',
+    label: 'Tester-Chat',
+    icon: MessageCircleHeart,
+    description: 'Austausch mit allen Testern und dem LUNAXORA-Team – bis zum Start.',
   },
   {
     name: 'profil',

@@ -1,9 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 
-import { DEFAULT_PREFS, type NotifyKind, type NotifyPrefs } from './notify-logic';
+import { DEFAULT_PREFS, type NotifyPrefKey, type NotifyPrefs } from './notify-logic';
 
-/** Welche Benachrichtigungen dieses Gerät bekommt (pro Gerät gespeichert) */
+/**
+ * Welche Benachrichtigungen dieses Gerät bekommt (pro Gerät gespeichert). Neue Schalter (z. B.
+ * Tester-Chat, Nachrichtentext zeigen) sind für alte Einstellungen automatisch an (DEFAULT_PREFS).
+ */
 const KEY = 'nexora.notify-prefs';
 const listeners = new Set<(p: NotifyPrefs) => void>();
 let cache: NotifyPrefs | null = null;
@@ -28,7 +31,7 @@ export function useNotifyPrefs() {
       listeners.delete(setPrefs);
     };
   }, []);
-  const set = useCallback(async (key: NotifyKind, value: boolean) => {
+  const set = useCallback(async (key: NotifyPrefKey, value: boolean) => {
     const next = { ...(await loadNotifyPrefs()), [key]: value };
     cache = next;
     listeners.forEach((l) => l(next));
