@@ -213,7 +213,9 @@ test('testerApprovalMail: Anleitung, Code als Ausweg, Pro bis 28. Februar 2027',
     /Registriere dich mit genau dieser E-Mail-Adresse \(erika@example\.com\) und bestätige sie mit dem Code aus unserer Bestätigungs-Mail – dann bist du sofort drin und hast Pro bis zum 28\. Februar 2027\. Hast du schon ein Konto mit dieser Adresse, reicht die Bestätigung\./,
   );
   assert.match(m.text, /Nimmst du eine andere E-Mail-Adresse, tippe auf der Warte-Seite auf „Ich bin Tester“ und gib diesen Code ein: LX-AB2C-D3EF/);
-  assert.match(m.text, /Antworte einfach auf diese E-Mail/);
+  assert.match(m.text, /im Menü den Tester-Chat/);
+  assert.match(m.text, /Profil → Benachrichtigungen die Mitteilungen ein/);
+  assert.match(m.text, /Schreib es in den Tester-Chat oder antworte einfach auf diese E-Mail/);
   assert.ok(m.text.endsWith(`Viele Grüße\nTom und Pascal von LUNAXORA\n${ADDRESS}`));
   // ohne Datum aus der Datenbank: Standard
   assert.match(testerApprovalMail({ name: 'Erika', email: 'e@x.de', code: 'LX-AAAA-BBBB', account: false }, null).text, /Pro bis zum 28\. Februar 2027/);
@@ -655,15 +657,16 @@ test('Entscheidung: TESTER_TESTFLIGHT_URL gesetzt / nicht gesetzt', async () => 
   assert.match(wrong.mails()[0].text, /schicken wir dir/);
 });
 
-test('Entscheidung: Konto gibt es schon (account=true) -> „öffne die App einfach neu“, kein Code', async () => {
+test('Entscheidung: Konto gibt es schon (account=true) -> herunterladen + anmelden, kein Code', async () => {
   const { decide, mails } = setup({ decided: { ...APPROVED, account: true } });
   assert.equal((await decide({})).status, 200);
   const t = mails()[0].text;
-  assert.match(t, /Dein Konto mit dieser E-Mail ist schon freigeschaltet – öffne die App einfach neu\./);
-  assert.match(t, /Pro hast du bis zum 28\. Februar 2027\./);
-  assert.match(t, /Auf einem anderen Gerät/);
+  assert.match(t, /Dein Konto mit dieser E-Mail ist schon freigeschaltet – Pro hast du bis zum 28\. Februar 2027\./);
+  assert.match(t, /Lade dir LUNAXORA herunter und melde dich mit genau dieser E-Mail-Adresse an\. Hast du die App schon, öffne sie einfach neu\./);
+  assert.doesNotMatch(t, /Auf einem anderen Gerät/);
   assert.doesNotMatch(t, /LX-AB2C-D3EF|Registriere dich/);
-  assert.ok(t.includes(`Auf einem anderen Gerät bekommst du LUNAXORA so:\n\n${[IPHONE_LATER, ...DEVICE_LINES].join('\n')}\n\n`), t);
+  assert.ok(t.includes(`So bekommst du LUNAXORA:\n\n${[IPHONE_LATER, ...DEVICE_LINES].join('\n')}\n\n`), t);
+  assert.match(t, /im Menü den Tester-Chat/);
   assertNoBrowserVersion(t);
 });
 

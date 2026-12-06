@@ -1378,15 +1378,15 @@ export type TesterApproval = {
 const hello = (name: string) => (oneLine(name) ? `Hallo ${clipChars(oneLine(name), 100)},` : 'Hallo,');
 const TESTER_SIGNATURE = ['Viele Grüße', 'Tom und Pascal von LUNAXORA', LUNAXORA_ADDRESS];
 
-/** Angenommen: Anleitung für iPhone, Android und Mac (mit den Schritten für die Warnung von macOS), persönlicher Code als Ausweg */
+/** Angenommen: Anleitung für iPhone, Android und Mac (mit den Schritten für die Warnung von macOS), Hinweis auf Tester-Chat + Mitteilungen, persönlicher Code als Ausweg */
 export function testerApprovalMail(a: TesterApproval, testflightUrl: string | null) {
   const until = longDayDe(a.pro_until);
   const lines = [hello(a.name), '', 'schön, dass du LUNAXORA vor dem Start testen willst – du bist dabei!', ''];
   if (a.account) {
     lines.push(
-      `Dein Konto mit dieser E-Mail ist schon freigeschaltet – öffne die App einfach neu. Pro hast du bis zum ${until}.`,
+      `Dein Konto mit dieser E-Mail ist schon freigeschaltet – Pro hast du bis zum ${until}. Lade dir LUNAXORA herunter und melde dich mit genau dieser E-Mail-Adresse an. Hast du die App schon, öffne sie einfach neu.`,
       '',
-      'Auf einem anderen Gerät bekommst du LUNAXORA so:',
+      'So bekommst du LUNAXORA:',
     );
   } else {
     lines.push('So bekommst du LUNAXORA:');
@@ -1409,7 +1409,14 @@ export function testerApprovalMail(a: TesterApproval, testflightUrl: string | nu
     if (a.code)
       lines.push('', `Nimmst du eine andere E-Mail-Adresse, tippe auf der Warte-Seite auf „Ich bin Tester“ und gib diesen Code ein: ${a.code}`);
   }
-  lines.push('', 'Fehler, Ideen, was dir fehlt? Antworte einfach auf diese E-Mail.', '', ...TESTER_SIGNATURE);
+  lines.push(
+    '',
+    'In der App findest du im Menü den Tester-Chat: Dort schreibst du mit allen Testern und direkt mit uns. Schalte unter Profil → Benachrichtigungen die Mitteilungen ein, damit du neue Nachrichten mitbekommst.',
+    '',
+    'Fehler, Ideen, was dir fehlt? Schreib es in den Tester-Chat oder antworte einfach auf diese E-Mail.',
+    '',
+    ...TESTER_SIGNATURE,
+  );
   return { fromName: 'LUNAXORA', subject: 'Du bist dabei: LUNAXORA vorab testen', text: lines.join('\n') };
 }
 
