@@ -42,7 +42,7 @@ import {
   yearTotals,
 } from '../finance/tax-logic';
 import { NOTE_KIND_LABEL, type Briefing, type CustomerNote } from '../crm/notes-logic';
-import { customerText, UNTRUSTED_NOTE } from './safety-logic';
+import { customerText, neutralize, UNTRUSTED_NOTE } from './safety-logic';
 
 type CustomerLike = { id: string; name: string; company: string | null };
 type OrderLike = OrderMoney & {
@@ -87,7 +87,7 @@ const groupForNexy = (g: GroupPerformance) => ({
 export function socialAnalysis(posts: PostLike[]) {
   const perf = postPerformance(posts);
   const row = (p: PostLike) => ({
-    titel: p.title,
+    titel: plainTitle(p.title),
     format: FORMATS.find((f) => f.key === p.format)?.label ?? p.format,
     plattformen: (p.platforms ?? []).map(platformLabel),
     aufrufe: p.views ?? 0,
@@ -149,6 +149,16 @@ export type ContextInput = {
 };
 
 const MAX_CHARS = 26000;
+
+/**
+ * Titel (Aufträge, Termine, To-dos, Ziele, Posts, Ausgaben) können auch Kollegen geschrieben haben:
+ * ohne nachgebaute Markierungen und ohne Zeilenumbrüche, damit daraus keine „neue Nachricht“ wird
+ * (Sicherheitsprüfung 6.12.2026). Andere Werte bleiben, wie sie sind.
+ */
+const plainTitle = (v: string) => neutralize(v);
+function withPlainTitle(entry: Record<string, unknown>): Record<string, unknown> {
+  return typeof entry.titel === 'string' ? { ...entry, titel: plainTitle(entry.titel) } : entry;
+}
 
 /** Felder mit Angaben von Kunden (Name, Anschrift) in fertigen Einträgen markieren */
 function markCustomerFields(entry: Record<string, unknown>, keys: string[]): Record<string, unknown> {
@@ -268,7 +278,7 @@ export function buildNexyContext({
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
       .slice(0, 40)
       .map((o) => ({
-        titel: o.title,
+        titel: plainTitle(o.title),
         kunde: customerText(customerName.get(o.customer_id)),
         preis: o.price,
         abrechnung: o.billing === 'monthly' ? 'monatlich' : 'einmalig',
@@ -313,12 +323,12 @@ export function buildNexyContext({
     },
     steuern: steuern(),
     // Kunde und Ort (oft die Anschrift aus dem Kundenformular) markiert
-    termine: upcoming.slice(0, 40).map((e) => markCustomerFields(e, ['kunde', 'ort'])),
-    aufgaben: todos.entries.slice(0, 30).map((t) => markCustomerFields(t, ['kunde'])),
+    termine: upcoming.slice(0, 40).map((e) => markCustomerFields(withPlainTitle(e), ['kunde', 'ort'])),
+    aufgaben: todos.entries.slice(0, 30).map((t) => markCustomerFields(withPlainTitle(t), ['kunde'])),
     aufgaben_offen_gesamt: todos.open,
-    ziele: goals.slice(0, 10),
-    ausgaben: expenseList,
-    posts: postList,
+    ziele: goals.slice(0, 10).map(withPlainTitle),
+    ausgaben: expenseList.map(withPlainTitle),
+    posts: postList.map(withPlainTitle),
     social: {
       ideen: statusCount('idea'),
       in_arbeit: statusCount('in_progress'),
@@ -327,12 +337,12 @@ export function buildNexyContext({
       diese_woche_geplant: posts
         .filter((p) => p.planned_for && dayKey(p.planned_for) >= weekStart && dayKey(p.planned_for) <= weekEnd)
         .slice(0, 10)
-        .map((p) => p.title),
+        .map((p) => plainTitle(p.title)),
       zuletzt_veroeffentlicht: posts
         .filter((p) => p.published_at)
         .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))
         .slice(0, 5)
-        .map((p) => ({ titel: p.title, aufrufe: p.views })),
+        .map((p) => ({ titel: plainTitle(p.title), aufrufe: p.views })),
       auswertung: socialAnalysis(posts),
       verbundene_konten: accounts.map((a) => ({
         plattform: a.platform === 'tiktok' ? 'TikTok' : a.platform === 'instagram' ? 'Instagram' : a.platform,
@@ -370,7 +380,7 @@ export function nexyCustomerFiles(
   return files.map((f) => ({
     kunde: customerText(f.name),
     ...(f.briefing.important ? { wichtig_zu_wissen: customerText(cut(f.briefing.important, 600)) } : {}),
-    ...(f.briefing.next ? { naechster_termin: `${f.briefing.next.when} – ${f.briefing.next.title}` } : {}),
+    ...(f.briefing.next ? { naechster_termin: `${f.briefing.next.when} – ${plainTitle(f.briefing.next.title)}` } : {}),
     briefing: f.briefing.lines.map((l) => l.text),
     gespraechstipps: f.briefing.tips,
     verlauf: f.history.slice(0, 5).map((n) => ({

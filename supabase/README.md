@@ -1012,3 +1012,33 @@ Schritte 1 bis 3 direkt nacheinander und in dieser Reihenfolge: Zwischen 1 und 3
 
 - In der App steht nur der **Publishable Key** (`.env`). Der ist öffentlich und darf in die App.
 - **Niemals** in die App oder ins Repository: Datenbank-Passwort, `secret`- bzw. `service_role`-Key, Anthropic-API-Schlüssel (`sk-ant-…`), Groq-Schlüssel (`gsk_…`), Stripe-Secret-Key (`sk_live_…`/`sk_test_…`/`rk_…`) und Webhook-Secret (`whsec_…`), TikTok-Client-Secret, Instagram-App-Geheimcode und Google-Ads-Clientschlüssel (`GOOGLE_ADS_CLIENT_SECRET`) – diese Schlüssel nur als Supabase-Geheimnis.
+
+## Missbrauch-Schutz (Sicherheitsprüfung vom 6. Dezember 2026)
+
+Die Prüfung hat keine echte XSS- oder SQL-Lücke gefunden, aber Wege, unsere echte Absender-Adresse und Luna zu missbrauchen. Das ist jetzt zu:
+
+**1. Skript ausführen:** [`migrations/20261221090000_missbrauch.sql`](migrations/20261221090000_missbrauch.sql) im SQL Editor des App-Projekts (darf mehrfach laufen).
+- `/kuendigen/` (ohne Anmeldung, § 312k BGB): pro E-Mail-Adresse höchstens 3 je Stunde und 5 je Tag. Die Grenze für alle (60 je Stunde) zählt nur noch Adressen **ohne** LUNAXORA-Konto. Darüber wird die Kündigung gespeichert (`suppressed = true`), aber ohne Mail; die Seite sieht dieselbe Antwort. Echte Kunden lassen sich so nicht mehr aussperren.
+- Tester-Anfragen: die 40 je Stunde zählen nur noch Anfragen ohne IP, dazu eine Notbremse von 200 je Stunde.
+
+**2. Funktion `mail` neu einspielen** (Edge Functions → mail → Code → Inhalt von [`functions/mail/index.ts`](functions/mail/index.ts) komplett ersetzen → Deploy):
+- Absendername kommt nur noch aus den **Firmendaten** (Firmenname, sonst Inhaber) mit „über LUNAXORA“, z. B. „GP Gartenservice über LUNAXORA“. Ohne Namen: Fehler `missing_company_name`. Namen mit „LUNAXORA“ nur für Konten mit @lunaxora.de (`company_name_reserved`).
+- Antwort-an: E-Mail aus den Firmendaten, sonst die des Kontos. `from_name` und `reply_to` aus der App zählen nicht mehr.
+- Unter jeder Mail eines Nutzers steht „Diese E-Mail hat … über LUNAXORA verschickt.“ Der Datenschutz-Link hat einen festen Betreff ohne Namen und den Hinweis „Sie kennen … nicht? Dann ignorieren Sie diese E-Mail.“
+- Nur mit **bestätigter E-Mail-Adresse** (`email_not_confirmed`) und nur, wenn die App für das Konto offen ist (**Startsperre**, `not_launched`).
+- Bremse: bezahlte Abos 20 je Stunde / 100 je Tag; Testphase und Datenschutz-Link im Gratis-Abo 3 / 10.
+- Kündigungsbestätigung: Name und Firma einzeilig, Links und E-Mail-Adressen werden zu „[Link entfernt]“, der Grund steht als Zitat („> “) unter den festen Zeilen. Gibt es zur Adresse **kein Konto**, steht kein Text aus dem Formular in der Mail.
+
+**3. Funktion `assistant` neu einspielen** (genauso mit [`functions/assistant/index.ts`](functions/assistant/index.ts)):
+- Startsperre auch für Luna (`not_launched`).
+- `</daten>` in Namen oder Titeln schließt die Daten-Klammer nicht mehr.
+
+**4. App (kommt mit dem nächsten Build):** CSV-Exporte ohne Excel-Formeln (`src/lib/csv.ts`), Luna markiert Namen von Kollegen als fremd und fragt bei „Ausführung erledigt“ und „Angebot angenommen“ nach, verständliche Fehlertexte für die neuen Fehler der Funktion `mail`.
+
+**5. Website:** `/Plan/` hält die Admin-Sitzung nur noch im Tab (sessionStorage) und füllt die E-Mail nicht mehr vor (neu gebaut mit `build_plan.py`); `js/konto.js` ohne die Zugangsdaten des lokalen Test-Mocks; Schutz-Header im Hauptordner (`.htaccess`). Dateien: `~/Downloads/lunaxora-upload-missbrauch/`.
+
+Prüfen nach dem Einspielen:
+```sql
+select count(*) filter (where suppressed) as unterdrueckt, count(*) as alle
+  from public.contract_cancellations where received_at > now() - interval '1 day';
+```

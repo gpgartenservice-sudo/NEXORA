@@ -4,7 +4,7 @@ import { proRequiredText } from '@/features/plan/plan-logic';
 import { showPlanWall } from '@/features/plan/plan-wall';
 import { supabase } from '@/lib/supabase';
 
-import { splitRecipients } from './mail-logic';
+import { mailErrorText, splitRecipients } from './mail-logic';
 import { bytesToBase64 } from './offer-link';
 
 export type MailKind = 'offer' | 'invoice' | 'reminder' | 'review' | 'other';
@@ -81,10 +81,12 @@ async function mailError(error: unknown): Promise<MailResult> {
     const res = error.context as Response;
     let code: string | undefined;
     let detail: string | undefined;
+    let limit: number | undefined;
     try {
       const b = await res.json();
       code = b?.error;
       detail = typeof b?.detail === 'string' ? b.detail : undefined;
+      limit = typeof b?.limit === 'number' && b.limit > 0 ? b.limit : undefined;
     } catch {
       // keine JSON-Antwort
     }
@@ -156,9 +158,8 @@ async function mailError(error: unknown): Promise<MailResult> {
       showPlanWall({ feature: 'direct_mail' });
       return { error: proRequiredText('direct_mail') };
     }
-    if (code === 'too_many_this_hour')
-      return { error: 'Du hast in der letzten Stunde schon 20 E-Mails verschickt. Bitte später noch einmal.' };
-    if (code === 'too_many_today') return { error: 'Für heute ist die Grenze von 100 E-Mails erreicht.' };
+    const known = mailErrorText(code, limit);
+    if (known) return { error: known };
     if (code === 'rate_limited')
       return { error: 'Der E-Mail-Dienst bremst gerade. Versuch es in einer Minute noch einmal.' };
     if (code === 'invalid_to' || code === 'missing_to')

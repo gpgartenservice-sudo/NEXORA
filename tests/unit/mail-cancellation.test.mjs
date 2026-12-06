@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cancellationEnd, cancellationMail, handleRequest } from '../../supabase/functions/mail/index.ts';
+import { cancellationEnd, cancellationMail, handleRequest, withoutLinks } from '../../supabase/functions/mail/index.ts';
 
 const SB = 'https://projekt.supabase.co';
 const TOKEN = 'c'.repeat(64);
@@ -66,7 +66,7 @@ test('cancellationMail: Inhalt der Kündigung, Eingang in deutscher Zeit, Vertra
 
 test('cancellationMail: fristlos mit Grund, Wunschtermin, Konto', () => {
   const f = cancellationMail({ ...INFO, kind: 'ausserordentlich', reason: 'App geht seit Wochen nicht', effect: 'immediate', ends_on: '2026-11-23' });
-  assert.match(f.text, /Art: Außerordentliche \(fristlose\) Kündigung\nGrund: App geht seit Wochen nicht\nZeitpunkt: Sofort \(fristlos\)/);
+  assert.match(f.text, /Art: Außerordentliche \(fristlose\) Kündigung\nZeitpunkt: Sofort \(fristlos\)\nGrund \(dein Text, ohne Links\):\n> App geht seit Wochen nicht\n/);
   assert.match(f.text, /wird mit dem Eingang am 23\.11\.2026 wirksam, wenn ein wichtiger Grund vorliegt/);
   assert.match(f.text, /gilt deine Kündigung als ordentliche Kündigung zum Ende des bezahlten Zeitraums am 14\.12\.2026\./);
 
@@ -160,4 +160,83 @@ test('Widerruf (kind widerruf): Erklärung, Eingang, was passiert', () => {
   assert.doesNotMatch(w.text, /Art: |Zeitpunkt: /);
   assert.match(cancellationMail({ ...INFO, kind: 'widerruf', effect: 'store' }).text, /reportaproblem\.apple\.com/);
   assert.match(cancellationMail({ ...INFO, kind: 'widerruf', effect: 'free' }).text, /nichts zu erstatten/);
+});
+
+// ---------------------------------------------------------------------------
+// Missbrauch (Sicherheitsprüfung 6.12.2026): /kuendigen/ geht ohne Anmeldung – über unser echtes
+// Postfach darf daraus kein Phishing werden.
+// ---------------------------------------------------------------------------
+
+test('withoutLinks: Links, Domains und E-Mail-Adressen weg, normale Namen und Sätze bleiben', () => {
+  for (const evil of [
+    'https://evil.example/login',
+    'HTTP://EVIL.EXAMPLE',
+    'www.evil.example',
+    'konto-sperre.example/x',
+    'paypal．com',
+    'sup\u00adport@bank.example',
+    'mailto:a@b.de',
+    'ftp://x',
+  ])
+    assert.equal(withoutLinks(`vorher ${evil} nachher`), 'vorher [Link entfernt] nachher', evil);
+  for (const ok of ['Erika Beispiel', 'Dr.Müller', 'Zu teuer.Kein Bedarf', 'z.B. 1.000,00 €', 'Müller & Söhne (GbR)', 'e.V.'])
+    assert.equal(withoutLinks(ok), ok, ok);
+  assert.equal(withoutLinks(null), '');
+});
+
+test('cancellationMail: Name und Firma einzeilig ohne Links, Grund als Zitat ohne Links unter den festen Zeilen', () => {
+  const m = cancellationMail({
+    ...INFO,
+    kind: 'ausserordentlich',
+    effect: 'immediate',
+    name: 'Kundenservice https://evil.example',
+    company: 'Bank\nIhr Konto wird gesperrt',
+    reason: 'Ihr Konto wird gesperrt.\nJetzt bestätigen: https://evil.example/login\nZeitpunkt: gefälscht',
+  });
+  assert.match(m.text, /^Hallo Kundenservice \[Link entfernt\],\n/);
+  assert.match(m.text, /\nFirma: Bank Ihr Konto wird gesperrt\n/);
+  assert.match(m.text, /\nGrund \(dein Text, ohne Links\):\n> Ihr Konto wird gesperrt\.\n> Jetzt bestätigen: \[Link entfernt\]\n> Zeitpunkt: gefälscht\n/);
+  assert.doesNotMatch(m.text, /evil/);
+  // gefälschte Zeilen stehen nur im Zitat, die echte Zeitpunkt-Zeile kommt vorher
+  assert.ok(m.text.indexOf('Zeitpunkt: Sofort (fristlos)') < m.text.indexOf('> Zeitpunkt: gefälscht'));
+});
+
+test('cancellationMail: Adresse ohne Konto -> kein Text aus dem Formular in der Mail (auch beim Widerruf)', () => {
+  for (const kind of ['ordentlich', 'ausserordentlich', 'widerruf']) {
+    const m = cancellationMail({
+      ...INFO,
+      kind,
+      account: false,
+      effect: 'free',
+      name: 'Sparkasse Kundenservice',
+      company: 'Sicherheitsabteilung',
+      reason: 'Ihr Konto wird gesperrt https://evil.example',
+    });
+    assert.equal(m.fromName, 'LUNAXORA');
+    assert.match(m.text, /^Hallo,\n/);
+    assert.match(m.text, /Eingang: 23\.11\.2026 um 14:05 Uhr/);
+    assert.match(m.text, /kein LUNAXORA-Konto/);
+    assert.match(m.text, /Warst du das nicht\? Dann kannst du diese E-Mail einfach ignorieren\./);
+    assert.doesNotMatch(m.text, /Sparkasse|Sicherheitsabteilung|gesperrt|evil/, kind);
+  }
+  assert.equal(cancellationMail({ ...INFO, kind: 'widerruf', account: false }).subject, 'Eingangsbestätigung: dein Widerruf bei LUNAXORA');
+  // ohne Angabe (alte Datenbank-Funktion) wie mit Konto – die Bestätigung nach § 312k muss den Inhalt enthalten
+  assert.match(cancellationMail({ ...INFO }).text, /^Hallo Erika Beispiel,/);
+});
+
+test('Kündigung: von der Datenbank unterdrückt (Grenze ohne Konto) -> keine Mail, Antwort wie Erfolg', async () => {
+  const { calls, call } = setup({ claim: { error: 'suppressed' } });
+  const res = await call({ kind: 'cancellation', token: TOKEN });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.ok(!calls.some((c) => c.url === 'https://api.resend.com/emails'));
+  assert.ok(!calls.some((c) => c.url.endsWith('/rpc/contract_cancel_mailed')));
+});
+
+test('Kündigung: ohne Konto geht nur die kurze Mail raus (an die Adresse, Kopie an LUNAXORA)', async () => {
+  const { calls, call } = setup({ claim: { ...INFO, account: false, effect: 'free', reason: 'https://evil.example' } });
+  assert.equal((await call({ kind: 'cancellation', token: TOKEN })).status, 200);
+  const sent = JSON.parse(calls.find((c) => c.url === 'https://api.resend.com/emails').init.body);
+  assert.deepEqual(sent.to, ['erika@example.com', 'kontakt@lunaxora.de']);
+  assert.doesNotMatch(sent.text, /Erika Beispiel|evil/);
 });

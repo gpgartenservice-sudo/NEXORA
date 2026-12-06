@@ -53,9 +53,11 @@ export function needsConfirmation(p: Proposal): boolean {
       return c.name !== null || c.company !== null || c.phone !== null || c.email !== null || c.address !== null;
     }
     case 'order_change': {
-      // stornieren, abschließen (zählt als Einnahme), Rabatt, Auftragsausgaben
+      // stornieren, abschließen (zählt als Einnahme), Angebot angenommen, Rabatt, Auftragsausgaben
       const c = p.data;
-      return c.cancelled !== null || c.completed !== null || c.discount_percent !== null || c.expenses !== null;
+      return (
+        c.cancelled !== null || c.completed !== null || c.offer_accepted !== null || c.discount_percent !== null || c.expenses !== null
+      );
     }
     case 'expense_change': {
       // löschen oder Beträge/Zeiträume ändern – Titel, Kategorie, Notiz gehen ohne
@@ -66,8 +68,10 @@ export function needsConfirmation(p: Proposal): boolean {
       // löschen oder als veröffentlicht eintragen
       return p.data.remove || p.data.published !== null || p.data.published_at !== null;
     case 'goal_change':
-    case 'appointment_change':
       return p.data.remove;
+    case 'appointment_change':
+      // „Ausführung erledigt“ schließt den Auftrag ab (zählt als Einnahme) – wie order_change completed
+      return p.data.remove || (p.event.kind === 'execution' && p.data.done !== null);
     case 'todo':
       // To-do für jemanden im Team = Auftrag an eine andere Person
       return !!p.assignee;

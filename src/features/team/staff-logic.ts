@@ -2,6 +2,7 @@
  * Arbeitsplan, Abwesenheiten und Team-Chats – reine Logik (ohne App/Netz, mit Unit-Tests).
  * Daten: Tabellen work_shifts, absences, team_messages (Skript 20261128090000_teams.sql).
  */
+import { csvTable } from '../../lib/csv';
 
 export type Shift = {
   id: string;
@@ -287,10 +288,6 @@ export function hoursSuggestion(rows: Pick<WorkHours, 'member_id' | 'day' | 'sta
 
 /** Stunden als CSV für Excel/Lohnbüro (Semikolon, Komma, UTF-8 mit BOM – wie der Steuer-Export) */
 export function hoursCsv(rows: WorkHours[], nameOf: (id: string) => string): string {
-  const cell = (v: string) => {
-    const t = v.replace(/\r?\n/g, ' ');
-    return /[";]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-  };
   const head = ['Name', 'Datum', 'Beginn', 'Ende', 'Pause (Min.)', 'Stunden', 'Notiz'];
   const lines = [...rows]
     .sort(
@@ -308,7 +305,8 @@ export function hoursCsv(rows: WorkHours[], nameOf: (id: string) => string): str
       (Math.round((r.minutes / 60) * 100) / 100).toFixed(2).replace('.', ','),
       r.note ?? '',
     ]);
-  return '\uFEFF' + [head, ...lines].map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
+  // Namen und Notizen schreiben Mitarbeiter selbst: Zellen ohne Excel-Formeln (src/lib/csv.ts)
+  return csvTable([head, ...lines]);
 }
 
 /** Vorlagen für schnelles Eintragen */

@@ -33,12 +33,28 @@ const ACCEPT = {
 };
 
 function setup(o = {}) {
-  const opt = { plan: 'pro', may: true, docs: [{ id: DOC }], log: [], logStatus: 201, mail: 200, claim: ACCEPT, service: 'sb_secret_test', ...o };
+  const opt = {
+    plan: 'pro',
+    may: true,
+    docs: [{ id: DOC }],
+    log: [],
+    logStatus: 201,
+    mail: 200,
+    claim: ACCEPT,
+    service: 'sb_secret_test',
+    user: { id: 'u1', email: 'nutzer@example.de', email_confirmed_at: '2026-11-01T10:00:00Z' },
+    launch: { open: true },
+    biz: [{ company_name: 'GP Gartenservice', owner_name: 'Tom', email: 'info@gp-garten.example' }],
+    ...o,
+  };
   const calls = [];
   const fetch = async (url, init = {}) => {
     const u = String(url);
     calls.push({ url: u, init, method: init.method ?? 'GET' });
-    if (u === `${SB}/auth/v1/user`) return Response.json({ id: 'u1', email: 'nutzer@example.de' });
+    if (u === `${SB}/auth/v1/user`) return Response.json(opt.user);
+    if (u === `${SB}/rest/v1/rpc/launch_status`)
+      return typeof opt.launch === 'number' ? Response.json({ message: 'x' }, { status: opt.launch }) : Response.json(opt.launch);
+    if (u.startsWith(`${SB}/rest/v1/business_settings?`)) return Response.json(opt.biz);
     if (u === `${SB}/rest/v1/rpc/nexora_workspace`) return Response.json(COMPANY);
     if (u === `${SB}/rest/v1/rpc/nexora_may`) return Response.json(opt.may);
     if (u === `${SB}/rest/v1/rpc/my_plan`) return Response.json({ plan: opt.plan });
@@ -125,13 +141,67 @@ test('Versand: ohne Recht „Dokumente“ im Team -> 403', async () => {
 
 test('Versand: Gratis nein, Testphase mit kleiner Bremse, Pro mit großer', async () => {
   assert.equal((await setup({ plan: 'free' }).call(OFFER)).status, 402);
-  const five = Array.from({ length: 5 }, () => ({ created_at: '2026-11-23T13:30:00Z' }));
-  const trial = await setup({ plan: 'trial', log: five }).call(OFFER);
+  const three = Array.from({ length: 3 }, () => ({ created_at: '2026-11-23T13:30:00Z' }));
+  const trial = await setup({ plan: 'trial', log: three }).call(OFFER);
   assert.equal(trial.status, 429);
-  assert.deepEqual(await trial.json(), { error: 'too_many_this_hour', trial: true });
-  assert.equal((await setup({ plan: 'pro', log: five }).call(OFFER)).status, 200);
-  const twenty = Array.from({ length: 20 }, () => ({ created_at: '2026-11-23T02:00:00Z' }));
-  assert.equal((await (await setup({ plan: 'trial', log: twenty }).call(OFFER)).json()).error, 'too_many_today');
+  assert.deepEqual(await trial.json(), { error: 'too_many_this_hour', trial: true, limit: 3 });
+  assert.equal((await setup({ plan: 'pro', log: three }).call(OFFER)).status, 200);
+  const ten = Array.from({ length: 10 }, () => ({ created_at: '2026-11-23T02:00:00Z' }));
+  assert.deepEqual(await (await setup({ plan: 'trial', log: ten }).call(OFFER)).json(), { error: 'too_many_today', trial: true, limit: 10 });
+  const twenty = Array.from({ length: 20 }, () => ({ created_at: '2026-11-23T13:30:00Z' }));
+  assert.deepEqual(await (await setup({ plan: 'pro', log: twenty }).call(OFFER)).json(), { error: 'too_many_this_hour', trial: false, limit: 20 });
+});
+
+test('Versand: Absender und Antwort-an nur vom Server, Hinweis unter dem Text (gegen Phishing über unsere Adresse)', async () => {
+  const { calls, call } = setup();
+  const res = await call({ ...OFFER, from_name: 'Sparkasse Kundenservice', reply_to: 'angreifer@example.de', text: 'Ihr Konto wird gesperrt.' });
+  assert.equal(res.status, 200);
+  const sent = JSON.parse(mailCall(calls).init.body);
+  assert.equal(sent.from, 'GP Gartenservice über LUNAXORA <emails@lunaxora.de>');
+  assert.equal(sent.reply_to, 'info@gp-garten.example');
+  assert.equal(sent.text, 'Ihr Konto wird gesperrt.\n\n--\nDiese E-Mail hat GP Gartenservice über LUNAXORA verschickt.');
+  assert.doesNotMatch(JSON.stringify(sent), /Sparkasse|angreifer/);
+});
+
+test('Versand: Namen mit Komma, Klammer oder @ stehen bei Resend in Anführungszeichen', async () => {
+  const { calls, call } = setup({ biz: [{ company_name: 'Müller, Söhne (GbR) a@b', email: null }] });
+  assert.equal((await call(OFFER)).status, 200);
+  const sent = JSON.parse(mailCall(calls).init.body);
+  assert.equal(sent.from, '"Müller, Söhne (GbR) a@b über LUNAXORA" <emails@lunaxora.de>');
+  assert.equal(sent.reply_to, 'nutzer@example.de');
+});
+
+test('Versand: nur mit bestätigter E-Mail und ohne anonymes Konto', async () => {
+  for (const user of [
+    { id: 'u1', email: 'nutzer@example.de' },
+    { id: 'u1', email: 'nutzer@example.de', email_confirmed_at: '' },
+    { id: 'u1', email: 'nutzer@example.de', email_confirmed_at: '2026-11-01T10:00:00Z', is_anonymous: true },
+    { id: 'u1', email_confirmed_at: '2026-11-01T10:00:00Z' },
+  ]) {
+    const { calls, call } = setup({ user });
+    const res = await call(OFFER);
+    assert.equal(res.status, 403, JSON.stringify(user));
+    assert.equal((await res.json()).error, 'email_not_confirmed');
+    assert.ok(!mailCall(calls));
+    assert.ok(!calls.some((c) => c.url.includes('/rest/v1/email_log')));
+  }
+});
+
+test('Versand: Startsperre – Konten auf der Warteseite verschicken nichts (auch keinen Datenschutz-Link)', async () => {
+  let s = setup({ launch: { open: false, launch_at: '2027-02-01T00:00:00+01:00' } });
+  let res = await s.call(OFFER);
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: 'not_launched' });
+  assert.ok(!mailCall(s.calls));
+  const launch = s.calls.find((c) => c.url.endsWith('/rpc/launch_status'));
+  assert.equal(launch.init.headers.Authorization, 'Bearer jwt', 'mit der Anmeldung des Nutzers');
+  // Skript fehlt -> keine Startsperre; anderer Fehler -> lieber nichts verschicken
+  assert.equal((await setup({ launch: 404 }).call(OFFER)).status, 200);
+  s = setup({ launch: 500 });
+  res = await s.call(OFFER);
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).error, 'launch_check_error');
+  assert.ok(!mailCall(s.calls));
 });
 
 test('Versand: ohne Server-Schlüssel geht nichts raus', async () => {

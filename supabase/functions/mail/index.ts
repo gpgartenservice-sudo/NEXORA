@@ -7,12 +7,24 @@
  * Firma (Name) mit der Adresse aus MAIL_FROM; Antworten des Kunden landen bei
  * deiner eigenen E-Mail-Adresse (Antwort-an).
  *
- * Nur angemeldete Lunaxora-Nutzer mit dem Recht „Dokumente“ (Datenschutz-Link
- * und Bewertungen: „Kunden“); höchstens 3 Empfänger je E-Mail, nur PDFs als
- * Anhang, höchstens 20 E-Mails pro Stunde und 100 pro Tag je Firma (in der
- * Testphase 5 und 20). Jeder Versand wird VOR dem Versand im Protokoll (Tabelle
+ * Nur angemeldete Lunaxora-Nutzer mit bestätigter E-Mail-Adresse (sonst 403
+ * email_not_confirmed), deren App schon offen ist (launch_status, Skript
+ * 20261213090000_vorab_zugang.sql – Konten auf der Warteseite: 403 not_launched),
+ * mit dem Recht „Dokumente“ (Datenschutz-Link und Bewertungen: „Kunden“);
+ * höchstens 3 Empfänger je E-Mail, nur PDFs als Anhang, höchstens 20 E-Mails pro
+ * Stunde und 100 pro Tag je Firma (Testphase und Datenschutz-Link im Gratis-Abo:
+ * 3 und 10). Jeder Versand wird VOR dem Versand im Protokoll (Tabelle
  * email_log) vermerkt – mit dem Server-Schlüssel SUPABASE_SERVICE_ROLE_KEY, den
  * Supabase jeder Funktion selbst mitgibt (Skript 20261204090000_sicherheit.sql).
+ *
+ * Gegen Phishing über unsere echte Absender-Adresse (Prüfung 6.12.2026): Den
+ * Absendernamen baut der Server selbst aus den Firmendaten (Firmenname, sonst
+ * Inhaber) mit dem Zusatz „über LUNAXORA“ – from_name aus der App zählt nicht.
+ * Ohne Namen in den Firmendaten: 400 missing_company_name; Namen mit „LUNAXORA“
+ * nur für Konten mit @lunaxora.de (sonst 400 company_name_reserved). Antwort-an
+ * ist immer die E-Mail aus den Firmendaten, sonst die des Kontos – reply_to aus
+ * der App zählt nicht. Unter jeder E-Mail steht, dass sie über LUNAXORA im
+ * Auftrag der Firma verschickt wurde.
  *
  * Einrichtung: siehe supabase/README.md (Abschnitt "E-Mails direkt verschicken").
  * Geheimnisse (Supabase -> Edge Functions -> Secrets) – Weg A ODER Weg B:
@@ -31,10 +43,10 @@
  * Ist SMTP_HOST gesetzt, wird Weg A benutzt.
  *
  * Datenschutz-Link für neue Kunden (kind "invite", Skript
- * 20261119090000_customer_invites.sql): Die App schickt nur invite_id,
- * Firmenname und Antwort-an – Empfänger, Betreff und Text baut diese Funktion
- * selbst aus der Einladung. Deshalb geht das in jedem Abo (auch Gratis), ohne
- * dass jemand darüber beliebige E-Mails verschicken kann.
+ * 20261119090000_customer_invites.sql): Die App schickt nur invite_id –
+ * Empfänger, Betreff (fest, ohne Namen) und Text baut diese Funktion selbst aus
+ * der Einladung und den Firmendaten. Deshalb geht das in jedem Abo (auch Gratis,
+ * dort mit kleiner Bremse), ohne dass jemand darüber beliebige E-Mails verschicken kann.
  *   INVITE_URL      (optional) Adresse der Kundenseite, Standard https://lunaxora.de/Kunde
  *
  * Online-Widerruf (kind "withdrawal", Skript 20261203090000_widerruf_online.sql):
@@ -103,9 +115,11 @@ const MAX_ATTACHMENTS = 3;
 const MAX_ATTACHMENT_BASE64 = 9_000_000; // zusammen ~6,5 MB
 const PER_HOUR = 20;
 const PER_DAY = 100;
-// Testphase: weniger, damit niemand über ein Gratis-Konto Werbung verschickt
-const PER_HOUR_TRIAL = 5;
-const PER_DAY_TRIAL = 20;
+// Testphase und Datenschutz-Link im Gratis-Abo: weniger, damit niemand über ein neues Konto Werbung oder Phishing verschickt
+const PER_HOUR_SMALL = 3;
+const PER_DAY_SMALL = 10;
+/** Zusatz am Absendernamen: Der Empfänger sieht, dass nicht LUNAXORA selbst schreibt */
+const VIA = 'über LUNAXORA';
 const KINDS = ['offer', 'invoice', 'reminder', 'review', 'other'];
 
 const CORS = {
@@ -245,13 +259,33 @@ function dayDe(iso: string): string {
   return d.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-/** Betreff und Text der E-Mail mit dem Datenschutz-Link (Text kommt nie vom Client) */
+/**
+ * Name der Firma für Absender und Text – nur aus den Firmendaten (Firmenname, sonst Inhaber), nie aus der App.
+ * Eine Zeile ohne Steuer- und Richtungszeichen, höchstens 60 Zeichen; leer = kein Name.
+ */
+export function senderName(row: { company_name?: unknown; owner_name?: unknown } | null | undefined): string {
+  const pick = (v: unknown) => clipChars(oneLine(v).replace(/[<>"\\]/g, ' ').replace(/\s+/g, ' ').trim(), 60).trim();
+  return pick(row?.company_name) || pick(row?.owner_name);
+}
+
+/** Enthält der Name „LUNAXORA“ (auch mit Vollbreiten- oder unsichtbaren Zeichen)? Dann sähe die Mail aus, als käme sie von uns. */
+export function claimsLunaxora(name: string): boolean {
+  return /lunaxora/i.test(nameLinkProbe(name).replace(/[^\p{L}\p{N}]/gu, ''));
+}
+
+/** Absendername im From: „Firma über LUNAXORA“ */
+export const viaName = (name: string) => `${name} ${VIA}`;
+
+/** Letzte Zeile jeder E-Mail eines Nutzers: wer wirklich schreibt */
+export const viaFooter = (name: string) => `Diese E-Mail hat ${name} über LUNAXORA verschickt.`;
+
+/** Betreff und Text der E-Mail mit dem Datenschutz-Link (Text kommt nie vom Client, Betreff ohne Namen) */
 export function inviteMail(o: { fromName: string; token: string; expiresAt: string; base: string }) {
   const link = `${o.base.replace(/\/+$/, '')}/?einladung=${encodeURIComponent(o.token)}`;
   const until = dayDe(o.expiresAt);
   return {
     link,
-    subject: `${o.fromName}: Bitte tragen Sie Ihre Kontaktdaten ein`,
+    subject: 'Bitte tragen Sie Ihre Kontaktdaten ein',
     text: [
       'Guten Tag,',
       '',
@@ -263,6 +297,9 @@ export function inviteMail(o: { fromName: string; token: string; expiresAt: stri
       '',
       'Viele Grüße',
       o.fromName,
+      '',
+      '--',
+      `Diese E-Mail hat LUNAXORA im Auftrag von ${o.fromName} verschickt. Sie kennen ${o.fromName} nicht oder haben nichts angefragt? Dann ignorieren Sie diese E-Mail einfach – ohne das Formular wird nichts gespeichert.`,
     ].join('\n'),
   };
 }
@@ -551,7 +588,8 @@ async function deliver(
       method: 'POST',
       headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        from: `${msg.fromName} <${cfg.from}>`,
+        // Namen mit , ; : @ ( ) in Anführungszeichen – sonst liest der Dienst daraus womöglich eine zweite Adresse
+        from: `${/[,;:@()]/.test(msg.fromName) ? `"${msg.fromName}"` : msg.fromName} <${cfg.from}>`,
         to: msg.to,
         subject: msg.subject,
         text: msg.text,
@@ -820,6 +858,8 @@ async function sendCustomerMail(
     /** Kopie an (Standard: E-Mail aus den Firmendaten im Angebot) */
     copy?: (info: Record<string, unknown>) => string;
     build: (info: Record<string, unknown>, token: string) => { fromName: string; subject: string; text: string };
+    /** Fehler der Datenbank, die nach außen wie ein Erfolg aussehen (Mail absichtlich unterdrückt) */
+    quiet?: string[];
   },
 ): Promise<Response> {
   const url = deps.env('SUPABASE_URL');
@@ -841,6 +881,7 @@ async function sendCustomerMail(
   }
   const info = (await claim.json().catch(() => null)) as (Record<string, unknown> & { error?: string; seller?: SellerInfo | null }) | null;
   if (!info) return json(502, { error: 'claim_error' });
+  if (info.error && o.quiet?.includes(info.error)) return json(200, { ok: true });
   if (info.error) return json(info.error === 'not_found' ? 404 : 409, { error: info.error });
 
   const to = o.recipient(info).trim();
@@ -908,6 +949,8 @@ export type CancellationInfo = {
   extra_companies?: number | null;
   effect: string;
   ends_on?: string | null;
+  /** Gibt es zur Adresse ein LUNAXORA-Konto? (Skript 20261221090000_missbrauch.sql; fehlt = wie mit Konto) */
+  account?: boolean | null;
 };
 
 const LUNAXORA_ADDRESS = 'LUNAXORA GbR, Zu den Gärten 60, 59755 Arnsberg, kontakt@lunaxora.de';
@@ -1041,12 +1084,60 @@ export function cancellationEnd(c: CancellationInfo): string {
   }
 }
 
+/**
+ * Links, Domains und E-Mail-Adressen in Texten aus dem Kündigungsformular (ohne Anmeldung!) unschädlich machen:
+ * So kann niemand über unser echtes Postfach Phishing-Links an fremde Adressen schicken. Domains nur mit
+ * kleingeschriebener Endung („evil.example“, nicht „Dr.Müller“ oder „teuer.Kein“); vorher wie nameLinkProbe
+ * normalisiert (Vollbreiten-Punkte, unsichtbare Zeichen).
+ */
+const LINKISH =
+  /(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|[Ww]{3}\.)\S*|[^\s@]+@[^\s@]+|[\p{L}\p{N}][\p{L}\p{N}_-]*(?:\.[\p{L}\p{N}_-]+)*\.[a-z]{2,24}(?![\p{L}\p{N}])(?:[/?#:]\S*)?/gu;
+export function withoutLinks(v: unknown): string {
+  return typeof v === 'string' ? nameLinkProbe(v).replace(LINKISH, '[Link entfernt]') : '';
+}
+
+/** Text aus dem Formular als Zitat („> “) unter den festen Zeilen – ohne Links; leer = keine Zeilen */
+function quoted(v: unknown): string[] {
+  const t = cleanText(withoutLinks(v));
+  return t ? t.split('\n').map((l) => (l ? `> ${l}` : '>')) : [];
+}
+
+/**
+ * Zur Adresse gibt es kein Konto (also auch keinen Vertrag): Bestätigung OHNE Text aus dem Formular –
+ * sonst ließe sich darüber Phishing an beliebige Adressen schicken.
+ */
+function noAccountMail(c: CancellationInfo) {
+  const widerruf = c.kind === 'widerruf';
+  const what = widerruf ? 'ein Widerruf' : 'eine Kündigung';
+  return {
+    fromName: 'LUNAXORA',
+    subject: widerruf ? 'Eingangsbestätigung: dein Widerruf bei LUNAXORA' : 'Eingangsbestätigung: deine Kündigung bei LUNAXORA',
+    text: [
+      'Hallo,',
+      '',
+      `über lunaxora.de ist ${what} mit dieser E-Mail-Adresse bei uns eingegangen.`,
+      '',
+      `Eingang: ${dayTimeDe(c.received_at)}`,
+      `Vertrag: ${CANCEL_CONTRACTS[c.contract] ?? 'LUNAXORA'}`,
+      '',
+      'Zu dieser E-Mail-Adresse gibt es bei uns kein LUNAXORA-Konto – es läuft also kein Vertrag, und es fallen keine Kosten an.',
+      `Hast du LUNAXORA mit einer anderen E-Mail-Adresse genutzt? Dann schick ${widerruf ? 'den Widerruf' : 'die Kündigung'} bitte noch einmal mit dieser Adresse oder antworte auf diese E-Mail.`,
+      'Warst du das nicht? Dann kannst du diese E-Mail einfach ignorieren.',
+      '',
+      'Viele Grüße',
+      'LUNAXORA',
+      LUNAXORA_ADDRESS,
+    ].join('\n'),
+  };
+}
+
 /** Eingangsbestätigung: Inhalt der Kündigung, Datum und Uhrzeit des Eingangs, Vertragsende */
 export function cancellationMail(c: CancellationInfo) {
+  if (c.account === false) return noAccountMail(c);
   if (c.kind === 'widerruf') return lunaxoraWithdrawalMail(c);
-  const name = String(c.name ?? '').trim();
-  const reason = String(c.reason ?? '').trim();
-  const company = String(c.company ?? '').trim();
+  const name = clipChars(oneLine(withoutLinks(c.name)), 100);
+  const reason = quoted(c.reason);
+  const company = clipChars(oneLine(withoutLinks(c.company)), 120);
   const fristlos = c.kind === 'ausserordentlich';
   return {
     fromName: 'LUNAXORA',
@@ -1062,10 +1153,10 @@ export function cancellationMail(c: CancellationInfo) {
       `Name: ${name}`,
       `E-Mail: ${String(c.email ?? '').trim()}`,
       ...(company ? [`Firma: ${company}`] : []),
-      `Vertrag: ${CANCEL_CONTRACTS[c.contract] ?? c.contract}`,
+      `Vertrag: ${CANCEL_CONTRACTS[c.contract] ?? oneLine(c.contract)}`,
       `Art: ${fristlos ? 'Außerordentliche (fristlose) Kündigung' : 'Ordentliche Kündigung'}`,
-      ...(reason ? [`Grund: ${reason}`] : []),
       `Zeitpunkt: ${fristlos ? 'Sofort (fristlos)' : c.wished_on ? `Zum ${dateOnlyDe(c.wished_on)}` : 'Zum nächstmöglichen Zeitpunkt'}`,
+      ...(reason.length ? ['Grund (dein Text, ohne Links):', ...reason] : []),
       '',
       'Wann endet dein Vertrag?',
       cancellationEnd(c),
@@ -1081,8 +1172,8 @@ export function cancellationMail(c: CancellationInfo) {
 
 /** Eingangsbestätigung für den Widerruf (§ 356a Abs. 4 BGB): Inhalt der Erklärung, Datum und Uhrzeit */
 function lunaxoraWithdrawalMail(c: CancellationInfo) {
-  const name = String(c.name ?? '').trim();
-  const company = String(c.company ?? '').trim();
+  const name = clipChars(oneLine(withoutLinks(c.name)), 100);
+  const company = clipChars(oneLine(withoutLinks(c.company)), 120);
   return {
     fromName: 'LUNAXORA',
     subject: 'Eingangsbestätigung: dein Widerruf bei LUNAXORA',
@@ -1099,7 +1190,7 @@ function lunaxoraWithdrawalMail(c: CancellationInfo) {
       `Name: ${name}`,
       `E-Mail für diese Bestätigung: ${String(c.email ?? '').trim()}`,
       ...(company ? [`Firma: ${company}`] : []),
-      `Vertrag: ${CANCEL_CONTRACTS[c.contract] ?? c.contract}`,
+      `Vertrag: ${CANCEL_CONTRACTS[c.contract] ?? oneLine(c.contract)}`,
       '',
       'Wie geht es weiter?',
       withdrawalEnd(c),
@@ -1122,6 +1213,8 @@ function handleCancellation(body: Body, deps: Deps): Promise<Response> {
     recipient: (info) => String(info.email ?? ''),
     copy: () => copyTo,
     build: (info) => cancellationMail(info as unknown as CancellationInfo),
+    // Kündigung ohne Konto über der Grenze für alle (Skript 20261221090000_missbrauch.sql): gespeichert, keine Mail
+    quiet: ['suppressed'],
   });
 }
 
@@ -1599,10 +1692,21 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   if (!auth?.startsWith('Bearer ') || !apikey || !url) return json(401, { error: 'not_signed_in' });
   const userRes = await deps.fetch(`${url}/auth/v1/user`, { headers: { Authorization: auth, apikey } });
   if (!userRes.ok) return json(401, { error: 'not_signed_in' });
-  const user = (await userRes.json().catch(() => ({}))) as { id?: string; email?: string };
+  const user = (await userRes.json().catch(() => ({}))) as {
+    id?: string;
+    email?: string;
+    email_confirmed_at?: unknown;
+    is_anonymous?: unknown;
+  };
 
   if (!parsed || typeof parsed !== 'object') return json(400, { error: 'invalid_body' });
   const body: Body = parsed;
+
+  // Nur mit bestätigter E-Mail-Adresse und ohne anonymes Konto (sonst ließen sich Wegwerf-Konten zum Verschicken nutzen)
+  const accountEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+  const confirmed = typeof user.email_confirmed_at === 'string' && user.email_confirmed_at.trim() !== '';
+  if (!confirmed || user.is_anonymous === true || !EMAIL.test(accountEmail)) return json(403, { error: 'email_not_confirmed' });
+
   const isInvite = body.kind === 'invite';
   const db = { Authorization: auth, apikey, 'Content-Type': 'application/json', ...companyHeader(req) };
 
@@ -1627,26 +1731,8 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
     if (row.completed_at) return json(409, { error: 'invite_done' });
     invite = row;
   }
-  const checked = invite
-    ? ((inv: { email: string; token: string; expires_at: string }) => {
-        const fromName = cleanName(body.from_name);
-        const base = deps.env('INVITE_URL')?.trim() || 'https://lunaxora.de/Kunde';
-        const m = inviteMail({ fromName, token: inv.token, expiresAt: inv.expires_at, base });
-        const replyTo = typeof body.reply_to === 'string' && EMAIL.test(body.reply_to.trim()) ? body.reply_to.trim() : null;
-        return {
-          to: [inv.email],
-          subject: m.subject,
-          text: m.text,
-          replyTo,
-          kind: 'invite',
-          documentId: null,
-          attachments: [] as { filename: string; content: string }[],
-          fromName,
-        };
-      })(invite)
-    : validate(body);
-  if ('error' in checked) return json(400, { error: checked.error });
-  const msg = checked;
+  const checked = invite ? null : validate(body);
+  if (checked && 'error' in checked) return json(400, { error: checked.error });
 
   // Weg A: eigenes Postfach (SMTP), Weg B: Resend
   const cfg = mailConfig(deps);
@@ -1665,7 +1751,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   }
 
   // Recht im Team: Dokumente (Datenschutz-Link und Bewertungen: Kunden)
-  const area = msg.kind === 'invite' || msg.kind === 'review' ? 'kunden' : 'dokumente';
+  const area = isInvite || checked?.kind === 'review' ? 'kunden' : 'dokumente';
   const mayRes = await deps
     .fetch(`${url}/rest/v1/rpc/nexora_may`, { method: 'POST', headers: db, body: JSON.stringify({ p_area: area, p_level: 'write' }) })
     .catch(() => null);
@@ -1676,20 +1762,62 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
     return json(502, { error: 'role_check_error' });
   }
 
-  // Nur mit Pro (Testphase mit kleinerer Bremse). Der Datenschutz-Link geht in jedem Abo.
-  let trial = false;
-  if (!isInvite) {
-    const planRes = await deps
-      .fetch(`${url}/rest/v1/rpc/my_plan`, { method: 'POST', headers: db, body: '{}' })
-      .catch(() => null);
-    if (planRes?.ok) {
-      const info = (await planRes.json().catch(() => null)) as { plan?: string } | null;
-      if (!info?.plan || info.plan === 'free') return json(402, { error: 'pro_required' });
-      trial = info.plan === 'trial';
-    } else if (!planRes || planRes.status !== 404) {
-      return json(502, { error: 'plan_error' });
-    }
+  // Startsperre (bis zum Start nur Tester, Admin-Konten und alte Konten): Konten auf der Warteseite verschicken nichts
+  const launchRes = await deps
+    .fetch(`${url}/rest/v1/rpc/launch_status`, { method: 'POST', headers: db, body: '{}' })
+    .catch(() => null);
+  if (launchRes?.ok) {
+    const l = (await launchRes.json().catch(() => null)) as { open?: unknown } | null;
+    if (l?.open === false) return json(403, { error: 'not_launched' });
+  } else if (!launchRes || launchRes.status !== 404) {
+    // 404 = Skript 20261213090000_vorab_zugang.sql fehlt (dann gibt es keine Startsperre)
+    console.error('launch_status', launchRes?.status);
+    return json(502, { error: 'launch_check_error' });
   }
+
+  // Abo: E-Mails nur mit Pro (Testphase mit kleiner Bremse). Der Datenschutz-Link geht in jedem Abo, im Gratis-Abo mit kleiner Bremse.
+  let small = false;
+  const planRes = await deps
+    .fetch(`${url}/rest/v1/rpc/my_plan`, { method: 'POST', headers: db, body: '{}' })
+    .catch(() => null);
+  if (planRes?.ok) {
+    const info = (await planRes.json().catch(() => null)) as { plan?: string } | null;
+    const plan = info?.plan || 'free';
+    if (plan === 'free' && !isInvite) return json(402, { error: 'pro_required' });
+    small = plan === 'free' || plan === 'trial';
+  } else if (!planRes || planRes.status !== 404) {
+    return json(502, { error: 'plan_error' });
+  }
+
+  // Absender und Antwort-an nur aus den Firmendaten (nie aus der App)
+  const bizRes = await deps
+    .fetch(`${url}/rest/v1/business_settings?user_id=eq.${company}&select=company_name,owner_name,email`, { headers: svc })
+    .catch(() => null);
+  if (!bizRes?.ok) {
+    console.error('business_settings', bizRes?.status);
+    return json(502, { error: 'company_error' });
+  }
+  const biz = (((await bizRes.json().catch(() => [])) as { company_name?: unknown; owner_name?: unknown; email?: unknown }[]) ?? [])[0];
+  const name = senderName(biz);
+  if (!name) return json(400, { error: 'missing_company_name' });
+  if (claimsLunaxora(name) && !accountEmail.endsWith('@lunaxora.de')) return json(400, { error: 'company_name_reserved' });
+  const bizEmail = typeof biz?.email === 'string' ? biz.email.trim() : '';
+  const replyTo = EMAIL.test(bizEmail) && bizEmail.length <= 320 ? bizEmail : accountEmail;
+
+  const msg = invite
+    ? ((inv: { email: string; token: string; expires_at: string }) => {
+        const base = deps.env('INVITE_URL')?.trim() || 'https://lunaxora.de/Kunde';
+        const m = inviteMail({ fromName: name, token: inv.token, expiresAt: inv.expires_at, base });
+        return {
+          to: [inv.email],
+          subject: m.subject,
+          text: m.text,
+          kind: 'invite',
+          documentId: null as string | null,
+          attachments: [] as { filename: string; content: string }[],
+        };
+      })(invite)
+    : { ...checked!, text: `${checked!.text}\n\n--\n${viaFooter(name)}` };
 
   // Dokument muss zur Firma gehören (sonst zählt das Protokoll nicht)
   if (msg.documentId) {
@@ -1717,9 +1845,11 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   }
   const sent = ((await logRes.json().catch(() => [])) as { created_at: string }[]) ?? [];
   const hourAgo = now.getTime() - 60 * 60 * 1000;
-  if (sent.length >= (trial ? PER_DAY_TRIAL : PER_DAY)) return json(429, { error: 'too_many_today', trial });
-  if (sent.filter((s) => new Date(s.created_at).getTime() >= hourAgo).length >= (trial ? PER_HOUR_TRIAL : PER_HOUR))
-    return json(429, { error: 'too_many_this_hour', trial });
+  const perDay = small ? PER_DAY_SMALL : PER_DAY;
+  const perHour = small ? PER_HOUR_SMALL : PER_HOUR;
+  if (sent.length >= perDay) return json(429, { error: 'too_many_today', trial: small, limit: perDay });
+  if (sent.filter((s) => new Date(s.created_at).getTime() >= hourAgo).length >= perHour)
+    return json(429, { error: 'too_many_this_hour', trial: small, limit: perHour });
 
   // Erst ins Protokoll, dann verschicken – klappt das Protokoll nicht, geht nichts raus
   const logged = await deps
@@ -1745,9 +1875,9 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   const delivered = await deliver(
     cfg,
     {
-      fromName: msg.fromName,
+      fromName: viaName(name),
       to: msg.to,
-      replyTo: msg.replyTo ?? user.email ?? null,
+      replyTo,
       subject: msg.subject,
       text: msg.text,
       attachments: msg.attachments,

@@ -14,6 +14,7 @@ import {
   type MonthKey,
   type OrderMoney,
 } from './finance-logic';
+import { csvTable } from '../../lib/csv';
 
 /** § 19 UStG (seit 2025): Vorjahr höchstens 25.000 €, laufendes Jahr höchstens 100.000 € */
 export const SMALL_BUSINESS_LIMIT = 25_000;
@@ -163,11 +164,8 @@ export function taxReserve(input: { profit: number; percent: number; smallBusine
 
 const money = (n: number) => n.toFixed(2).replace('.', ',');
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).split('-').reverse().join('.') : '');
-function cell(v: string): string {
-  const s = v.replace(/\r?\n/g, ' ');
-  return /[";]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-const csv = (rows: string[][]) => '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
+// Zellen ohne Excel-Formeln (Kunde, Titel, Notiz kommen auch von anderen – siehe src/lib/csv.ts)
+const csv = csvTable;
 
 export function invoicesCsv(docs: DocLike[], year: number): string {
   const rows = [['Rechnungsnummer', 'Rechnungsdatum', 'Kunde', 'Netto', 'USt-Satz', 'USt', 'Brutto', 'Bezahlt am']];
