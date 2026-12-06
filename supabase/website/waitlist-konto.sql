@@ -8,7 +8,8 @@
 --
 -- So funktioniert es:
 -- * Auf lunaxora.de trägt man sich jetzt mit seinem LUNAXORA-Konto ein (dasselbe Konto wie in der
---   App). Die Server-Funktion "waitlist" prüft das Zugangstoken beim Auth-Server der App und gibt
+--   App) – nur, wenn man bewusst "Auf die Warteliste" wählt; ein Konto anlegen allein trägt nicht
+--   ein. Die Server-Funktion "waitlist" prüft das Zugangstoken beim Auth-Server der App und gibt
 --   hier nur die E-Mail-Adresse des Kontos weiter. Die ist über den Code bei der Registrierung schon
 --   bestätigt – deshalb steht man sofort auf der Warteliste (kein Double-Opt-in per E-Mail mehr).
 -- * waitlist_account_status(email): Steht die Adresse auf der Liste? 'none' | 'pending' | 'confirmed',
@@ -17,8 +18,14 @@
 --   macht waitlist_confirm – also dieselbe Sperre auf waitlist_counter und dieselbe Zählung der
 --   Pro-Plätze wie beim Link "Platz bestätigen". Ein alter, unbestätigter Eintrag (Anmeldung ohne
 --   Konto) wird dabei bestätigt und behält seinen Schlüssel (alte Austragen-Links gehen weiter); ein
---   bestätigter bleibt, wie er ist. o_mail = Willkommens-E-Mail schicken: nur bei neuem Platz und
---   unter der Bremse für alle (höchstens 120 E-Mails pro Stunde, wie in waitlist.sql).
+--   bestätigter bleibt, wie er ist. Der Platz wird immer vergeben, auch wenn keine E-Mail rausgeht.
+-- * Bremse für die Willkommens-E-Mail (o_mail = E-Mail schicken): nur bei neuem Platz, höchstens
+--   eine je Adresse und Stunde und höchstens 120 pro Stunde insgesamt (zusammen mit den E-Mails der
+--   alten Anmeldung ohne Konto). Jede verschickte Willkommens-E-Mail hinterlässt in waitlist_hits einen
+--   Merker 'welcome:' || md5(Adresse) – der bleibt auch, wenn sich jemand austrägt (der Eintrag in
+--   waitlist ist dann weg). So kann niemand mit Eintragen/Austragen im Kreis beliebig viele E-Mails
+--   auslösen. Der Merker ist nicht umkehrbar und wird nach einer Stunde gelöscht: bei jedem Eintragen
+--   mit Konto und alle 5 Minuten per pg_cron (Job lunaxora-waitlist-welcome, unten).
 -- * waitlist_account_leave(email): austragen wie der Link "Austragen" (waitlist_leave): Eintrag weg,
 --   Pro-Platz wieder frei; war es der zuletzt vergebene Platz, wird auch die Nummer wieder frei.
 -- * Eintragen ohne Konto (waitlist_join, waitlist_mail_failed) nutzt die Server-Funktion nicht mehr;
@@ -34,6 +41,10 @@
 --   Wie viele stehen drauf (mit Konto / insgesamt)?
 --     select count(*) filter (where consent like 'konto-%') as mit_konto, count(*) as alle
 --     from public.waitlist where status = 'confirmed';
+--   Wie viele Willkommens-E-Mails (mit Konto) in der letzten Stunde? (Bremse: 120 insgesamt)
+--     select count(*) from public.waitlist_hits where ip_hash like 'welcome:%' and at > now() - interval '1 hour';
+--   Läuft das Aufräumen der Merker?
+--     select jobname, schedule from cron.job where jobname = 'lunaxora-waitlist-welcome';   -- */5 * * * *
 
 -- waitlist.sql muss vorher gelaufen sein
 do $$
@@ -78,6 +89,7 @@ $$;
 -- Eintragen mit Konto: legt die Adresse an (oder findet sie) und bestätigt sofort.
 -- Keine Zeile = ging nicht (sollte nicht vorkommen). o_new = false, wenn schon vorher bestätigt.
 -- o_token: Schlüssel des Eintrags (für den Austragen-Link in der Willkommens-E-Mail).
+-- o_mail: Willkommens-E-Mail schicken (neuer Platz und unter der Bremse, siehe oben).
 drop function if exists public.waitlist_account_join(text, text, text);
 create or replace function public.waitlist_account_join(p_email text, p_token text, p_consent text)
 returns table (o_place integer, o_bonus boolean, o_new boolean, o_slots integer, o_token text, o_mail boolean)
@@ -87,6 +99,8 @@ set search_path = public
 as $$
 declare
   v_email text := lower(trim(p_email));
+  -- Merker der Willkommens-E-Mail für diese Adresse (nicht umkehrbar, höchstens eine Stunde gespeichert)
+  v_mark text := 'welcome:' || md5(lower(trim(p_email)));
   v_token text;
   v_status text;
   c record;
@@ -95,6 +109,9 @@ begin
   -- zuerst aufräumen: eine abgelaufene Anmeldung (über 30 Tage unbestätigt) würde sonst erst in
   -- waitlist_confirm gelöscht – dann fände die Bestätigung keinen Eintrag mehr
   perform public.waitlist_cleanup();
+  -- Merker der Willkommens-E-Mails nach einer Stunde löschen – hier selbst, unabhängig davon, ob
+  -- waitlist_cleanup (oder der alte Weg ohne Konto) es tut
+  delete from public.waitlist_hits h where h.ip_hash like 'welcome:%' and h.at <= now() - interval '1 hour';
 
   insert into public.waitlist (email, token, consent)
   values (v_email, p_token, p_consent)
@@ -121,9 +138,21 @@ begin
     return;
   end if;
 
-  -- Willkommens-E-Mail nur bei neuem Platz und unter der Bremse für alle (120 E-Mails pro Stunde);
-  -- die E-Mail zählt dann selbst bei der Bremse mit
-  if c.o_new and (select count(*) from public.waitlist w where w.mail_sent_at > now() - interval '1 hour') < 120 then
+  -- Willkommens-E-Mail nur bei neuem Platz und unter der Bremse:
+  -- * je Adresse höchstens eine pro Stunde – der Merker überlebt das Austragen (waitlist_leave löscht
+  --   den Eintrag samt mail_sent_at; ohne Merker gäbe Eintragen/Austragen im Kreis jedes Mal eine E-Mail)
+  -- * insgesamt höchstens 120 pro Stunde: Merker der Willkommens-E-Mails mit Konto + E-Mails der alten
+  --   Anmeldung ohne Konto (mail_sent_at; Einträge mit Konto nicht doppelt zählen – die haben den Merker)
+  -- Ein neuer Platz sperrt in waitlist_confirm die Zeile des Zählers bis zum Ende – gleichzeitige
+  -- Anmeldungen zählen hier also nacheinander. Der Platz bleibt auch ohne E-Mail vergeben.
+  if c.o_new
+     and not exists (select 1 from public.waitlist_hits h
+                     where h.ip_hash = v_mark and h.at > now() - interval '1 hour')
+     and (select count(*) from public.waitlist_hits h
+          where h.ip_hash like 'welcome:%' and h.at > now() - interval '1 hour')
+       + (select count(*) from public.waitlist w
+          where w.mail_sent_at > now() - interval '1 hour' and coalesce(w.consent, '') not like 'konto-%') < 120 then
+    insert into public.waitlist_hits (ip_hash) values (v_mark);
     update public.waitlist w
     set mail_sent_at = now(), mails_sent = w.mails_sent + 1
     where w.email = v_email;
@@ -161,6 +190,20 @@ revoke all on function public.waitlist_account_leave(text) from public, anon, au
 grant execute on function public.waitlist_account_status(text) to service_role;
 grant execute on function public.waitlist_account_join(text, text, text) to service_role;
 grant execute on function public.waitlist_account_leave(text) to service_role;
+
+-- Merker der Willkommens-E-Mails ('welcome:…' in waitlist_hits) alle 5 Minuten löschen, sobald sie älter
+-- als eine Stunde sind – auch wenn sich niemand einträgt (das stündliche Aufräumen aus waitlist.sql
+-- erwischt sie sonst erst bis zu eine Stunde später). Braucht pg_cron; ohne räumt waitlist_account_join
+-- bei jedem Eintragen auf. Prüfen: select jobname, schedule from cron.job where jobname = 'lunaxora-waitlist-welcome';
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('lunaxora-waitlist-welcome', '*/5 * * * *',
+    $job$delete from public.waitlist_hits where ip_hash like 'welcome:%' and at <= now() - interval '1 hour'$job$);
+exception when others then
+  raise notice 'pg_cron nicht verfügbar (%). Die Merker der Willkommens-E-Mails werden bei jedem Eintragen gelöscht.', sqlerrm;
+end;
+$$;
 
 -- Schnittstelle (PostgREST) sofort neu laden, damit die Server-Funktion die neuen Funktionen findet
 notify pgrst, 'reload schema';

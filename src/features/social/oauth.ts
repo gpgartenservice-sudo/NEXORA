@@ -90,7 +90,7 @@ export async function authorize(platform: ConnectedPlatform): Promise<AuthOutcom
   if (!connectSupported()) {
     return {
       kind: 'error',
-      error: 'Verbinden geht im Moment in der Mac-App oder im Browser – danach siehst du deine Zahlen auch hier.',
+      error: 'Verbinden geht in der Mac-App und in der App auf deinem iPhone oder Android-Handy – danach siehst du deine Zahlen auch hier.',
     };
   }
   const start = await startConnect(platform, `${window.location.origin}/social`);

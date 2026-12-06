@@ -175,7 +175,9 @@ function AccountCard({
             . Anleitung: supabase/README.md.
           </Text>
         )}
-        {!supported && <Text style={styles.hint}>Verbinden geht im Moment in der Mac-App oder im Browser.</Text>}
+        {!supported && (
+          <Text style={styles.hint}>Verbinden geht in der Mac-App und in der App auf deinem iPhone oder Android-Handy.</Text>
+        )}
         <Button
           label={`Mit ${name} verbinden`}
           onPress={() => gate('social_connect') && void c.connect(platform)}

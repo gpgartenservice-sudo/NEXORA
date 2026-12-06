@@ -229,6 +229,33 @@ const CHANNEL: Record<string, string> = {
 /** Kampagnentyp auf Deutsch */
 export const channelLabel = (channel: string | null | undefined) => (channel ? (CHANNEL[channel] ?? 'Sonstige') : '');
 
+/**
+ * Wie wird hier mit Google verbunden?
+ * - native: Handy-App (Anmeldefenster des Systems)
+ * - web: die App läuft als normale Webseite (Seite wechselt zu Google und kommt zurück)
+ * - phone: Mac-App. Google lässt die Anmeldung in eingebetteten Fenstern nicht zu, und eine
+ *   Browser-Version gibt es nicht mehr – verbunden wird in der Handy-App. Ein verbundenes Konto
+ *   zeigt seine Zahlen auch auf dem Mac (Aktualisieren, Konto wechseln, Trennen laufen über den Server).
+ * - null: hier geht es nicht
+ */
+export type AdsConnectMode = 'native' | 'web' | 'phone' | null;
+
+export function adsConnectMode(env: { desktop: boolean; os: string; hasWindow: boolean }): AdsConnectMode {
+  if (env.desktop) return 'phone';
+  if (env.os === 'ios' || env.os === 'android') return 'native';
+  return env.os === 'web' && env.hasWindow ? 'web' : null;
+}
+
+/** Kann hier selbst verbunden werden (Knopf „Mit Google verbinden“ / „Neu verbinden“)? */
+export const adsCanConnect = (mode: AdsConnectMode) => mode === 'native' || mode === 'web';
+
+/** Hinweis in der Mac-App statt des Knopfs „Mit Google verbinden“ */
+export const ADS_CONNECT_ON_PHONE =
+  'Google Ads verbindest du in der LUNAXORA-App auf deinem iPhone oder Android-Handy. Danach siehst du die Zahlen auch hier.';
+/** Hinweis in der Mac-App, wenn der Zugang abgelaufen ist (statt „Neu verbinden“) */
+export const ADS_RECONNECT_ON_PHONE =
+  'Neu verbinden kannst du Google Ads in der LUNAXORA-App auf deinem iPhone oder Android-Handy. Danach siehst du die Zahlen auch hier.';
+
 /** Zahlen auffrischen? (verbunden, Konto gewählt und letzter Abgleich älter als `hours`) */
 export function needsSync(account: AdsAccount | null | undefined, now: number, hours = 3): boolean {
   if (!account || account.status !== 'ok' || !account.customer_id) return false;

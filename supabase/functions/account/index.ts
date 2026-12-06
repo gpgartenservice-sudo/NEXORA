@@ -17,7 +17,9 @@
  *           löschen (Ordner = Firmen-ID)
  *        5. Von der Warteliste der Website austragen (Funktion "waitlist" im eigenen Supabase-Projekt
  *           der Website, mit der Anmeldung des Nutzers – die Warteliste prüft sie beim Auth-Server der
- *           App). Nur „best effort“: klappt es nicht, wird das Konto trotzdem gelöscht.
+ *           App). Nur „best effort“: klappt es nicht, wird das Konto trotzdem gelöscht; dann steht im Log
+ *           "waitlist_ref" (16 Zeichen SHA-256 der Adresse, nie die Adresse) – austragen von Hand, README
+ *           Abschnitt 18.
  *        6. Konto löschen (Auth-Admin-API) – alles Weitere löscht die Datenbank mit
  *           (on delete cascade, siehe 20261206090000_konto_loeschen.sql; Tester-Anfrage, Türchen und
  *           Sprache der Website: 20261217090000_website_konto.sql)
@@ -288,6 +290,26 @@ async function removeFromWaitlist(req: Request, deps: Deps, user: User): Promise
   }
 }
 
+/**
+ * Kennung fürs Log, wenn das Austragen nicht geklappt hat (Konto ist danach weg, die Adresse also nirgends
+ * mehr zu sehen): die ersten 16 Hex-Zeichen von SHA-256(E-Mail klein, ohne Leerzeichen) – nie die Adresse
+ * selbst. Domain mit Umlauten wie in der Warteliste als Punycode (münchen.de -> xn--mnchen-3ya.de).
+ * Damit findet man den Eintrag im Wartelisten-Projekt und trägt ihn von Hand aus (README Abschnitt 18).
+ */
+export async function waitlistRef(email: string): Promise<string> {
+  let e = email.trim().toLowerCase();
+  const at = e.lastIndexOf('@');
+  if (at > 0 && /[^\x00-\x7f]/.test(e.slice(at + 1))) {
+    try {
+      e = `${e.slice(0, at)}@${new URL(`http://${e.slice(at + 1)}`).hostname}`;
+    } catch {
+      // keine gültige Domain: bleibt, wie sie ist
+    }
+  }
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)));
+  return Array.from(hash.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function deleteAuthUser(deps: Deps, userId: string) {
   const res = await deps.fetch(`${base(deps)}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
     method: 'DELETE',
@@ -329,6 +351,8 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
   // Warteliste der Website: direkt vor dem Konto (danach gilt die Anmeldung nicht mehr; scheitert
   // vorher etwas, bleibt der Eintrag stehen)
   const waitlist = await removeFromWaitlist(req, deps, user);
+  // nicht geklappt: Kennung (Hash, nicht die Adresse) ins Log – damit lässt sich der Eintrag von Hand austragen
+  const waitlistRefValue = waitlist === 'failed' && user.email ? await waitlistRef(user.email).catch(() => null) : null;
 
   await deleteAuthUser(deps, user.id);
 
@@ -341,6 +365,7 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
       tiktok,
       google_ads: googleAds,
       waitlist,
+      ...(waitlistRefValue ? { waitlist_ref: waitlistRefValue } : {}),
       released: prepared?.files_released ?? 0,
     }),
   );

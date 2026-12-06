@@ -21,7 +21,10 @@ import { useHover } from '@/hooks/use-hover';
 
 import { AdsChart } from './ads-chart';
 import {
+  ADS_CONNECT_ON_PHONE,
+  ADS_RECONNECT_ON_PHONE,
   RANGES,
+  adsCanConnect,
   campaignLines,
   channelLabel,
   conversionsText,
@@ -177,26 +180,26 @@ function ConnectCard() {
         </>
       ) : (
         <>
-          {mode === 'browser' && (
+          {mode === 'phone' ? (
+            // Mac-App: Google erlaubt die Anmeldung im Fenster der Mac-App nicht – verbunden wird auf dem Handy
+            <Text style={styles.phoneHint}>{ADS_CONNECT_ON_PHONE}</Text>
+          ) : (
             <Text style={styles.hint}>
-              Google erlaubt die Anmeldung nicht im Fenster der Mac-App. Deshalb öffnet sich Lunaxora im Browser: Dort anmelden und
-              verbinden – danach siehst du die Zahlen auch hier.
+              Google fragt nach der Erlaubnis, deine Google-Ads-Konten zu „sehen, bearbeiten, erstellen und löschen“. Eine reine
+              Leseerlaubnis bietet Google nicht an – Lunaxora ruft nur Zahlen ab.
             </Text>
           )}
-          <Text style={styles.hint}>
-            Google fragt nach der Erlaubnis, deine Google-Ads-Konten zu „sehen, bearbeiten, erstellen und löschen“. Eine reine
-            Leseerlaubnis bietet Google nicht an – Lunaxora ruft nur Zahlen ab.
-          </Text>
           <View style={styles.buttons}>
-            <Button
-              label={mode === 'browser' ? 'Im Browser verbinden' : 'Mit Google verbinden'}
-              onPress={() => gate('ads_connect') && void ads.connect()}
-              loading={busy}
-              disabled={!mode || configured === false || ads.tablesMissing || (!!ads.busy && !busy)}
-              style={styles.button}
-            />
-            {mode === 'browser' && (
+            {mode === 'phone' ? (
               <Button label="Neu laden" variant="secondary" onPress={() => void ads.reload()} style={styles.button} />
+            ) : (
+              <Button
+                label="Mit Google verbinden"
+                onPress={() => gate('ads_connect') && void ads.connect()}
+                loading={busy}
+                disabled={!adsCanConnect(mode) || configured === false || ads.tablesMissing || (!!ads.busy && !busy)}
+                style={styles.button}
+              />
             )}
           </View>
         </>
@@ -311,7 +314,10 @@ function AccountCard({ account }: { account: AdsAccount }) {
       </View>
 
       {reconnect ? (
-        <Text style={styles.errorText}>{account.last_error ?? 'Der Zugang ist abgelaufen. Bitte verbinde Google Ads neu.'}</Text>
+        <>
+          <Text style={styles.errorText}>{account.last_error ?? 'Der Zugang ist abgelaufen. Bitte verbinde Google Ads neu.'}</Text>
+          {mode === 'phone' && <Text style={styles.phoneHint}>{ADS_RECONNECT_ON_PHONE}</Text>}
+        </>
       ) : (
         !!account.last_error && <Text style={styles.errorText}>Letzter Abgleich: {account.last_error}</Text>
       )}
@@ -340,12 +346,14 @@ function AccountCard({ account }: { account: AdsAccount }) {
         </View>
       ) : (
         <View style={styles.buttons}>
-          {reconnect ? (
+          {reconnect && mode === 'phone' ? (
+            <Button label="Neu laden" variant="secondary" onPress={() => void ads.reload()} disabled={!!ads.busy} style={styles.button} />
+          ) : reconnect ? (
             <Button
-              label={mode === 'browser' ? 'Im Browser neu verbinden' : 'Neu verbinden'}
+              label="Neu verbinden"
               onPress={() => void ads.connect()}
               loading={ads.busy === 'connect'}
-              disabled={!mode || (!!ads.busy && ads.busy !== 'connect')}
+              disabled={!adsCanConnect(mode) || (!!ads.busy && ads.busy !== 'connect')}
               style={styles.button}
             />
           ) : (
@@ -503,6 +511,7 @@ const styles = StyleSheet.create({
   },
   about: { color: Colors.textMuted, fontSize: 14, lineHeight: 20, maxWidth: 760 },
   hint: { color: Colors.textMuted, fontSize: 12.5, lineHeight: 18, maxWidth: 760 },
+  phoneHint: { color: Colors.text, fontSize: 14, lineHeight: 20, maxWidth: 760 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

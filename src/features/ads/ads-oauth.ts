@@ -5,19 +5,21 @@ import { Platform } from 'react-native';
 import { desktop } from '@/lib/desktop';
 
 import { startAds } from './ads-api';
+import { adsConnectMode, type AdsConnectMode } from './ads-logic';
 
 /**
  * Anmeldung bei Google (Google Ads):
  * - Handy: Anmeldefenster des Systems; die Server-Funktion leitet am Ende auf
  *   nexora://werbung um, das Fenster fängt das ab und schließt sich.
- * - Browser: Seite wechselt zu Google und kommt danach auf diese Seite zurück.
- * - Mac-App: Google lässt die Anmeldung in eingebetteten Fenstern nicht zu – deshalb öffnet
- *   sich die Web-Version im normalen Browser. Dort verbinden, danach sind die Zahlen auch hier.
+ * - Webseite: Seite wechselt zu Google und kommt danach auf diese Seite zurück.
+ * - Mac-App: Google lässt die Anmeldung in eingebetteten Fenstern nicht zu, eine Browser-Version
+ *   gibt es nicht mehr – verbunden wird in der Handy-App (outcome „phone“, die Mac-App zeigt
+ *   dann nur den Hinweis). Danach sind die Zahlen auch auf dem Mac.
  */
 export type AdsAuthOutcome =
   | { kind: 'code'; code: string; state: string }
   | { kind: 'redirecting' }
-  | { kind: 'browser' }
+  | { kind: 'phone' }
   | { kind: 'cancelled' }
   | { kind: 'error'; error: string; setup?: boolean };
 
@@ -25,16 +27,10 @@ const PENDING_KEY = 'nexora.ads.pending';
 
 /** Rückleitung in die Handy-App (muss die Server-Funktion „ads“ erlauben) */
 export const ADS_APP_RETURN = 'nexora://werbung';
-/** Web-Version für die Mac-App (dort wird verbunden) */
-export const WEB_APP_WERBUNG = 'https://lunaxora.de/Web/werbung';
 
-const NATIVE = Platform.OS === 'ios' || Platform.OS === 'android';
-
-/** Wie wird hier verbunden? browser = Mac-App (Web-Version im Browser öffnen) */
-export function connectMode(): 'native' | 'web' | 'browser' | null {
-  if (desktop()) return 'browser';
-  if (NATIVE) return 'native';
-  return Platform.OS === 'web' && typeof window !== 'undefined' ? 'web' : null;
+/** Wie wird hier verbunden? phone = Mac-App (verbunden wird in der Handy-App) */
+export function connectMode(): AdsConnectMode {
+  return adsConnectMode({ desktop: !!desktop(), os: Platform.OS, hasWindow: typeof window !== 'undefined' });
 }
 
 function denied(error: string, description?: string | null): string {
@@ -45,10 +41,8 @@ function denied(error: string, description?: string | null): string {
 export async function authorizeAds(): Promise<AdsAuthOutcome> {
   const mode = connectMode();
 
-  if (mode === 'browser') {
-    window.open(WEB_APP_WERBUNG, '_blank');
-    return { kind: 'browser' };
-  }
+  // Mac-App: nichts öffnen – verbunden wird in der Handy-App
+  if (mode === 'phone') return { kind: 'phone' };
 
   if (mode === 'native') {
     const start = await startAds(ADS_APP_RETURN);
@@ -75,7 +69,7 @@ export async function authorizeAds(): Promise<AdsAuthOutcome> {
   }
 
   if (mode !== 'web') return { kind: 'error', error: 'Verbinden geht hier leider nicht.' };
-  // zurück auf genau diese Seite (auch unter lunaxora.de/Web/…)
+  // zurück auf genau diese Seite
   const back = `${window.location.origin}${window.location.pathname}`.replace(/\/+$/, '');
   const start = await startAds(back);
   if (!start.data) return { kind: 'error', error: start.error ?? 'Unbekannter Fehler', setup: start.setup };

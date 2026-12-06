@@ -1,8 +1,9 @@
 // Unit-Tests für die Server-Funktion "account" (Konto löschen, ohne Netz). Start: npm run test:unit
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 
-import { blockedReason, confirmMatches, handleRequest, purgeFolder, WAITLIST_API } from '../../supabase/functions/account/index.ts';
+import { blockedReason, confirmMatches, handleRequest, purgeFolder, WAITLIST_API, waitlistRef } from '../../supabase/functions/account/index.ts';
 
 const SB = 'https://projekt.supabase.co';
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -322,9 +323,24 @@ test('Warteliste: ausgetragen bzw. stand nicht drauf – Status im Log, ohne E-M
     assert.equal(waitlistCalls(calls).length, 1);
     const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
     assert.ok(line, logs);
-    assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, status);
+    const summary = JSON.parse(line.slice('account: Konto gelöscht '.length));
+    assert.equal(summary.waitlist, status);
+    assert.equal('waitlist_ref' in summary, false, 'Kennung nur bei failed');
     for (const secret of ['tom@example.de', 'Tom@Example.de', 'user-jwt', USER]) assert.ok(!logs.includes(secret), secret);
   }
+});
+
+/** SHA-256 der Adresse klein, erste 16 Hex-Zeichen – so sucht README Abschnitt 18 den Eintrag in der Warteliste */
+const TOM_REF = createHash('sha256').update('tom@example.de').digest('hex').slice(0, 16);
+
+test('waitlistRef: 16 Hex-Zeichen SHA-256 der Adresse (klein, ohne Leerzeichen, Domain als Punycode wie in der Warteliste)', async () => {
+  assert.equal(await waitlistRef('tom@example.de'), TOM_REF);
+  assert.equal(await waitlistRef('  Tom@Example.DE '), TOM_REF);
+  assert.match(await waitlistRef('x@y.de'), /^[0-9a-f]{16}$/);
+  assert.notEqual(await waitlistRef('tom@example.com'), TOM_REF);
+  // Umlaut-Domain: die Warteliste speichert sie als Punycode (normEmail) -> gleicher Hash
+  const puny = createHash('sha256').update('anna@xn--mnchen-3ya.de').digest('hex').slice(0, 16);
+  assert.equal(await waitlistRef('Anna@München.de'), puny);
 });
 
 test('Warteliste: Fehler halten das Löschen nie auf (Server-Fehler, abgelehnt, kein JSON, Zeitüberschreitung)', async () => {
@@ -347,8 +363,11 @@ test('Warteliste: Fehler halten das Löschen nie auf (Server-Fehler, abgelehnt, 
     assert.deepEqual(await res.json(), { deleted: true, files: 0 });
     assert.equal(calls.filter((c) => c.url.includes('/auth/v1/admin/users/')).length, 1, `${label}: Konto trotzdem gelöscht`);
     const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
-    assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, 'failed', label);
-    assert.ok(!logs.includes('tom@example.de') && !logs.includes('user-jwt'), label);
+    const summary = JSON.parse(line.slice('account: Konto gelöscht '.length));
+    assert.equal(summary.waitlist, 'failed', label);
+    // Kennung zum Austragen von Hand: 16 Hex-Zeichen SHA-256 der Adresse (klein) – nie die Adresse
+    assert.equal(summary.waitlist_ref, TOM_REF, label);
+    assert.ok(!logs.includes('tom@example.de') && !/Tom@Example/i.test(logs) && !logs.includes('user-jwt'), label);
   }
 });
 
@@ -374,6 +393,7 @@ test('Warteliste: mit Zeitlimit (AbortSignal), WAITLIST_FUNCTION_URL ersetzt die
     assert.equal(s.calls.some((c) => c.url.includes('unsicher.example')), false);
     const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
     assert.equal(JSON.parse(line.slice('account: Konto gelöscht '.length)).waitlist, 'skipped', off);
+    assert.equal('waitlist_ref' in JSON.parse(line.slice('account: Konto gelöscht '.length)), false, off);
   }
   // leer = Standard-Adresse
   const empty = fakeNet(plain(leave()), { ...ENV, WAITLIST_FUNCTION_URL: '  ' });

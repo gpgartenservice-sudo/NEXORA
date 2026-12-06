@@ -6,6 +6,10 @@
  * über den Code bei der Registrierung schon bestätigt – deshalb steht man sofort auf der Warteliste,
  * ohne Bestätigungs-E-Mail. Die ersten 20 bestätigten Plätze bekommen 3 Monate Pro kostenlos. Nach dem
  * Eintragen kommt eine Willkommens-E-Mail von emails@lunaxora.de mit Link zum Austragen.
+ * Auf die Warteliste kommt man nur über "Auf die Warteliste" (account_join), nie allein dadurch, dass man
+ * ein Konto anlegt. Bremse für die Willkommens-E-Mail (in der Datenbank, waitlist-konto.sql): höchstens
+ * eine je Adresse und Stunde – auch wenn man sich zwischendurch austrägt – und 120 pro Stunde insgesamt;
+ * der Platz wird trotzdem vergeben.
  *
  * Anfragen ("Verify JWT" in den Einstellungen der Funktion bleibt AUS – das Zugangstoken kommt aus dem
  * App-Projekt; diese Funktion prüft es selbst beim Auth-Server der App: GET /auth/v1/user):
@@ -13,12 +17,16 @@
  *   Mit Header "Authorization: Bearer <Zugangstoken des LUNAXORA-Kontos>":
  *   POST { action: 'me' }            -> { ok, status: 'none'|'pending'|'confirmed', place, bonus, slots, bonus_left }
  *   POST { action: 'account_join' }  -> { ok, place, bonus, slots, new }  (eintragen und sofort bestätigt;
- *                                       new = Platz eben erst vergeben -> Willkommens-E-Mail)
+ *                                       new = Platz eben erst vergeben -> Willkommens-E-Mail, wenn die
+ *                                       Bremse es erlaubt)
  *   POST { action: 'account_leave' } -> { ok, removed }                   (austragen)
- *     Fehler: 401 not_signed_in (Header fehlt oder Sitzung ungültig), 403 email_not_confirmed
- *     (E-Mail des Kontos nicht bestätigt oder Gast-Konto), 502 auth_error (Auth-Server nicht erreichbar).
+ *     Fehler: 401 not_signed_in (Header fehlt, oder der Auth-Server lehnt die Sitzung ab: 400/403/404),
+ *     403 email_not_confirmed (E-Mail des Kontos nicht bestätigt oder Gast-Konto), 502 auth_error
+ *     (Auth-Server nicht erreichbar, gestört oder überlastet – oder er antwortet 401: dann lehnt das
+ *     Gateway den Schlüssel APP_SUPABASE_KEY ab, ein Fehler der Einrichtung, nicht der Anmeldung).
  *   Ohne Anmeldung, nur noch für Links aus älteren E-Mails:
- *   POST { action: 'confirm', token }  -> { ok, place, bonus, slots }  (Klick in der E-Mail)
+ *   POST { action: 'confirm', token }  -> { ok, place, bonus, slots, new }  (Klick in der E-Mail;
+ *                                         new = false: war schon vorher bestätigt)
  *   POST { action: 'leave', token }    -> { ok: true, removed }         (Austragen)
  *   POST ?leave=<token> (One-Click-Abmeldung aus dem Mailprogramm, RFC 8058)
  *   GET  ?leave=<token> -> Weiterleitung zur Website (#austragen=…), die vor dem Löschen fragt
@@ -216,8 +224,11 @@ export async function accountEmail(req: Request, deps: Deps): Promise<{ email: s
     console.error('waitlist auth', 'unreachable');
     return { response: priv(502, { error: 'auth_error' }) };
   }
-  // 5xx/429: Auth-Server gestört oder überlastet – kein Grund, die Anmeldung für ungültig zu halten
-  if (res.status >= 500 || res.status === 429) {
+  // 5xx/429: Auth-Server gestört oder überlastet – kein Grund, die Anmeldung für ungültig zu halten.
+  // 401: kommt vom Gateway, wenn der Schlüssel (APP_SUPABASE_KEY) nicht passt – ungültige oder
+  // abgelaufene Sitzungen meldet der Auth-Server mit 403 (bad_jwt, session_not_found) bzw. 404
+  // (user_not_found). Mit 401 not_signed_in würde die Website abmelden und neu anmelden – im Kreis.
+  if (res.status >= 500 || res.status === 429 || res.status === 401) {
     console.error('waitlist auth', res.status);
     void res.body?.cancel().catch(() => null); // Antwort verwerfen, nicht darauf warten
     return { response: priv(502, { error: 'auth_error' }) };
@@ -945,7 +956,8 @@ async function handleAccount(
   });
   if (!row) return priv(502, { error: 'server_error' });
   if (row.o_new) {
-    // o_mail = false: über 120 E-Mails in der letzten Stunde (Bremse für alle) – der Platz steht trotzdem
+    // o_mail = false: Bremse (diese Adresse hat in der letzten Stunde schon eine bekommen, oder
+    // insgesamt 120 E-Mails in der letzten Stunde) – der Platz steht trotzdem
     if (row.o_mail && TOKEN.test(row.o_token ?? ''))
       await sendWelcome(deps, base, email, row.o_token, {
         place: row.o_place,
@@ -953,7 +965,7 @@ async function handleAccount(
         slots: row.o_slots,
         account: true,
       });
-    else console.warn('waitlist welcome mail', row.o_mail ? 'invalid_token' : 'busy');
+    else console.warn('waitlist welcome mail', row.o_mail ? 'invalid_token' : 'throttled');
   }
   return priv(200, { ok: true, place: row.o_place, bonus: row.o_bonus, slots: row.o_slots, new: row.o_new });
 }
@@ -1035,7 +1047,9 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
           slots: row.o_slots,
           account: false,
         });
-      return json(200, { ok: true, place: row.o_place, bonus: row.o_bonus, slots: row.o_slots });
+      // new = false: Link schon einmal geklickt (Platz war schon vergeben) – die Website zählt dann keine
+      // neue Anmeldung (Google-Ads-Conversion nur für einen neuen Platz)
+      return json(200, { ok: true, place: row.o_place, bonus: row.o_bonus, slots: row.o_slots, new: row.o_new === true });
     }
 
     return json(400, { error: 'invalid_action' });

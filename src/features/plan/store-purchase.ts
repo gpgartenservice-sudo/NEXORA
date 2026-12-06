@@ -1,6 +1,6 @@
 /**
  * Abo über App Store / Google Play – nur in den Handy-Apps (store-purchase.native.ts, Metro
- * nimmt automatisch die passende Datei). Im Browser und in der Mac-App wird mit Stripe bezahlt
+ * nimmt automatisch die passende Datei). In der Mac-App wird mit Stripe bezahlt
  * (billing-api.ts); hier gibt es deshalb nur leere Platzhalter.
  */
 import type { PaidTier } from './plan-logic';
@@ -19,7 +19,7 @@ export async function buyInStore(tier: PaidTier, interval: StoreInterval, userId
   void tier;
   void interval;
   void userId;
-  return { error: 'Im Browser und in der Mac-App bezahlst du über die Bezahlseite.' };
+  return { error: 'In der Mac-App bezahlst du über die Bezahlseite.' };
 }
 
 /** „Käufe wiederherstellen“ */

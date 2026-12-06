@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  ADS_CONNECT_ON_PHONE,
+  ADS_RECONNECT_ON_PHONE,
+  adsCanConnect,
+  adsConnectMode,
   adsDigest,
   campaignLines,
   channelLabel,
@@ -138,4 +142,30 @@ test('Kurzfassung für Luna: 30 Tage, Beträge in der Kontowährung, nichts ohne
   assert.equal(plain(d.kampagnen[0].ausgaben), '30,00 €');
   assert.equal(adsDigest({ ...account, status: 'choose' }, CAMPAIGNS, STATS, '2026-12-04'), null);
   assert.equal(adsDigest(null, [], [], '2026-12-04'), null);
+});
+
+test('Verbinden: Mac-App öffnet nichts mehr (keine Browser-Version), Handy und Webseite verbinden selbst', () => {
+  // Mac-App (Electron: Platform.OS ist dort 'web', die Brücke ist da) -> Hinweis aufs Handy
+  assert.equal(adsConnectMode({ desktop: true, os: 'web', hasWindow: true }), 'phone');
+  assert.equal(adsConnectMode({ desktop: false, os: 'ios', hasWindow: false }), 'native');
+  assert.equal(adsConnectMode({ desktop: false, os: 'android', hasWindow: false }), 'native');
+  assert.equal(adsConnectMode({ desktop: false, os: 'web', hasWindow: true }), 'web');
+  assert.equal(adsConnectMode({ desktop: false, os: 'web', hasWindow: false }), null);
+  assert.equal(adsConnectMode({ desktop: false, os: 'windows', hasWindow: true }), null);
+  assert.equal(adsCanConnect('native'), true);
+  assert.equal(adsCanConnect('web'), true);
+  assert.equal(adsCanConnect('phone'), false);
+  assert.equal(adsCanConnect(null), false);
+});
+
+test('Hinweise in der Mac-App: aufs Handy verweisen, keine Adresse, kein Browser', () => {
+  assert.equal(
+    ADS_CONNECT_ON_PHONE,
+    'Google Ads verbindest du in der LUNAXORA-App auf deinem iPhone oder Android-Handy. Danach siehst du die Zahlen auch hier.',
+  );
+  for (const text of [ADS_CONNECT_ON_PHONE, ADS_RECONNECT_ON_PHONE]) {
+    assert.match(text, /iPhone oder Android-Handy/);
+    assert.match(text, /Danach siehst du die Zahlen auch hier\.$/);
+    assert.doesNotMatch(text, /Browser|https?:|lunaxora\.de/i);
+  }
 });

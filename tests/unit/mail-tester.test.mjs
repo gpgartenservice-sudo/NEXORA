@@ -1,6 +1,8 @@
 // Unit-Tests: Tester-Anfragen (Funktion "mail", kinds "tester_request" und "tester_decision",
-// Skript 20261216090000_tester_anfragen.sql). Tester-Anfragen gehen nur noch angemeldet: die
-// E-Mail-Adresse kommt aus dem Konto (Website-Konto = App-Konto). Start: npm run test:unit
+// Skripte 20261216090000_tester_anfragen.sql und 20261218090000_tester_mac.sql). Tester-Anfragen gehen
+// nur noch angemeldet: die E-Mail-Adresse kommt aus dem Konto (Website-Konto = App-Konto). Geräte:
+// iPhone, Android, Mac – die Browser-Version lunaxora.de/Web/ gibt es seit dem 5. Dezember 2026 nicht
+// mehr. Start: npm run test:unit
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
@@ -19,6 +21,22 @@ const RESEND = 'https://api.resend.com/emails';
 const ID = '11111111-2222-4333-8444-555555555555';
 const IP = '203.0.113.7';
 const ADDRESS = 'LUNAXORA GbR, Zu den Gärten 60, 59755 Arnsberg, kontakt@lunaxora.de';
+
+/** Annahme-Mail: Zeilen zu den Geräten (ohne TestFlight-Link) – iPhone, Android, Mac; kein Browser mehr */
+const IPHONE_LATER = 'iPhone: Den Link für TestFlight schicken wir dir, sobald Apple die Testversion freigegeben hat.';
+const DEVICE_LINES = [
+  'Android: https://lunaxora.de/Tester/lunaxora-beta.apk',
+  '(Android fragt einmal, ob dein Browser Apps installieren darf – das bitte erlauben.)',
+  'Mac – für Macs mit Apple-Chip (M1 oder neuer): https://lunaxora.de/Tester/lunaxora-mac.dmg',
+  '(Die heruntergeladene Datei öffnen und Lunaxora in den Ordner „Programme“ ziehen. Beim ersten Öffnen warnt macOS, weil die App noch nicht von Apple notarisiert ist – die Meldung einfach schließen, nicht „In den Papierkorb legen“. Dann: Systemeinstellungen → Datenschutz & Sicherheit → ganz nach unten scrollen → bei Lunaxora auf „Trotzdem öffnen“ klicken und mit deinem Mac-Passwort oder Touch ID bestätigen.)',
+];
+/** Nichts mehr zur Browser-Version: kein /Web/, kein „im Browser“, keine Zeile „Browser: …“ */
+function assertNoBrowserVersion(text) {
+  assert.doesNotMatch(text, /\/Web\b/);
+  assert.doesNotMatch(text, /im Browser/i);
+  assert.doesNotMatch(text, /^Browser:/m);
+  assert.doesNotMatch(text, /Browser-Version|Web-Version/i);
+}
 
 // ohne E-Mail: die kommt aus dem angemeldeten Konto (ACCOUNT)
 const REQ = {
@@ -75,6 +93,7 @@ function setup({
   accountStatus = 200,
   resendStatus = 200,
   env = {},
+  authTimeoutMs,
 } = {}) {
   const calls = [];
   let kind = null;
@@ -84,6 +103,9 @@ function setup({
     if (u === `${SB}/auth/v1/user`) {
       if (kind === 'tester_request') {
         if (accountStatus === 'offline') throw new Error('offline');
+        // hängt, bis das Zeitlimit (AbortSignal) zuschlägt
+        if (accountStatus === 'hang')
+          return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
         return Response.json(account, { status: accountStatus });
       }
       return Response.json(user, { status: userStatus });
@@ -96,7 +118,7 @@ function setup({
     return new Response('unerwartet', { status: 500 });
   };
   const all = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: KEY, RESEND_API_KEY: 're_test', MAIL_FROM: 'emails@lunaxora.de', ...env };
-  const deps = { env: (k) => all[k], fetch, now: () => new Date('2026-12-04T13:05:00Z') };
+  const deps = { env: (k) => all[k], fetch, now: () => new Date('2026-12-04T13:05:00Z'), ...(authTimeoutMs ? { authTimeoutMs } : {}) };
   /** Anfrage an die Funktion; Kopfzeilen mit Wert null fallen weg */
   const send = (body, headers) => {
     kind = body?.kind ?? null;
@@ -131,6 +153,16 @@ test('testerNotifyMail: alle Angaben, Link zur Plan-Seite, kein Zeilenumbruch im
       'Neue Anfrage zum Testen von LUNAXORA:\n\nAnnehmen oder ablehnen: https://lunaxora.de/Plan/\nAntworten auf diese E-Mail gehen direkt an erika@example.com.\n\nName: ',
     ),
   );
+});
+
+test('testerNotifyMail: Gerät Mac; alte Anfragen mit „browser“ zeigen „Browser“; Unbekanntes als Text', () => {
+  const mail = (device) => testerNotifyMail({ name: 'Erika', email: 'e@x.de', business: 'Garten', device }, new Date('2026-12-05T10:00:00Z')).text;
+  assert.match(mail('mac'), /\nGerät: Mac\n/);
+  assert.match(mail('iphone'), /\nGerät: iPhone\n/);
+  assert.match(mail('android'), /\nGerät: Android\n/);
+  assert.match(mail('browser'), /\nGerät: Browser\n/);
+  assert.match(mail('constructor'), /\nGerät: constructor\n/);
+  assert.match(mail('toString'), /\nGerät: toString\n/);
 });
 
 test('testerNotifyMail: Freitext kann keine eigenen Zeilen vortäuschen – nur als „> …“ nach dem echten Link', () => {
@@ -169,11 +201,13 @@ test('testerApprovalMail: Anleitung, Code als Ausweg, Pro bis 28. Februar 2027',
   assert.equal(m.fromName, 'LUNAXORA');
   assert.equal(m.subject, 'Du bist dabei: LUNAXORA vorab testen');
   assert.match(m.text, /^Hallo Erika,\n/);
-  assert.match(m.text, /iPhone: Den Link für TestFlight schicken wir dir, sobald Apple die Testversion freigegeben hat – bis dahin geht alles im Browser\./);
-  assert.match(m.text, /Android: https:\/\/lunaxora\.de\/Tester\/lunaxora-beta\.apk/);
-  assert.match(m.text, /Android fragt einmal, ob dein Browser Apps installieren darf/);
-  assert.match(m.text, /^Browser: https:\/\/lunaxora\.de\/Web\/$/m);
-  assert.doesNotMatch(m.text, /Web\/register/);
+  // Geräte genau in dieser Reihenfolge: iPhone (Link kommt noch), Android, Mac mit den Schritten für macOS
+  assert.ok(m.text.includes(`\nSo bekommst du LUNAXORA:\n\n${[IPHONE_LATER, ...DEVICE_LINES].join('\n')}\n\n`), m.text);
+  assert.match(m.text, /^Mac – für Macs mit Apple-Chip \(M1 oder neuer\): https:\/\/lunaxora\.de\/Tester\/lunaxora-mac\.dmg$/m);
+  assert.match(m.text, /weil die App noch nicht von Apple notarisiert ist/);
+  assert.match(m.text, /Systemeinstellungen → Datenschutz & Sicherheit → .*„Trotzdem öffnen“/);
+  assert.doesNotMatch(m.text, /Rechtsklick|Öffnen“ wählen/);
+  assertNoBrowserVersion(m.text);
   assert.match(
     m.text,
     /Registriere dich mit genau dieser E-Mail-Adresse \(erika@example\.com\) und bestätige sie mit dem Code aus unserer Bestätigungs-Mail – dann bist du sofort drin und hast Pro bis zum 28\. Februar 2027\. Hast du schon ein Konto mit dieser Adresse, reicht die Bestätigung\./,
@@ -225,6 +259,11 @@ test('Anfrage: ungültige Felder -> 400 mit Feldname, nichts passiert', async ()
     [{ device: 'windows' }, 'invalid_device'],
     [{ device: 'constructor' }, 'invalid_device'],
     [{ device: undefined }, 'invalid_device'],
+    // Browser-Version gibt es seit dem 5. Dezember 2026 nicht mehr: neue Anfragen nur iPhone, Android, Mac
+    [{ device: 'browser' }, 'invalid_device'],
+    [{ device: ' Browser ' }, 'invalid_device'],
+    [{ device: 'web' }, 'invalid_device'],
+    [{ device: 'macos' }, 'invalid_device'],
   ];
   for (const [patch, error] of cases) {
     const { calls, call } = setup();
@@ -279,6 +318,32 @@ test('Anfrage: neu -> Datenbank mit Server-Schlüssel, Mail an kontakt@ mit Antw
   assert.equal(calls.filter((c) => c.url.includes('/auth/v1/user')).length, 1);
 });
 
+test('Anfrage: Geräte – iPhone, Android und Mac gehen (Schreibweise egal), Browser nicht mehr', async () => {
+  for (const [device, stored, label] of [
+    ['iphone', 'iphone', 'iPhone'],
+    [' iPhone ', 'iphone', 'iPhone'],
+    ['android', 'android', 'Android'],
+    ['mac', 'mac', 'Mac'],
+    ['Mac', 'mac', 'Mac'],
+    [' MAC ', 'mac', 'Mac'],
+  ]) {
+    const { call, mails, rpc } = setup();
+    const res = await call({ ...REQ, device });
+    assert.equal(res.status, 200, device);
+    assert.deepEqual(await res.json(), { ok: true, new: true });
+    assert.equal(JSON.parse(rpc('tester_request_create')[0].init.body).p_device, stored, device);
+    assert.match(mails()[0].text, new RegExp(`\\nGerät: ${label}\\n`), device);
+  }
+  // Browser: abgewiesen, bevor Anmeldung, Datenbank oder Mail passieren
+  for (const device of ['browser', 'BROWSER', ' browser ']) {
+    const { calls, call } = setup();
+    const res = await call({ ...REQ, device });
+    assert.equal(res.status, 400, device);
+    assert.deepEqual(await res.json(), { error: 'invalid_device' });
+    assert.equal(calls.length, 0, device);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Anmeldung: nur mit Konto, E-Mail-Adresse aus dem Konto (bestätigt)
 // ---------------------------------------------------------------------------
@@ -300,22 +365,46 @@ test('Anfrage: ohne Anmeldung -> 401 not_signed_in, ohne Datenbank', async () =>
   }
 });
 
-test('Anfrage: Token ungültig/abgelaufen -> 401, Auth-Server kaputt/weg -> 502 auth_error – nie die Datenbank', async () => {
+test('Anfrage: Token ungültig/abgelaufen -> 401, Auth-Server kaputt/weg/überlastet/Schlüssel falsch -> 502 auth_error – nie die Datenbank', async () => {
   for (const [accountStatus, status, error] of [
-    [401, 401, 'not_signed_in'],
+    [400, 401, 'not_signed_in'],
     [403, 401, 'not_signed_in'],
     [404, 401, 'not_signed_in'],
+    // 401 kommt vom Gateway (apikey abgelehnt) – Fehler der Einrichtung, nicht der Anmeldung:
+    // mit 401 würde die Tester-Seite abmelden und neu anmelden lassen
+    [401, 502, 'auth_error'],
+    [429, 502, 'auth_error'],
     [500, 502, 'auth_error'],
     [503, 502, 'auth_error'],
     ['offline', 502, 'auth_error'],
   ]) {
     const { calls, call, mails } = setup({ accountStatus, account: { message: 'invalid JWT' } });
-    const res = await call(REQ);
+    const { result: res, logs } = await captureErrors(() => call(REQ));
     assert.equal(res.status, status, String(accountStatus));
     assert.deepEqual(await res.json(), { error });
     assert.deepEqual(calls.map((c) => c.url), [`${SB}/auth/v1/user`]);
     assert.equal(mails().length, 0);
+    // Störungen stehen im Log (nur der Status), abgelehnte Sitzungen nicht; nie Token oder Adresse
+    if (status === 502) assert.equal(logs, `tester_request auth ${accountStatus === 'offline' ? 'unreachable' : accountStatus}`, String(accountStatus));
+    else assert.equal(logs, '', String(accountStatus));
+    assert.ok(!logs.includes('token-abc') && !/erika/i.test(logs), logs);
   }
+});
+
+test('Anfrage: Prüfung der Anmeldung mit Zeitlimit (8 s) – hängt der Auth-Server, 502 auth_error', async () => {
+  const s = setup();
+  await s.call(REQ);
+  const authCall = s.calls.find((c) => c.url === `${SB}/auth/v1/user`);
+  assert.ok(authCall.init.signal instanceof AbortSignal, 'mit AbortSignal');
+  const hang = setup({ accountStatus: 'hang', authTimeoutMs: 100 });
+  const t0 = Date.now();
+  const { result: res, logs } = await captureErrors(() => hang.call(REQ));
+  assert.ok(Date.now() - t0 < 2000, 'bricht nach dem Zeitlimit ab');
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: 'auth_error' });
+  assert.equal(logs, 'tester_request auth unreachable');
+  assert.deepEqual(hang.calls.map((c) => c.url), [`${SB}/auth/v1/user`]);
+  assert.equal(hang.mails().length, 0);
 });
 
 test('Anfrage: E-Mail nicht bestätigt, anonym oder ohne Adresse -> 403 email_not_confirmed, keine Datenbank, keine Mail', async () => {
@@ -531,7 +620,9 @@ test('Entscheidung: annehmen -> Mail mit Code und Links, danach tester_request_m
   assert.match(m.text, /^Hallo Erika Beispiel,/);
   assert.match(m.text, /gib diesen Code ein: LX-AB2C-D3EF/);
   assert.match(m.text, /https:\/\/lunaxora\.de\/Tester\/lunaxora-beta\.apk/);
-  assert.match(m.text, /^Browser: https:\/\/lunaxora\.de\/Web\/$/m);
+  assert.match(m.text, /^Mac – für Macs mit Apple-Chip \(M1 oder neuer\): https:\/\/lunaxora\.de\/Tester\/lunaxora-mac\.dmg$/m);
+  assert.ok(m.text.includes(DEVICE_LINES.join('\n')), 'Android- und Mac-Zeilen samt Warnhinweis für macOS');
+  assertNoBrowserVersion(m.text);
   assert.match(m.text, /Registriere dich mit genau dieser E-Mail-Adresse \(erika@example\.com\)/);
   assert.match(m.text, /Pro bis zum 28\. Februar 2027/);
   assert.match(m.text, /Tom und Pascal von LUNAXORA/);
@@ -548,12 +639,15 @@ test('Entscheidung: TESTER_TESTFLIGHT_URL gesetzt / nicht gesetzt', async () => 
   const a = withLink.mails()[0].text;
   assert.match(a, /iPhone \(über TestFlight\): https:\/\/testflight\.apple\.com\/join\/AbCd1234/);
   assert.doesNotMatch(a, /schicken wir dir/);
+  assert.ok(a.includes(`iPhone (über TestFlight): https://testflight.apple.com/join/AbCd1234\n${DEVICE_LINES.join('\n')}`));
+  assertNoBrowserVersion(a);
 
   const without = setup();
   await without.decide({});
   const b = without.mails()[0].text;
-  assert.match(b, /iPhone: Den Link für TestFlight schicken wir dir, sobald Apple die Testversion freigegeben hat – bis dahin geht alles im Browser\./);
+  assert.ok(b.split('\n').includes(IPHONE_LATER), 'iPhone: Link kommt nach – ohne Verweis auf den Browser');
   assert.doesNotMatch(b, /testflight\.apple\.com/);
+  assertNoBrowserVersion(b);
 
   // kein https -> wie nicht gesetzt
   const wrong = setup({ env: { TESTER_TESTFLIGHT_URL: 'javascript:alert(1)' } });
@@ -569,6 +663,8 @@ test('Entscheidung: Konto gibt es schon (account=true) -> „öffne die App einf
   assert.match(t, /Pro hast du bis zum 28\. Februar 2027\./);
   assert.match(t, /Auf einem anderen Gerät/);
   assert.doesNotMatch(t, /LX-AB2C-D3EF|Registriere dich/);
+  assert.ok(t.includes(`Auf einem anderen Gerät bekommst du LUNAXORA so:\n\n${[IPHONE_LATER, ...DEVICE_LINES].join('\n')}\n\n`), t);
+  assertNoBrowserVersion(t);
 });
 
 test('Entscheidung: ablehnen -> freundliche Absage mit Warteliste', async () => {

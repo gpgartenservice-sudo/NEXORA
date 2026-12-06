@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase } from '@/lib/supabase';
 
 import { adsSetup, chooseAds, disconnectAds, finishAds, syncAds, type AdsSetup, type ConnectReply } from './ads-api';
-import { dayBefore, needsSync, todayIn, type AdsAccount, type AdsCampaign, type AdsStat } from './ads-logic';
+import { ADS_CONNECT_ON_PHONE, dayBefore, needsSync, todayIn, type AdsAccount, type AdsCampaign, type AdsStat } from './ads-logic';
 import { authorizeAds, readAdsReturn, type AdsAuthOutcome, type AdsReturnParams } from './ads-oauth';
 
 export type AdsMessage = { tone: 'error' | 'success' | 'info'; text: string; setup?: boolean };
@@ -31,7 +31,7 @@ type State = {
   /** Zahlen holen, wenn sie älter als ein paar Stunden sind (einmal pro Sitzung) */
   autoSync: () => void;
   disconnect: () => Promise<void>;
-  /** Daten neu aus der Datenbank laden (z. B. wenn in der Mac-App nach dem Verbinden im Browser) */
+  /** Daten neu aus der Datenbank laden (z. B. in der Mac-App, nachdem auf dem Handy verbunden wurde) */
   reload: () => Promise<void>;
 };
 
@@ -157,11 +157,9 @@ export function AdsProvider({ userId, children }: { userId: string; children: Re
   const finishOutcome = useCallback(
     async (outcome: AdsAuthOutcome) => {
       if (outcome.kind === 'cancelled' || outcome.kind === 'redirecting') return;
-      if (outcome.kind === 'browser') {
-        setMessage({
-          tone: 'info',
-          text: 'Im Browser hat sich Lunaxora geöffnet: Melde dich dort an und verbinde Google Ads. Danach tippst du hier auf „Neu laden“.',
-        });
+      if (outcome.kind === 'phone') {
+        // Mac-App: verbunden wird in der Handy-App
+        setMessage({ tone: 'info', text: ADS_CONNECT_ON_PHONE });
         return;
       }
       if (outcome.kind === 'error') {

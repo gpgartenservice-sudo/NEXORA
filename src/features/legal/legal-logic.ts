@@ -15,8 +15,11 @@ export const LEGAL_URLS = {
 
 export type LegalPage = keyof typeof LEGAL_URLS;
 
-/** Fassung der AGB und des AV-Vertrags, der man bei der Registrierung zustimmt ("Stand" in web-recht/) */
-export const TERMS_VERSION = '2026-11-23';
+/**
+ * Fassung der AGB und des AV-Vertrags, der man bei der Registrierung zustimmt (neuestes "Stand" in
+ * web-recht/: AGB 5. Dezember 2026). Gleicher Wert in js/konto.js der Website (Registrierung auf lunaxora.de).
+ */
+export const TERMS_VERSION = '2026-12-05';
 
 /** Für supabase.auth.signUp(options.data): welche Fassung wann bestätigt wurde */
 export function termsAcceptance(now: Date) {

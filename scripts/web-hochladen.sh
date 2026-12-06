@@ -10,10 +10,10 @@
 #                               bash scripts/web-hochladen.sh kuendigen
 #  Datenschutz, AGB und AV-Vertrag der App (Ordner "App"):
 #                               bash scripts/web-hochladen.sh recht
-#  Die ganze App im Browser (Vorab-Zugang, Ordner "Web" → lunaxora.de/Web/):
-#                               bash scripts/web-hochladen.sh web
-#    (baut mit LUNAXORA_WEB_BASE=/Web neu, siehe app.config.js; vorher muss
-#    20261213090000_vorab_zugang.sql laufen, sonst ist die App für alle offen)
+#  NICHT MEHR: "web" (die ganze App im Browser, lunaxora.de/Web/) – die
+#    Browser-Version ist seit dem 5. Dezember 2026 eingestellt. Das Skript
+#    bricht bei "web" mit einer Meldung ab. Tester bekommen die Mac-App
+#    (npm run mac:dmg, siehe supabase/README.md, Abschnitt 30).
 #
 #  - Nimmt web-angebot/index.html, setzt die öffentliche Supabase-Adresse und
 #    den Publishable Key aus der .env ein und legt das Ergebnis in
@@ -38,6 +38,16 @@ CONF="$HOME/.nexora-upload.conf"
 grn() { printf '\033[32m%s\033[0m\n' "$*"; }
 red() { printf '\033[31m%s\033[0m\n' "$*"; }
 
+# --- 0. Browser-Version eingestellt (5. Dezember 2026) ---------------------
+case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
+    web|browser)
+        red "Die Browser-Version (lunaxora.de/Web/) ist seit dem 5. Dezember 2026 eingestellt – \"$1\" baut und lädt nichts mehr hoch."
+        echo "Auf dem Server liegt im Ordner Web nur noch die .htaccess, die auf die Startseite weiterleitet."
+        echo "Tester bekommen stattdessen die Mac-App: npm run mac:dmg, dann release/Lunaxora-<Version>-arm64.dmg"
+        echo "als Tester/lunaxora-mac.dmg hochladen (supabase/README.md, Abschnitt 30)."
+        exit 1 ;;
+esac
+
 # --- 1. Seite fertig machen ------------------------------------------------
 envval() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r'; }
 SB_URL="$(envval EXPO_PUBLIC_SUPABASE_URL)"
@@ -57,7 +67,6 @@ printf '%s' "$SUB" | grep -Eq '^[A-Za-z0-9-]+$' || {
 # Welche Seite? Standard: Angebotsseite; "kunde": Kundenseite für neue Kunden
 # (Links https://lunaxora.de/Kunde/?einladung=…, Server-Funktion "mail")
 SRC="web-angebot"; DIST="dist-angebot"; TEST_URL="$WEB_URL/"; FILES="index.html .htaccess"
-DIRS=""; WEB_APP=0
 case "${1:-angebot}" in
     angebot) ;;
     kunde)
@@ -72,48 +81,15 @@ case "${1:-angebot}" in
         # Rechtstexte der App (ohne Platzhalter, werden nur kopiert)
         SRC="web-recht"; DIST="dist-recht"; SUB="App"; FILES="datenschutz.html agb.html avv.html"
         TEST_URL="$(printf '%s' "$WEB_URL" | sed -E 's|^(https://[^/]+).*|\1|')/App/datenschutz.html" ;;
-    web)
-        # die ganze App im Browser (Vorab-Zugang bis zum Start, danach die Web-App)
-        SRC=""; DIST="dist-web"; SUB="Web"; FILES="index.html favicon.ico .htaccess"; DIRS="_expo assets"; WEB_APP=1
-        TEST_URL="$(printf '%s' "$WEB_URL" | sed -E 's|^(https://[^/]+).*|\1|')/Web/" ;;
-    *) red "Unbekannte Seite \"$1\" – erlaubt: angebot (Standard), kunde, kuendigen, recht oder web"; exit 1 ;;
+    *) red "Unbekannte Seite \"$1\" – erlaubt: angebot (Standard), kunde, kuendigen oder recht"; exit 1 ;;
 esac
 
-if [ "$WEB_APP" = 1 ]; then
-    echo "Die App wird unter lunaxora.de/Web/ für alle erreichbar."
-    echo "Vorher muss im Supabase-SQL-Editor das Skript supabase/migrations/20261213090000_vorab_zugang.sql"
-    echo "gelaufen sein – sonst kommt jeder, der sich dort anmeldet, sofort in die ganze App."
-    read -r -p "Ist das Skript ausgeführt? (j/n) " SQL_OK
-    [ "$SQL_OK" = "j" ] || [ "$SQL_OK" = "J" ] || { echo "Abgebrochen – erst das Skript ausführen."; exit 0; }
-    rm -rf "$DIST"
-    LUNAXORA_WEB_BASE=/Web npx expo export --platform web --output-dir "$DIST" || { red "Bauen fehlgeschlagen – nichts hochgeladen."; exit 1; }
-    grep -q 'src="/Web/_expo/' "$DIST/index.html" || { red "index.html zeigt nicht auf /Web/ – nichts hochgeladen."; exit 1; }
-    cat > "$DIST/.htaccess" <<'HTACCESS'
-# Lunaxora im Browser: jede Adresse unter /Web/ zeigt die App (die App kümmert sich selbst um die Seiten)
-DirectoryIndex index.html
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteBase /Web/
-  RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . index.html [L]
-</IfModule>
-<IfModule mod_headers.c>
-  # index.html immer frisch (neue Version sofort da); die Dateien in _expo haben Kennungen im Namen
-  <FilesMatch "^index\.html$">
-    Header set Cache-Control "no-cache"
-  </FilesMatch>
-</IfModule>
-HTACCESS
-    grn "Fertig gebaut: $DIST/ ($(du -sh "$DIST" | cut -f1))"
-else
-    mkdir -p "$DIST"
-    for F in $FILES; do
-        sed -e "s|%%SUPABASE_URL%%|$SB_URL|g" -e "s|%%SUPABASE_KEY%%|$SB_KEY|g" "$SRC/$F" > "$DIST/$F"
-        if grep -q '%%SUPABASE_' "$DIST/$F"; then red "Platzhalter in $F nicht ersetzt – nichts hochgeladen."; exit 1; fi
-        grn "Fertig: $DIST/$F"
-    done
-fi
+mkdir -p "$DIST"
+for F in $FILES; do
+    sed -e "s|%%SUPABASE_URL%%|$SB_URL|g" -e "s|%%SUPABASE_KEY%%|$SB_KEY|g" "$SRC/$F" > "$DIST/$F"
+    if grep -q '%%SUPABASE_' "$DIST/$F"; then red "Platzhalter in $F nicht ersetzt – nichts hochgeladen."; exit 1; fi
+    grn "Fertig: $DIST/$F"
+done
 
 # --- 2. Hochladen ----------------------------------------------------------
 WEB_HOST=""; WEB_USER=""; WEB_DIR=""
@@ -146,7 +122,7 @@ case "$(printf '%s' "$WEB_DIR" | tr '[:upper:]' '[:lower:]')" in
 esac
 
 echo
-echo "Ziel:  $WEB_USER@$WEB_HOST (SFTP)  →  $WEB_DIR/$SUB/  ($FILES${DIRS:+ + Ordner $DIRS})"
+echo "Ziel:  $WEB_USER@$WEB_HOST (SFTP)  →  $WEB_DIR/$SUB/  ($FILES)"
 echo "       (die Homepage in $WEB_DIR bleibt unberührt)"
 read -r -p "Hochladen? (j/n) " OK
 [ "$OK" = "j" ] || [ "$OK" = "J" ] || { echo "Abgebrochen."; exit 0; }
@@ -162,7 +138,6 @@ trap 'rm -f "$BATCH"' EXIT
     echo "pwd"
     echo "lcd $DIST"
     for F in $FILES; do echo "put $F"; done
-    for D in $DIRS; do echo "put -r $D"; done
     echo "ls -l $FILES"
 } > "$BATCH"
 

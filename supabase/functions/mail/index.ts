@@ -60,13 +60,16 @@
  *
  * Alle drei Kunden-Mails holen ihre Daten nur mit dem Server-Schlüssel.
  *
- * Tester-Anfragen (Skript 20261216090000_tester_anfragen.sql):
+ * Tester-Anfragen (Skripte 20261216090000_tester_anfragen.sql und
+ * 20261218090000_tester_mac.sql):
  * kind "tester_request" kommt vom Formular auf lunaxora.de/Tester/ und geht NUR
  * angemeldet mit dem LUNAXORA-Konto (Website-Konto = App-Konto, Kopfzeile
  * Authorization: Bearer <Zugangstoken>). Die E-Mail-Adresse kommt aus dem Konto
  * (bestätigt, kein anonymes Konto – sonst 403 email_not_confirmed); ein Feld
  * „email“ in der Anfrage zählt nicht. Aus dem Formular: Name, „Was machst du
- * selbstständig?“, Gerät; Feld „website“ = Falle für Bots. Die Anfrage landet über
+ * selbstständig?“, Gerät (iphone, android oder mac – „browser“ nicht mehr: die
+ * Browser-Version lunaxora.de/Web/ gibt es seit dem 5. Dezember 2026 nicht mehr,
+ * alte Anfragen mit „browser“ bleiben); Feld „website“ = Falle für Bots. Die Anfrage landet über
  * tester_request_create in der Datenbank (Bremse dort: 3 je IP in 24 h, 40
  * insgesamt pro Stunde). Gespeichert wird nur ein HMAC-Hash der IP (IP aus
  * cf-connecting-ip, sonst erster Eintrag von x-forwarded-for; Schlüssel
@@ -78,7 +81,8 @@
  * steht trotzdem auf lunaxora.de/Plan/).
  * kind "tester_decision" kommt von lunaxora.de/Plan/ und geht NUR angemeldet als
  * TESTER_ADMIN_EMAIL: annehmen (persönlicher Code, Anleitung für iPhone, Android
- * und Browser) oder ablehnen (freundliche Absage mit Link zur Warteliste, grüßt
+ * und Mac – Mac-App als .dmg mit den Schritten für die Warnung von macOS, weil sie
+ * noch nicht notarisiert ist) oder ablehnen (freundliche Absage mit Link zur Warteliste, grüßt
  * ohne Namen) – tester_request_decide, Mail an die Person, danach
  * tester_request_mailed. Mit spam: true (genau true) stattdessen löschen ohne
  * Mail (tester_request_delete; nur offene oder abgelehnte Anfragen).
@@ -135,6 +139,8 @@ type Deps = {
   connectTls?: (o: { hostname: string; port: number }) => Promise<SmtpConn>;
   /** Wartezeit je Antwort des Mailservers (Tests: kürzer) */
   smtpTimeoutMs?: number;
+  /** Höchstdauer für die Prüfung der Anmeldung bei der Tester-Anfrage (Standard 8 s; Tests: kürzer) */
+  authTimeoutMs?: number;
 };
 
 type Attachment = { filename?: unknown; content?: unknown };
@@ -1120,25 +1126,32 @@ function handleCancellation(body: Body, deps: Deps): Promise<Response> {
 }
 
 // ---------------------------------------------------------------------------
-// Tester-Anfragen (Skript 20261216090000_tester_anfragen.sql): Wer vor dem
-// Start testen will, fragt auf lunaxora.de/Tester/ an (angemeldet mit dem
-// LUNAXORA-Konto, E-Mail-Adresse aus dem Konto), Tom oder Pascal nehmen auf
-// lunaxora.de/Plan/ an, lehnen ab oder löschen Spam ohne Mail (nur angemeldet
-// als TESTER_ADMIN_EMAIL). Datenbank nur mit dem Server-Schlüssel.
+// Tester-Anfragen (Skripte 20261216090000_tester_anfragen.sql und
+// 20261218090000_tester_mac.sql): Wer vor dem Start testen will, fragt auf
+// lunaxora.de/Tester/ an (angemeldet mit dem LUNAXORA-Konto, E-Mail-Adresse aus
+// dem Konto), Tom oder Pascal nehmen auf lunaxora.de/Plan/ an, lehnen ab oder
+// löschen Spam ohne Mail (nur angemeldet als TESTER_ADMIN_EMAIL). Datenbank nur
+// mit dem Server-Schlüssel. Geräte: iPhone, Android, Mac – die Browser-Version
+// (lunaxora.de/Web/) gibt es seit dem 5. Dezember 2026 nicht mehr.
 // ---------------------------------------------------------------------------
 
-const TESTER_DEVICES: Record<string, string> = { iphone: 'iPhone', android: 'Android', browser: 'Browser' };
+/** Geräte für NEUE Anfragen (wie tester_request_create in 20261218090000_tester_mac.sql) */
+const TESTER_DEVICES: Record<string, string> = { iphone: 'iPhone', android: 'Android', mac: 'Mac' };
+/** Anzeige gespeicherter Geräte – 'browser' nur noch bei alten Anfragen (vor dem 5. Dezember 2026) */
+const TESTER_DEVICE_LABELS: Record<string, string> = { ...TESTER_DEVICES, browser: 'Browser' };
 const TESTER_DECIDERS = ['Tom', 'Pascal'];
 const TESTER_STATUS = ['approved', 'rejected'];
 const TESTER_ADMIN = 'kontakt@lunaxora.de';
 const TESTER_PLAN_URL = 'https://lunaxora.de/Plan/';
 const TESTER_APK_URL = 'https://lunaxora.de/Tester/lunaxora-beta.apk';
-/** Browser-Version: Angenommene haben jetzt (fast immer) schon ein Konto -> Anmelden statt Registrieren */
-const TESTER_WEB_URL = 'https://lunaxora.de/Web/';
+/** Mac-App (Electron, nur Apple-Chip/arm64, ad hoc signiert, noch nicht notarisiert) */
+const TESTER_MAC_URL = 'https://lunaxora.de/Tester/lunaxora-mac.dmg';
 const TESTER_WAITLIST_URL = 'https://lunaxora.de/#warteliste';
 const TESTER_PRO_UNTIL = '28. Februar 2027';
 /** Persönlicher Code (LX-XXXX-XXXX); tester_codes erlaubt Großbuchstaben, Ziffern und Bindestriche, 4 bis 40 Zeichen */
 const TESTER_CODE = /^[A-Z0-9-]{4,40}$/;
+/** Höchstdauer für die Prüfung der Anmeldung beim Auth-Server (Tester-Anfrage) */
+const ACCOUNT_AUTH_TIMEOUT_MS = 8000;
 
 /** Rohe Eingaben (String.length) vor dem Säubern: alles darüber wird sofort abgewiesen (E-Mail kommt aus dem Konto) */
 const TESTER_RAW_MAX = { name: 400, business: 2000, device: 20 } as const;
@@ -1248,7 +1261,7 @@ export function testerNotifyMail(r: TesterRequest, receivedAt: Date) {
       '',
       `Name: ${name}`,
       `E-Mail: ${oneLine(r.email)}`,
-      `Gerät: ${TESTER_DEVICES[r.device] ?? oneLine(r.device)}`,
+      `Gerät: ${Object.hasOwn(TESTER_DEVICE_LABELS, r.device) ? TESTER_DEVICE_LABELS[r.device] : oneLine(r.device)}`,
       `Eingang: ${dayTimeDe(receivedAt.toISOString())}`,
       '',
       'Was machst du selbstständig? (Text der Person, ungeprüft)',
@@ -1272,7 +1285,7 @@ export type TesterApproval = {
 const hello = (name: string) => (oneLine(name) ? `Hallo ${clipChars(oneLine(name), 100)},` : 'Hallo,');
 const TESTER_SIGNATURE = ['Viele Grüße', 'Tom und Pascal von LUNAXORA', LUNAXORA_ADDRESS];
 
-/** Angenommen: Anleitung für iPhone, Android und Browser, persönlicher Code als Ausweg */
+/** Angenommen: Anleitung für iPhone, Android und Mac (mit den Schritten für die Warnung von macOS), persönlicher Code als Ausweg */
 export function testerApprovalMail(a: TesterApproval, testflightUrl: string | null) {
   const until = longDayDe(a.pro_until);
   const lines = [hello(a.name), '', 'schön, dass du LUNAXORA vor dem Start testen willst – du bist dabei!', ''];
@@ -1289,10 +1302,11 @@ export function testerApprovalMail(a: TesterApproval, testflightUrl: string | nu
     '',
     testflightUrl
       ? `iPhone (über TestFlight): ${testflightUrl}`
-      : 'iPhone: Den Link für TestFlight schicken wir dir, sobald Apple die Testversion freigegeben hat – bis dahin geht alles im Browser.',
+      : 'iPhone: Den Link für TestFlight schicken wir dir, sobald Apple die Testversion freigegeben hat.',
     `Android: ${TESTER_APK_URL}`,
     '(Android fragt einmal, ob dein Browser Apps installieren darf – das bitte erlauben.)',
-    `Browser: ${TESTER_WEB_URL}`,
+    `Mac – für Macs mit Apple-Chip (M1 oder neuer): ${TESTER_MAC_URL}`,
+    '(Die heruntergeladene Datei öffnen und Lunaxora in den Ordner „Programme“ ziehen. Beim ersten Öffnen warnt macOS, weil die App noch nicht von Apple notarisiert ist – die Meldung einfach schließen, nicht „In den Papierkorb legen“. Dann: Systemeinstellungen → Datenschutz & Sicherheit → ganz nach unten scrollen → bei Lunaxora auf „Trotzdem öffnen“ klicken und mit deinem Mac-Passwort oder Touch ID bestätigen.)',
   );
   if (!a.account) {
     lines.push(
@@ -1366,17 +1380,34 @@ async function testerRpc(
 
 /**
  * Angemeldetes Konto mit bestätigter E-Mail-Adresse (Prüfung beim Supabase-Auth-Server) -> Adresse (klein)
- * oder fertige Fehler-Antwort: ohne Anmeldung / abgelaufen 401 not_signed_in, Auth-Server weg 502 auth_error,
+ * oder fertige Fehler-Antwort: ohne Anmeldung / abgelaufen 401 not_signed_in (Auth-Server 400/403/404),
+ * Auth-Server weg, gestört, überlastet (429), nach 8 s ohne Antwort oder Schlüssel abgelehnt (401 vom
+ * Gateway – ein Fehler der Einrichtung, nicht der Anmeldung) 502 auth_error mit Zeile im Log,
  * E-Mail nicht bestätigt, anonymes Konto oder keine brauchbare Adresse 403 email_not_confirmed.
  */
 async function confirmedAccountEmail(req: Request, deps: Deps, url: string): Promise<{ email: string } | { response: Response }> {
   const auth = req.headers.get('Authorization');
   const apikey = req.headers.get('apikey');
   if (!auth?.startsWith('Bearer ') || auth.length <= 'Bearer '.length || !apikey) return { response: json(401, { error: 'not_signed_in' }) };
-  const userRes = await deps.fetch(`${url}/auth/v1/user`, { headers: { Authorization: auth, apikey } }).catch(() => null);
-  if (!userRes) return { response: json(502, { error: 'auth_error' }) };
-  if (!userRes.ok)
-    return { response: json(userRes.status >= 500 ? 502 : 401, { error: userRes.status >= 500 ? 'auth_error' : 'not_signed_in' }) };
+  const userRes = await deps
+    .fetch(`${url}/auth/v1/user`, {
+      headers: { Authorization: auth, apikey },
+      signal: AbortSignal.timeout(deps.authTimeoutMs ?? ACCOUNT_AUTH_TIMEOUT_MS),
+    })
+    .catch(() => null);
+  if (!userRes) {
+    console.error('tester_request auth', 'unreachable');
+    return { response: json(502, { error: 'auth_error' }) };
+  }
+  if (userRes.status >= 500 || userRes.status === 429 || userRes.status === 401) {
+    console.error('tester_request auth', userRes.status);
+    void userRes.body?.cancel().catch(() => null);
+    return { response: json(502, { error: 'auth_error' }) };
+  }
+  if (!userRes.ok) {
+    void userRes.body?.cancel().catch(() => null);
+    return { response: json(401, { error: 'not_signed_in' }) };
+  }
   const user = (await userRes.json().catch(() => ({}))) as { email?: unknown; email_confirmed_at?: unknown; is_anonymous?: unknown } | null;
   const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
   const confirmed = typeof user?.email_confirmed_at === 'string' && user.email_confirmed_at.trim() !== '';

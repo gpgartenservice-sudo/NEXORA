@@ -5,10 +5,13 @@
  *
  * Signatur: ohne Apple-Entwickler-Zertifikat wird die App nur „ad hoc“
  * signiert. Auf dem eigenen Mac startet sie ganz normal. Auf anderen Macs
- * meldet macOS beim ersten Öffnen „nicht verifizierter Entwickler“ – dann
- * Rechtsklick auf Lunaxora › Öffnen (bzw. Systemeinstellungen › Datenschutz &
- * Sicherheit › „Trotzdem öffnen“). Für eine Weitergabe ohne diese Meldung
- * braucht es eine Apple Developer ID und Notarisierung.
+ * blockiert macOS das erste Öffnen – dann Meldung schließen (nicht „In den
+ * Papierkorb legen“) und in Systemeinstellungen › Datenschutz & Sicherheit
+ * bei Lunaxora auf „Trotzdem öffnen“ klicken (Rechtsklick › Öffnen reicht seit
+ * macOS 15 nicht mehr; so steht es auch in der Tester-Mail und auf
+ * lunaxora.de/Tester/, siehe supabase/README.md Abschnitt 30). Für eine
+ * Weitergabe ohne diese Meldung braucht es eine Apple Developer ID und
+ * Notarisierung.
  */
 module.exports = {
   appId: 'de.lunaxora.app',

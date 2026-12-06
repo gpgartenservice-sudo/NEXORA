@@ -175,7 +175,7 @@ test('Bestätigen: Platz, Bonus und Willkommens-E-Mail (nur beim ersten Klick)',
     waitlist_confirm: [{ o_email: 'lea@beispiel.de', o_place: 7, o_bonus: true, o_new: true, o_slots: 20 }],
   });
   let res = await handleRequest(post({ action: 'confirm', token: TOK }), deps(db, smtp));
-  assert.deepEqual(await res.json(), { ok: true, place: 7, bonus: true, slots: 20 });
+  assert.deepEqual(await res.json(), { ok: true, place: 7, bonus: true, slots: 20, new: true });
   assert.equal(db.calls[0].body.p_token, TOK);
   assert.equal(smtp.sent.length, 1);
   const [text] = decodeParts(smtp.sent[0]);
@@ -185,13 +185,14 @@ test('Bestätigen: Platz, Bonus und Willkommens-E-Mail (nur beim ersten Klick)',
 
   db = fakeDb({ waitlist_confirm: [{ o_email: 'lea@beispiel.de', o_place: 7, o_bonus: true, o_new: false, o_slots: 20 }] });
   res = await handleRequest(post({ action: 'confirm', token: TOK }), deps(db, smtp));
-  assert.deepEqual(await res.json(), { ok: true, place: 7, bonus: true, slots: 20 });
+  // new: false – Link schon einmal geklickt: die Website zählt keine neue Anmeldung (Conversion)
+  assert.deepEqual(await res.json(), { ok: true, place: 7, bonus: true, slots: 20, new: false });
   assert.equal(smtp.sent.length, 1, 'kein zweites Mal');
 
   // Mailserver kaputt: Platz steht trotzdem
   db = fakeDb({ waitlist_confirm: [{ o_email: 'b@c.de', o_place: 25, o_bonus: false, o_new: true, o_slots: 20 }] });
   res = await handleRequest(post({ action: 'confirm', token: TOK }), deps(db, fakeSmtp({ failAuth: true })));
-  assert.deepEqual(await res.json(), { ok: true, place: 25, bonus: false, slots: 20 });
+  assert.deepEqual(await res.json(), { ok: true, place: 25, bonus: false, slots: 20, new: true });
 
   db = fakeDb({ waitlist_confirm: [] });
   res = await handleRequest(post({ action: 'confirm', token: TOK }), deps(db, smtp));
@@ -406,7 +407,7 @@ test('Ohne Mail-Einstellungen: Anzeige, Austragen und Bestätigen gehen trotzdem
   assert.deepEqual(await (await handleRequest(one, deps(db, null, env))).json(), { ok: true });
   db = fakeDb({ waitlist_confirm: [{ o_email: 'a@b.de', o_place: 3, o_bonus: true, o_new: true, o_slots: 20 }] });
   const res = await handleRequest(post({ action: 'confirm', token: TOK }), deps(db, null, env));
-  assert.deepEqual(await res.json(), { ok: true, place: 3, bonus: true, slots: 20 });
+  assert.deepEqual(await res.json(), { ok: true, place: 3, bonus: true, slots: 20, new: true });
   // mit Konto eintragen: Platz steht, nur die Willkommens-E-Mail fehlt (Hinweis im Log)
   db = fakeDb({ waitlist_account_join: [{ o_place: 4, o_bonus: true, o_new: true, o_slots: 20, o_token: ROW_TOK, o_mail: true }] });
   const logs = await captureLogs(async () => {
@@ -421,7 +422,7 @@ test('Bestätigen: Willkommens-E-Mail läuft nach der Antwort weiter (waitUntil)
   const db = fakeDb({ waitlist_confirm: [{ o_email: 'a@b.de', o_place: 2, o_bonus: true, o_new: true, o_slots: 20 }] });
   const pending = [];
   const res = await handleRequest(post({ action: 'confirm', token: TOK }), { ...deps(db, smtp), waitUntil: (p) => pending.push(p) });
-  assert.deepEqual(await res.json(), { ok: true, place: 2, bonus: true, slots: 20 });
+  assert.deepEqual(await res.json(), { ok: true, place: 2, bonus: true, slots: 20, new: true });
   assert.equal(pending.length, 1);
   await Promise.all(pending);
   assert.equal(smtp.sent.length, 1);
@@ -492,7 +493,10 @@ test('Konto: App-Projekt per Einstellung (APP_SUPABASE_URL / APP_SUPABASE_KEY)',
 
 test('Konto: Sitzung ungültig -> 401, Auth-Server gestört -> 502, E-Mail nicht bestätigt -> 403', async () => {
   const cases = [
-    [new Response('{"msg":"invalid JWT"}', { status: 401 }), 401, 'not_signed_in'],
+    // 401 kommt vom Gateway, wenn der Schlüssel (APP_SUPABASE_KEY) nicht passt – Fehler der Einrichtung,
+    // nicht der Anmeldung (sonst meldet die Website ab und wieder an, im Kreis)
+    [new Response('{"message":"Invalid API key"}', { status: 401 }), 502, 'auth_error'],
+    [new Response('{"code":"bad_jwt"}', { status: 403 }), 401, 'not_signed_in'],
     [new Response('{"code":"session_not_found"}', { status: 403 }), 401, 'not_signed_in'],
     [new Response('{"code":"user_not_found"}', { status: 404 }), 401, 'not_signed_in'],
     [new Response('{"code":"bad_jwt"}', { status: 400 }), 401, 'not_signed_in'],
@@ -516,6 +520,21 @@ test('Konto: Sitzung ungültig -> 401, Auth-Server gestört -> 502, E-Mail nicht
       assert.deepEqual(await res.json(), { error });
       assert.equal(db.calls.length, 0, 'ohne gültiges Konto keine Datenbank');
     }
+  }
+});
+
+test('Konto: Auth-Server-Fehler (401 falscher Schlüssel, 429, 5xx) stehen im Log, abgelehnte Sitzungen nicht', async () => {
+  for (const [status, logged] of [[401, true], [429, true], [500, true], [503, true], [400, false], [403, false], [404, false]]) {
+    const db = fakeDb({}, { auth: () => new Response('{"message":"x"}', { status }) });
+    let res;
+    const logs = await captureLogs(async () => {
+      res = await handleRequest(post({ action: 'account_join' }, '', AUTH), deps(db));
+    });
+    assert.equal(res.status, logged ? 502 : 401, String(status));
+    const line = logs.find((l) => l.startsWith('waitlist auth'));
+    if (logged) assert.equal(line, `waitlist auth ${status}`, `${status}: ${logs.join('\n')}`);
+    else assert.equal(line, undefined, `${status}: ${logs.join('\n')}`);
+    for (const l of logs) assert.ok(!l.includes(BEARER) && !l.includes('geheimes-token') && !/beispiel/i.test(l), l);
   }
 });
 
@@ -588,14 +607,15 @@ test('Konto: account_join – schon dabei, Bremse, Mailserver kaputt: keine (erf
   assert.deepEqual(await res.json(), { ok: true, place: 3, bonus: true, slots: 20, new: false });
   assert.equal(smtp.sent.length, 0);
 
-  // neu, aber über der Bremse für alle (o_mail false): Platz ja, E-Mail nein, Hinweis im Log
+  // neu, aber über der Bremse (o_mail false: Adresse hatte in der letzten Stunde schon eine, oder 120
+  // insgesamt): Platz ja, E-Mail nein, Hinweis im Log
   db = fakeDb({ waitlist_account_join: [{ ...JOIN_ROW, o_mail: false }] });
   const logs = await captureLogs(async () => {
     res = await handleRequest(post({ action: 'account_join' }, '', AUTH), deps(db, smtp));
   });
   assert.deepEqual(await res.json(), { ok: true, place: 7, bonus: true, slots: 20, new: true });
   assert.equal(smtp.sent.length, 0);
-  assert.ok(logs.some((l) => /busy/.test(l)), logs.join('\n'));
+  assert.ok(logs.some((l) => /throttled/.test(l)), logs.join('\n'));
 
   // Mailserver lehnt die Anmeldung ab: Antwort trotzdem 200 mit Platz
   db = fakeDb({ waitlist_account_join: [JOIN_ROW] });
