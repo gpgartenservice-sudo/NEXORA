@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "762705016155",
+    "project_id": "lunaxora-7af33",
+    "storage_bucket": "lunaxora-7af33.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:762705016155:android:d88de1642dee1d5275967e",
+        "android_client_info": {
+          "package_name": "de.lunaxora.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAP9UaqXicHVdP3l5GgUwitqBYMCiowV4w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -28,6 +28,16 @@ export type DesktopBridge = {
    * Anmeldeseite zu `callbackUrl` zurückleitet (url = komplette Rückleitung).
    */
   openAuthWindow?: (options: { url: string; callbackUrl: string }) => Promise<{ url?: string; cancelled?: boolean }>;
+  /**
+   * Google-Anmeldung (Google Ads) im Standard-Browser des Mac – Google erlaubt sie nicht in
+   * App-Fenstern. Ältere Versionen der Mac-App haben das nicht.
+   * start: Empfänger auf diesem Mac öffnen (returnUrl = Rückleitung für die Server-Funktion),
+   * open: Anmeldeseite im Browser öffnen und auf die Rückleitung warten (url = komplette Rückleitung),
+   * cancel: Warten abbrechen.
+   */
+  startBrowserLogin?: () => Promise<{ id: string; returnUrl: string }>;
+  openBrowserLogin?: (options: { id: string; url: string }) => Promise<{ url?: string; cancelled?: boolean; timeout?: boolean }>;
+  cancelBrowserLogin?: () => Promise<void>;
   /** Kalender-Datei (.ics) mit dem Kalender des Mac öffnen (Termin übernehmen) */
   openCalendarFile?: (payload: { text: string; fileName: string }) => Promise<{ filePath: string }>;
   /** Fenster (auch ausgeblendet) nach vorn holen – z. B. nach Klick auf eine Mitteilung */

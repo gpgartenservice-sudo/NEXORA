@@ -21,6 +21,7 @@ import { useHover } from '@/hooks/use-hover';
 
 import { AdsChart } from './ads-chart';
 import {
+  ADS_BROWSER_WAIT,
   ADS_CONNECT_ON_PHONE,
   ADS_RECONNECT_ON_PHONE,
   RANGES,
@@ -42,7 +43,7 @@ import {
   type AdsRange,
   type CampaignLine,
 } from './ads-logic';
-import { connectMode, type AdsReturnParams } from './ads-oauth';
+import { cancelBrowserLogin, connectMode, type AdsReturnParams } from './ads-oauth';
 import { useAds } from './ads-provider';
 
 const ANALYZE_PROMPT =
@@ -181,8 +182,11 @@ function ConnectCard() {
       ) : (
         <>
           {mode === 'phone' ? (
-            // Mac-App: Google erlaubt die Anmeldung im Fenster der Mac-App nicht – verbunden wird auf dem Handy
+            // ältere Mac-App: Google erlaubt die Anmeldung im Fenster der Mac-App nicht – verbunden wird auf dem Handy
             <Text style={styles.phoneHint}>{ADS_CONNECT_ON_PHONE}</Text>
+          ) : mode === 'browser' && busy ? (
+            // Mac-App: Google ist im Browser offen
+            <Text style={styles.phoneHint}>{ADS_BROWSER_WAIT}</Text>
           ) : (
             <Text style={styles.hint}>
               Google fragt nach der Erlaubnis, deine Google-Ads-Konten zu „sehen, bearbeiten, erstellen und löschen“. Eine reine
@@ -200,6 +204,9 @@ function ConnectCard() {
                 disabled={!adsCanConnect(mode) || configured === false || ads.tablesMissing || (!!ads.busy && !busy)}
                 style={styles.button}
               />
+            )}
+            {mode === 'browser' && busy && (
+              <Button label="Abbrechen" variant="secondary" onPress={cancelBrowserLogin} style={styles.button} />
             )}
           </View>
         </>
@@ -317,6 +324,7 @@ function AccountCard({ account }: { account: AdsAccount }) {
         <>
           <Text style={styles.errorText}>{account.last_error ?? 'Der Zugang ist abgelaufen. Bitte verbinde Google Ads neu.'}</Text>
           {mode === 'phone' && <Text style={styles.phoneHint}>{ADS_RECONNECT_ON_PHONE}</Text>}
+          {mode === 'browser' && ads.busy === 'connect' && <Text style={styles.phoneHint}>{ADS_BROWSER_WAIT}</Text>}
         </>
       ) : (
         !!account.last_error && <Text style={styles.errorText}>Letzter Abgleich: {account.last_error}</Text>
@@ -365,6 +373,9 @@ function AccountCard({ account }: { account: AdsAccount }) {
               disabled={!!ads.busy && ads.busy !== 'sync'}
               style={styles.button}
             />
+          )}
+          {reconnect && mode === 'browser' && ads.busy === 'connect' && (
+            <Button label="Abbrechen" variant="secondary" onPress={cancelBrowserLogin} style={styles.button} />
           )}
           {(account.choices?.length ?? 0) > 1 && (
             <Button label="Konto wechseln" variant="secondary" onPress={() => setSwitching(true)} disabled={!!ads.busy} style={styles.button} />

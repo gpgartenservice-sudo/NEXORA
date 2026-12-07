@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+const { createBrowserLogin, isGoogleLoginUrl } = require('./browser-login');
 const { isSafeExternalUrl } = require('./external-url');
 
 const DIST_DIR = path.join(__dirname, '..', 'dist');
@@ -355,6 +356,36 @@ ipcMain.handle('nexora:open-auth-window', async (event, options) => {
       // Laden abgebrochen (z. B. weil die Rückleitung abgefangen wurde) – nichts zu tun
     });
   });
+});
+
+// ---------------------------------------------------------------------------
+// Google Ads verbinden: Google lässt die Anmeldung in eingebetteten Fenstern nicht
+// zu – deshalb im Standard-Browser des Mac. Die Rückleitung landet bei einem kleinen
+// Empfänger nur auf diesem Mac (browser-login.js), danach kommt das Fenster wieder
+// nach vorn und die App prüft und speichert den Code.
+// ---------------------------------------------------------------------------
+const browserLogin = createBrowserLogin({ onReturn: () => showMainWindow() });
+
+ipcMain.handle('nexora:browser-login-start', async (event) => {
+  if (!fromApp(event)) throw new Error('Nicht erlaubt');
+  return browserLogin.start();
+});
+
+ipcMain.handle('nexora:browser-login-open', async (event, options) => {
+  if (!fromApp(event)) throw new Error('Nicht erlaubt');
+  const { id, url } = options ?? {};
+  if (typeof id !== 'string' || !isGoogleLoginUrl(url)) throw new Error('Ungültige Anmeldeseite');
+  const result = browserLogin.wait(id);
+  if (!(await openExternalSafe(url))) {
+    browserLogin.cancel();
+    throw new Error('Der Browser ließ sich nicht öffnen.');
+  }
+  return result;
+});
+
+ipcMain.handle('nexora:browser-login-cancel', (event) => {
+  if (!fromApp(event)) throw new Error('Nicht erlaubt');
+  browserLogin.cancel();
 });
 
 // ---------------------------------------------------------------------------

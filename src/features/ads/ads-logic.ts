@@ -233,23 +233,58 @@ export const channelLabel = (channel: string | null | undefined) => (channel ? (
  * Wie wird hier mit Google verbunden?
  * - native: Handy-App (Anmeldefenster des Systems)
  * - web: die App läuft als normale Webseite (Seite wechselt zu Google und kommt zurück)
- * - phone: Mac-App. Google lässt die Anmeldung in eingebetteten Fenstern nicht zu, und eine
- *   Browser-Version gibt es nicht mehr – verbunden wird in der Handy-App. Ein verbundenes Konto
- *   zeigt seine Zahlen auch auf dem Mac (Aktualisieren, Konto wechseln, Trennen laufen über den Server).
+ * - browser: Mac-App. Google lässt die Anmeldung in eingebetteten Fenstern nicht zu – die
+ *   Anmeldung läuft im Standard-Browser des Mac und kommt danach in die Mac-App zurück.
+ * - phone: ältere Mac-App ohne Browser-Anmeldung – verbunden wird in der Handy-App. Ein verbundenes
+ *   Konto zeigt seine Zahlen auch auf dem Mac (Aktualisieren, Konto wechseln, Trennen laufen über den Server).
  * - null: hier geht es nicht
  */
-export type AdsConnectMode = 'native' | 'web' | 'phone' | null;
+export type AdsConnectMode = 'native' | 'web' | 'browser' | 'phone' | null;
 
-export function adsConnectMode(env: { desktop: boolean; os: string; hasWindow: boolean }): AdsConnectMode {
-  if (env.desktop) return 'phone';
+export function adsConnectMode(env: {
+  desktop: boolean;
+  /** Mac-App kann die Anmeldung im Standard-Browser öffnen */
+  browserLogin?: boolean;
+  os: string;
+  hasWindow: boolean;
+}): AdsConnectMode {
+  if (env.desktop) return env.browserLogin ? 'browser' : 'phone';
   if (env.os === 'ios' || env.os === 'android') return 'native';
   return env.os === 'web' && env.hasWindow ? 'web' : null;
 }
 
 /** Kann hier selbst verbunden werden (Knopf „Mit Google verbinden“ / „Neu verbinden“)? */
-export const adsCanConnect = (mode: AdsConnectMode) => mode === 'native' || mode === 'web';
+export const adsCanConnect = (mode: AdsConnectMode) => mode === 'native' || mode === 'web' || mode === 'browser';
 
-/** Hinweis in der Mac-App statt des Knopfs „Mit Google verbinden“ */
+/** Hinweis in der Mac-App, solange Google im Browser offen ist */
+export const ADS_BROWSER_WAIT =
+  'Google ist jetzt in deinem Browser offen. Melde dich dort an und gib den Zugriff frei – danach geht es hier automatisch weiter.';
+
+export type AdsReturnUrl =
+  | { kind: 'code'; code: string; state: string }
+  | { kind: 'denied'; error: string; description?: string }
+  | { kind: 'mismatch' };
+
+/**
+ * Rückleitung der Server-Funktion nach der Anmeldung lesen (…?ads_code=…&ads_state=… oder
+ * ads_error=…). Der Code zählt nur, wenn ads_state genau zu dieser Anmeldung gehört.
+ */
+export function readAdsReturnUrl(url: string, expectedState: string): AdsReturnUrl {
+  let params: URLSearchParams;
+  try {
+    params = new URL(url).searchParams;
+  } catch {
+    return { kind: 'mismatch' };
+  }
+  const error = params.get('ads_error');
+  if (error) return { kind: 'denied', error, description: params.get('ads_error_description') ?? undefined };
+  const code = params.get('ads_code');
+  const state = params.get('ads_state');
+  if (!code || !state || !expectedState || state !== expectedState) return { kind: 'mismatch' };
+  return { kind: 'code', code, state };
+}
+
+/** Hinweis in einer älteren Mac-App (ohne Browser-Anmeldung) statt des Knopfs „Mit Google verbinden“ */
 export const ADS_CONNECT_ON_PHONE =
   'Google Ads verbindest du in der LUNAXORA-App auf deinem iPhone oder Android-Handy. Danach siehst du die Zahlen auch hier.';
 /** Hinweis in der Mac-App, wenn der Zugang abgelaufen ist (statt „Neu verbinden“) */

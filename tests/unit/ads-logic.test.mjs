@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  ADS_BROWSER_WAIT,
   ADS_CONNECT_ON_PHONE,
   ADS_RECONNECT_ON_PHONE,
   adsCanConnect,
@@ -16,6 +17,7 @@ import {
   needsSync,
   percent,
   rangeStart,
+  readAdsReturnUrl,
   statusLabel,
   summarize,
   todayIn,
@@ -144,18 +146,58 @@ test('Kurzfassung für Luna: 30 Tage, Beträge in der Kontowährung, nichts ohne
   assert.equal(adsDigest(null, [], [], '2026-12-04'), null);
 });
 
-test('Verbinden: Mac-App öffnet nichts mehr (keine Browser-Version), Handy und Webseite verbinden selbst', () => {
-  // Mac-App (Electron: Platform.OS ist dort 'web', die Brücke ist da) -> Hinweis aufs Handy
+test('Verbinden: Mac-App im Standard-Browser (ältere Mac-App: Hinweis aufs Handy), Handy und Webseite selbst', () => {
+  // Mac-App (Electron: Platform.OS ist dort 'web', die Brücke ist da) mit Browser-Anmeldung
+  assert.equal(adsConnectMode({ desktop: true, browserLogin: true, os: 'web', hasWindow: true }), 'browser');
+  // ältere Mac-App ohne Browser-Anmeldung -> Hinweis aufs Handy
   assert.equal(adsConnectMode({ desktop: true, os: 'web', hasWindow: true }), 'phone');
+  assert.equal(adsConnectMode({ desktop: true, browserLogin: false, os: 'web', hasWindow: true }), 'phone');
   assert.equal(adsConnectMode({ desktop: false, os: 'ios', hasWindow: false }), 'native');
   assert.equal(adsConnectMode({ desktop: false, os: 'android', hasWindow: false }), 'native');
   assert.equal(adsConnectMode({ desktop: false, os: 'web', hasWindow: true }), 'web');
+  // im normalen Browser zählt browserLogin nicht (die Brücke gibt es dort nicht)
+  assert.equal(adsConnectMode({ desktop: false, browserLogin: true, os: 'web', hasWindow: true }), 'web');
   assert.equal(adsConnectMode({ desktop: false, os: 'web', hasWindow: false }), null);
   assert.equal(adsConnectMode({ desktop: false, os: 'windows', hasWindow: true }), null);
   assert.equal(adsCanConnect('native'), true);
   assert.equal(adsCanConnect('web'), true);
+  assert.equal(adsCanConnect('browser'), true);
   assert.equal(adsCanConnect('phone'), false);
   assert.equal(adsCanConnect(null), false);
+});
+
+test('Mac-App: Hinweis, solange Google im Browser offen ist', () => {
+  assert.match(ADS_BROWSER_WAIT, /Browser/);
+  assert.match(ADS_BROWSER_WAIT, /automatisch weiter\.$/);
+  assert.doesNotMatch(ADS_BROWSER_WAIT, /https?:|lunaxora\.de|iPhone/i);
+});
+
+test('Rückleitung lesen: Code nur mit passendem ads_state, Ablehnung mit Grund', () => {
+  const base = 'http://127.0.0.1:54321/lunaxora/abc';
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_code=4%2F0Ab&ads_state=s1.x`, 's1.x'), {
+    kind: 'code',
+    code: '4/0Ab',
+    state: 's1.x',
+  });
+  // falscher, fehlender oder leerer State
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_code=c&ads_state=fremd`, 's1.x'), { kind: 'mismatch' });
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_code=c`, 's1.x'), { kind: 'mismatch' });
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_code=c&ads_state=`, ''), { kind: 'mismatch' });
+  // kein Code
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_state=s1.x`, 's1.x'), { kind: 'mismatch' });
+  // kaputte Adresse
+  assert.deepEqual(readAdsReturnUrl('kein link', 's1.x'), { kind: 'mismatch' });
+  // Google abgelehnt / abgebrochen
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_error=access_denied&ads_state=s1.x`, 's1.x'), {
+    kind: 'denied',
+    error: 'access_denied',
+    description: undefined,
+  });
+  assert.deepEqual(readAdsReturnUrl(`${base}?ads_error=invalid_scope&ads_error_description=Bad+scope`, 's1.x'), {
+    kind: 'denied',
+    error: 'invalid_scope',
+    description: 'Bad scope',
+  });
 });
 
 test('Hinweise in der Mac-App: aufs Handy verweisen, keine Adresse, kein Browser', () => {
