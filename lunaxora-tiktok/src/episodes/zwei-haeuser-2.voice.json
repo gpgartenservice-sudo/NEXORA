@@ -1,0 +1,423 @@
+{
+  "source": "elevenlabs",
+  "lines": [
+    {
+      "id": "n1",
+      "speaker": "narrator",
+      "scene": "split",
+      "gap": 0.05,
+      "caption": "Max wartet seit 47 Tagen auf 850 €.",
+      "file": "voice/zwei-haeuser-2/final/n1.wav",
+      "duration": 3.528,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Max",
+          "start": 0.0,
+          "end": 0.42
+        },
+        {
+          "text": "wartet",
+          "start": 0.42,
+          "end": 1.092
+        },
+        {
+          "text": "seit",
+          "start": 1.092,
+          "end": 1.596
+        },
+        {
+          "text": "47",
+          "start": 1.596,
+          "end": 1.932
+        },
+        {
+          "text": "Tagen",
+          "start": 1.932,
+          "end": 2.52
+        },
+        {
+          "text": "auf",
+          "start": 2.52,
+          "end": 2.94
+        },
+        {
+          "text": "850",
+          "start": 2.94,
+          "end": 3.36
+        },
+        {
+          "text": "€.",
+          "start": 3.36,
+          "end": 3.528
+        }
+      ]
+    },
+    {
+      "id": "n2",
+      "speaker": "narrator",
+      "scene": "split",
+      "gap": 0.05,
+      "caption": "Lena hatte ihr Geld nach 9 Tagen.",
+      "file": "voice/zwei-haeuser-2/final/n2.wav",
+      "duration": 1.848,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Lena",
+          "start": 0.0,
+          "end": 0.277
+        },
+        {
+          "text": "hatte",
+          "start": 0.277,
+          "end": 0.601
+        },
+        {
+          "text": "ihr",
+          "start": 0.601,
+          "end": 0.832
+        },
+        {
+          "text": "Geld",
+          "start": 0.832,
+          "end": 1.109
+        },
+        {
+          "text": "nach",
+          "start": 1.109,
+          "end": 1.386
+        },
+        {
+          "text": "9",
+          "start": 1.386,
+          "end": 1.525
+        },
+        {
+          "text": "Tagen.",
+          "start": 1.525,
+          "end": 1.848
+        }
+      ]
+    },
+    {
+      "id": "n34",
+      "speaker": "narrator",
+      "scene": "max",
+      "gap": 0.05,
+      "caption": "Rechnung geschrieben. Vergessen. Nachfragen? Peinlich.",
+      "file": "voice/zwei-haeuser-2/final/n34.wav",
+      "duration": 3.824,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Rechnung",
+          "start": 0.0,
+          "end": 0.683
+        },
+        {
+          "text": "geschrieben.",
+          "start": 0.683,
+          "end": 1.571
+        },
+        {
+          "text": "Vergessen.",
+          "start": 1.571,
+          "end": 2.322
+        },
+        {
+          "text": "Nachfragen?",
+          "start": 2.322,
+          "end": 3.141
+        },
+        {
+          "text": "Peinlich.",
+          "start": 3.141,
+          "end": 3.824
+        }
+      ]
+    },
+    {
+      "id": "m1",
+      "speaker": "max",
+      "scene": "max",
+      "gap": 0.1,
+      "caption": "Der zahlt bestimmt bald … oder?",
+      "file": "voice/zwei-haeuser-2/final/m1.wav",
+      "duration": 2.336,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Der",
+          "start": 0.0,
+          "end": 0.324
+        },
+        {
+          "text": "zahlt",
+          "start": 0.324,
+          "end": 0.779
+        },
+        {
+          "text": "bestimmt",
+          "start": 0.779,
+          "end": 1.428
+        },
+        {
+          "text": "bald",
+          "start": 1.428,
+          "end": 1.817
+        },
+        {
+          "text": "…",
+          "start": 1.817,
+          "end": 1.947
+        },
+        {
+          "text": "oder?",
+          "start": 1.947,
+          "end": 2.336
+        }
+      ]
+    },
+    {
+      "id": "luna1b",
+      "speaker": "luna",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Lena, Frau Berger hat seit 1 Woche nicht gezahlt. Soll ich freundlich erinnern?",
+      "file": "voice/zwei-haeuser-2/final/luna1b.wav",
+      "duration": 3.944,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Lena,",
+          "start": 0.0,
+          "end": 0.263
+        },
+        {
+          "text": "Frau",
+          "start": 0.263,
+          "end": 0.526
+        },
+        {
+          "text": "Berger",
+          "start": 0.526,
+          "end": 0.876
+        },
+        {
+          "text": "hat",
+          "start": 0.876,
+          "end": 1.096
+        },
+        {
+          "text": "seit",
+          "start": 1.096,
+          "end": 1.358
+        },
+        {
+          "text": "1",
+          "start": 1.358,
+          "end": 1.49
+        },
+        {
+          "text": "Woche",
+          "start": 1.49,
+          "end": 1.797
+        },
+        {
+          "text": "nicht",
+          "start": 1.797,
+          "end": 2.103
+        },
+        {
+          "text": "gezahlt.",
+          "start": 2.103,
+          "end": 2.498
+        },
+        {
+          "text": "Soll",
+          "start": 2.498,
+          "end": 2.761
+        },
+        {
+          "text": "ich",
+          "start": 2.761,
+          "end": 2.98
+        },
+        {
+          "text": "freundlich",
+          "start": 2.98,
+          "end": 3.506
+        },
+        {
+          "text": "erinnern?",
+          "start": 3.506,
+          "end": 3.944
+        }
+      ]
+    },
+    {
+      "id": "l1",
+      "speaker": "lena",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Ja, mach.",
+      "file": "voice/zwei-haeuser-2/final/l1.wav",
+      "duration": 0.792,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Ja,",
+          "start": 0.0,
+          "end": 0.317
+        },
+        {
+          "text": "mach.",
+          "start": 0.317,
+          "end": 0.792
+        }
+      ]
+    },
+    {
+      "id": "n6b",
+      "speaker": "narrator",
+      "scene": "done",
+      "gap": 0.3,
+      "caption": "2 Tage später: Geld da. Feierabend.",
+      "file": "voice/zwei-haeuser-2/final/n6b.wav",
+      "duration": 2.56,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "2",
+          "start": 0.0,
+          "end": 0.197
+        },
+        {
+          "text": "Tage",
+          "start": 0.197,
+          "end": 0.591
+        },
+        {
+          "text": "später:",
+          "start": 0.591,
+          "end": 1.116
+        },
+        {
+          "text": "Geld",
+          "start": 1.116,
+          "end": 1.51
+        },
+        {
+          "text": "da.",
+          "start": 1.51,
+          "end": 1.772
+        },
+        {
+          "text": "Feierabend.",
+          "start": 1.772,
+          "end": 2.56
+        }
+      ]
+    },
+    {
+      "id": "n7",
+      "speaker": "narrator",
+      "scene": "twist",
+      "gap": 0.2,
+      "caption": "Und Max? Schreibt gerade die nächste Rechnung. An denselben Kunden.",
+      "file": "voice/zwei-haeuser-2/final/n7.wav",
+      "duration": 3.848,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Und",
+          "start": 0.0,
+          "end": 0.257
+        },
+        {
+          "text": "Max?",
+          "start": 0.257,
+          "end": 0.513
+        },
+        {
+          "text": "Schreibt",
+          "start": 0.513,
+          "end": 1.026
+        },
+        {
+          "text": "gerade",
+          "start": 1.026,
+          "end": 1.437
+        },
+        {
+          "text": "die",
+          "start": 1.437,
+          "end": 1.693
+        },
+        {
+          "text": "nächste",
+          "start": 1.693,
+          "end": 2.155
+        },
+        {
+          "text": "Rechnung.",
+          "start": 2.155,
+          "end": 2.668
+        },
+        {
+          "text": "An",
+          "start": 2.668,
+          "end": 2.873
+        },
+        {
+          "text": "denselben",
+          "start": 2.873,
+          "end": 3.438
+        },
+        {
+          "text": "Kunden.",
+          "start": 3.438,
+          "end": 3.848
+        }
+      ]
+    },
+    {
+      "id": "n8b",
+      "speaker": "narrator",
+      "scene": "end",
+      "gap": 1.1,
+      "caption": "Teil 3: Zwei Termine gleichzeitig.",
+      "file": "voice/zwei-haeuser-2/final/n8b.wav",
+      "duration": 2.448,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Teil",
+          "start": 0.0,
+          "end": 0.387
+        },
+        {
+          "text": "3:",
+          "start": 0.387,
+          "end": 0.58
+        },
+        {
+          "text": "Zwei",
+          "start": 0.58,
+          "end": 0.966
+        },
+        {
+          "text": "Termine",
+          "start": 0.966,
+          "end": 1.546
+        },
+        {
+          "text": "gleichzeitig.",
+          "start": 1.546,
+          "end": 2.448
+        }
+      ]
+    }
+  ]
+}

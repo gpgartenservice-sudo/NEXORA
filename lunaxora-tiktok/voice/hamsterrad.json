@@ -1,0 +1,188 @@
+{
+  "episode": "hamsterrad",
+  "title": "Du bist ein Hamster.",
+  "lines": [
+    {
+      "id": "b01",
+      "speaker": "narrator",
+      "scene": "dark_open",
+      "gap": 0.08,
+      "text": "Du bist ein Hamster, Bro. Kein Mitarbeiter.",
+      "caption": "Du bist ein || **Hamster.** ## kein ~~Mitarbeiter~~",
+      "prompt": "[provocative, intense] Du bist ein Hamster, Bro. Kein Mitarbeiter."
+    },
+    {
+      "id": "b02",
+      "speaker": "narrator",
+      "scene": "dark_open",
+      "gap": 0.1,
+      "text": "Du rennst. Und nennst die Scheiße Sicherheit.",
+      "caption": "Du **rennst.** || Und nennst es || ~~Sicherheit~~.",
+      "prompt": "Du rennst. [sarcastic] Und nennst die Scheiße Sicherheit."
+    },
+    {
+      "id": "b03",
+      "speaker": "narrator",
+      "scene": "phone_lock",
+      "gap": 0.08,
+      "text": "Sechs Uhr zwölf. Dein Chef nervt schon.",
+      "caption": "**06:12** · Chef: „Kannst du heute früher kommen?“",
+      "prompt": "Sechs Uhr zwölf. Dein Chef nervt schon."
+    },
+    {
+      "id": "b04",
+      "speaker": "narrator",
+      "scene": "weekdays",
+      "gap": 0.08,
+      "text": "Montag bis Freitag gehören ihm. Sonntagabend? Bauchweh.",
+      "caption": "MO–FR gehören **ihm.** || Sonntag, 20 Uhr: || ==Bauchweh.==",
+      "prompt": "Montag bis Freitag gehören ihm. Sonntagabend? Bauchweh."
+    },
+    {
+      "id": "b05",
+      "speaker": "narrator",
+      "scene": "paycheck",
+      "gap": 0.08,
+      "text": "Kohle rein. Miete. Fixkosten. Abos. Zack, weg.",
+      "caption": "Kohle rein ➝ Miete · Fixkosten · Abos ➝ **zack, weg.**",
+      "prompt": "Kohle rein. Miete. Fixkosten. Abos. Zack, weg."
+    },
+    {
+      "id": "b06",
+      "speaker": "narrator",
+      "scene": "life_bar",
+      "gap": 0.08,
+      "text": "Fünfundvierzig Jahre bis zur Rente. Wie hart.",
+      "caption": "Noch **45 Jahre** || bis zur ==Rente.==",
+      "prompt": "Fünfundvierzig Jahre bis zur Rente. Wie hart."
+    },
+    {
+      "id": "b07",
+      "speaker": "narrator",
+      "scene": "hamster_wheel",
+      "gap": 0.08,
+      "text": "Bro, das ist kein Leben. Das ist ein Hamsterrad.",
+      "caption": "Das ist kein ~~Leben.~~ || Das ist ein || **Hamsterrad.**",
+      "prompt": "Bro, das ist kein Leben. Das ist ein Hamsterrad."
+    },
+    {
+      "id": "b08",
+      "speaker": "narrator",
+      "scene": "hamster_wheel",
+      "gap": 0.08,
+      "text": "Raus aus der Scheiße. Bau was Eigenes.",
+      "caption": "Raus aus der ~~Scheiße~~. || **Bau was Eigenes.**",
+      "prompt": "Raus aus der Scheiße. Bau was Eigenes."
+    },
+    {
+      "id": "b09",
+      "speaker": "narrator",
+      "scene": "business_cards",
+      "gap": 0.08,
+      "text": "Starte ein Business. Oder zwei. Drei. Oder gleich fünf.",
+      "caption": "Starte **1** Business. || Oder **2**. **3**. Oder gleich **5**.",
+      "prompt": "Starte ein Business. Oder zwei. Drei. Oder gleich fünf."
+    },
+    {
+      "id": "b10",
+      "speaker": "narrator",
+      "scene": "seesaw",
+      "gap": 0.08,
+      "text": "Nur ein Job? Eine Kündigung, und alles kippt.",
+      "caption": "Nur **1** Job? || 1 Kündigung, und **alles kippt.**",
+      "prompt": "Nur ein Job? Eine Kündigung, und alles kippt."
+    },
+    {
+      "id": "b11",
+      "speaker": "narrator",
+      "scene": "price_tag",
+      "gap": 0.08,
+      "text": "Nee, Bro. Kein Kurs für zwei Riesen bringt dich dahin.",
+      "caption": "Nee, Bro. || **Kein** teurer Kurs || bringt dich dahin.",
+      "prompt": "Nee, Bro. Kein Kurs für zwei Riesen bringt dich dahin."
+    },
+    {
+      "id": "b12",
+      "speaker": "narrator",
+      "scene": "guru",
+      "gap": 0.08,
+      "text": "Der Guru baut dein Business? Alter, träum weiter.",
+      "caption": "Der **Guru** baut dein Business? || Alter, **träum weiter.**",
+      "prompt": "Der Guru baut dein Business? Alter, träum weiter."
+    },
+    {
+      "id": "b13",
+      "speaker": "narrator",
+      "scene": "text_only",
+      "gap": 0.4,
+      "text": "Das kann nur einer. Du.",
+      "caption": "Das kann nur einer. ## Du",
+      "prompt": "Das kann nur einer. Du.",
+      "maxPause": 0.3
+    },
+    {
+      "id": "b14",
+      "speaker": "narrator",
+      "scene": "avatar_question",
+      "gap": 0.08,
+      "text": "Komplett lost? Wo anfangen, wie durchstarten?",
+      "caption": "**Komplett lost?** || Wo anfangen, wie durchstarten?",
+      "prompt": "Komplett lost? Wo anfangen, wie durchstarten?"
+    },
+    {
+      "id": "b15",
+      "speaker": "narrator",
+      "scene": "brand_reveal",
+      "gap": 0.3,
+      "text": "Bro, genau dafür gibt's Lunaxora.",
+      "caption": "Bro, genau dafür gibt's ## lunaxora",
+      "prompt": "Bro, genau dafür gibt's Lunaxora."
+    },
+    {
+      "id": "b16",
+      "speaker": "narrator",
+      "scene": "roadmap",
+      "gap": 0.08,
+      "text": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte.",
+      "caption": "Gründer-Fahrplan: **6 Phasen. 26 Schritte.**",
+      "prompt": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte."
+    },
+    {
+      "id": "b17",
+      "speaker": "narrator",
+      "scene": "app_card",
+      "gap": 0.08,
+      "text": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest, Chef.",
+      "caption": "**Luna** schlägt vor. || **Du** entscheidest, Chef.",
+      "prompt": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest, Chef."
+    },
+    {
+      "id": "b18",
+      "speaker": "narrator",
+      "scene": "cta_link",
+      "gap": 0.1,
+      "text": "Bock? Ab auf die kostenlose Warteliste. Lunaxora Punkt D E.",
+      "caption": "Bock? || Ab auf die **kostenlose** Warteliste.",
+      "prompt": "Bock? Ab auf die kostenlose Warteliste. Lunaxora Punkt D E."
+    },
+    {
+      "id": "b19",
+      "speaker": "narrator",
+      "scene": "big_number",
+      "gap": 0.05,
+      "text": "Die Warteliste? Kostet dich null Euro.",
+      "caption": "0 € ## kostet dich die || **Warteliste.**",
+      "prompt": "Die Warteliste? Kostet dich null Euro."
+    },
+    {
+      "id": "b20",
+      "speaker": "narrator",
+      "scene": "text_only",
+      "gap": 0.6,
+      "text": "Das Hamsterrad? Kostet dich dein Leben.",
+      "caption": "Das Hamsterrad || kostet dich || **dein Leben.**",
+      "prompt": "Das Hamsterrad? Kostet dich dein Leben.",
+      "maxPause": 0.25
+    }
+  ]
+}

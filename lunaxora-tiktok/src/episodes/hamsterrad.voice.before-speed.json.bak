@@ -1,0 +1,1085 @@
+{
+  "source": "elevenlabs",
+  "lines": [
+    {
+      "id": "b01",
+      "speaker": "narrator",
+      "scene": "dark_open",
+      "gap": 0.08,
+      "text": "Du bist ein Hamster, Bro. Kein Mitarbeiter.",
+      "caption": "Du bist ein || **Hamster.** ## kein ~~Mitarbeiter~~",
+      "prompt": "[provocative, intense] Du bist ein Hamster, Bro. Kein Mitarbeiter.",
+      "file": "voice/hamsterrad/final/b01.wav",
+      "duration": 2.464,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Du",
+          "start": 0.0,
+          "end": 0.21
+        },
+        {
+          "text": "bist",
+          "start": 0.21,
+          "end": 0.524
+        },
+        {
+          "text": "ein",
+          "start": 0.524,
+          "end": 0.786
+        },
+        {
+          "text": "||",
+          "start": 0.786,
+          "end": 0.891
+        },
+        {
+          "text": "**Hamster.**",
+          "start": 0.891,
+          "end": 1.363
+        },
+        {
+          "text": "##",
+          "start": 1.363,
+          "end": 1.468
+        },
+        {
+          "text": "kein",
+          "start": 1.468,
+          "end": 1.782
+        },
+        {
+          "text": "~~Mitarbeiter~~",
+          "start": 1.782,
+          "end": 2.464
+        }
+      ]
+    },
+    {
+      "id": "b02",
+      "speaker": "narrator",
+      "scene": "dark_open",
+      "gap": 0.15,
+      "text": "Du rennst. Und nennst die Scheiße Sicherheit.",
+      "caption": "Du **rennst.** || Und nennst es || ~~Sicherheit~~.",
+      "prompt": "Du rennst. [sarcastic] Und nennst die Scheiße Sicherheit.",
+      "file": "voice/hamsterrad/final/b02.wav",
+      "duration": 2.656,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Du",
+          "start": 0.0,
+          "end": 0.236
+        },
+        {
+          "text": "**rennst.**",
+          "start": 0.236,
+          "end": 0.708
+        },
+        {
+          "text": "||",
+          "start": 0.708,
+          "end": 0.826
+        },
+        {
+          "text": "Und",
+          "start": 0.826,
+          "end": 1.121
+        },
+        {
+          "text": "nennst",
+          "start": 1.121,
+          "end": 1.594
+        },
+        {
+          "text": "es",
+          "start": 1.594,
+          "end": 1.83
+        },
+        {
+          "text": "||",
+          "start": 1.83,
+          "end": 1.948
+        },
+        {
+          "text": "~~Sicherheit~~.",
+          "start": 1.948,
+          "end": 2.656
+        }
+      ]
+    },
+    {
+      "id": "b03",
+      "speaker": "narrator",
+      "scene": "phone_lock",
+      "gap": 0.08,
+      "text": "Sechs Uhr zwölf. Dein Chef nervt schon.",
+      "caption": "**06:12** · Chef: „Kannst du heute früher kommen?“",
+      "prompt": "Sechs Uhr zwölf. Dein Chef nervt schon.",
+      "file": "voice/hamsterrad/final/b03.wav",
+      "duration": 2.12,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "**06:12**",
+          "start": 0.0,
+          "end": 0.26
+        },
+        {
+          "text": "·",
+          "start": 0.26,
+          "end": 0.346
+        },
+        {
+          "text": "Chef:",
+          "start": 0.346,
+          "end": 0.606
+        },
+        {
+          "text": "„Kannst",
+          "start": 0.606,
+          "end": 0.952
+        },
+        {
+          "text": "du",
+          "start": 0.952,
+          "end": 1.125
+        },
+        {
+          "text": "heute",
+          "start": 1.125,
+          "end": 1.428
+        },
+        {
+          "text": "früher",
+          "start": 1.428,
+          "end": 1.774
+        },
+        {
+          "text": "kommen?“",
+          "start": 1.774,
+          "end": 2.12
+        }
+      ]
+    },
+    {
+      "id": "b04",
+      "speaker": "narrator",
+      "scene": "weekdays",
+      "gap": 0.08,
+      "text": "Montag bis Freitag gehören ihm. Sonntagabend? Bauchweh.",
+      "caption": "MO–FR gehören **ihm.** || Sonntag, 20 Uhr: || ==Bauchweh.==",
+      "prompt": "Montag bis Freitag gehören ihm. Sonntagabend? Bauchweh.",
+      "file": "voice/hamsterrad/final/b04.wav",
+      "duration": 3.272,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "MO–FR",
+          "start": 0.0,
+          "end": 0.378
+        },
+        {
+          "text": "gehören",
+          "start": 0.378,
+          "end": 0.944
+        },
+        {
+          "text": "**ihm.**",
+          "start": 0.944,
+          "end": 1.258
+        },
+        {
+          "text": "||",
+          "start": 1.258,
+          "end": 1.384
+        },
+        {
+          "text": "Sonntag,",
+          "start": 1.384,
+          "end": 1.951
+        },
+        {
+          "text": "20",
+          "start": 1.951,
+          "end": 2.202
+        },
+        {
+          "text": "Uhr:",
+          "start": 2.202,
+          "end": 2.517
+        },
+        {
+          "text": "||",
+          "start": 2.517,
+          "end": 2.643
+        },
+        {
+          "text": "==Bauchweh.==",
+          "start": 2.643,
+          "end": 3.272
+        }
+      ]
+    },
+    {
+      "id": "b05",
+      "speaker": "narrator",
+      "scene": "paycheck",
+      "gap": 0.08,
+      "text": "Kohle rein. Miete. Fixkosten. Abos. Zack, weg.",
+      "caption": "Kohle rein ➝ Miete · Fixkosten · Abos ➝ **zack, weg.**",
+      "prompt": "Kohle rein. Miete. Fixkosten. Abos. Zack, weg.",
+      "file": "voice/hamsterrad/final/b05.wav",
+      "duration": 3.48,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Kohle",
+          "start": 0.0,
+          "end": 0.435
+        },
+        {
+          "text": "rein",
+          "start": 0.435,
+          "end": 0.808
+        },
+        {
+          "text": "➝",
+          "start": 0.808,
+          "end": 0.932
+        },
+        {
+          "text": "Miete",
+          "start": 0.932,
+          "end": 1.367
+        },
+        {
+          "text": "·",
+          "start": 1.367,
+          "end": 1.491
+        },
+        {
+          "text": "Fixkosten",
+          "start": 1.491,
+          "end": 2.175
+        },
+        {
+          "text": "·",
+          "start": 2.175,
+          "end": 2.299
+        },
+        {
+          "text": "Abos",
+          "start": 2.299,
+          "end": 2.672
+        },
+        {
+          "text": "➝",
+          "start": 2.672,
+          "end": 2.796
+        },
+        {
+          "text": "**zack,",
+          "start": 2.796,
+          "end": 3.169
+        },
+        {
+          "text": "weg.**",
+          "start": 3.169,
+          "end": 3.48
+        }
+      ]
+    },
+    {
+      "id": "b06",
+      "speaker": "narrator",
+      "scene": "life_bar",
+      "gap": 0.08,
+      "text": "Fünfundvierzig Jahre bis zur Rente. Wie hart.",
+      "caption": "Noch **45 Jahre** || bis zur ==Rente.==",
+      "prompt": "Fünfundvierzig Jahre bis zur Rente. Wie hart.",
+      "file": "voice/hamsterrad/final/b06.wav",
+      "duration": 2.568,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Noch",
+          "start": 0.0,
+          "end": 0.428
+        },
+        {
+          "text": "**45",
+          "start": 0.428,
+          "end": 0.713
+        },
+        {
+          "text": "Jahre**",
+          "start": 0.713,
+          "end": 1.213
+        },
+        {
+          "text": "||",
+          "start": 1.213,
+          "end": 1.355
+        },
+        {
+          "text": "bis",
+          "start": 1.355,
+          "end": 1.712
+        },
+        {
+          "text": "zur",
+          "start": 1.712,
+          "end": 2.069
+        },
+        {
+          "text": "==Rente.==",
+          "start": 2.069,
+          "end": 2.568
+        }
+      ]
+    },
+    {
+      "id": "b07",
+      "speaker": "narrator",
+      "scene": "hamster_wheel",
+      "gap": 0.08,
+      "text": "Bro, das ist kein Leben. Das ist ein Hamsterrad.",
+      "caption": "Das ist kein ~~Leben.~~ || Das ist ein || **Hamsterrad.**",
+      "prompt": "Bro, das ist kein Leben. Das ist ein Hamsterrad.",
+      "file": "voice/hamsterrad/final/b07.wav",
+      "duration": 2.776,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Das",
+          "start": 0.0,
+          "end": 0.257
+        },
+        {
+          "text": "ist",
+          "start": 0.257,
+          "end": 0.514
+        },
+        {
+          "text": "kein",
+          "start": 0.514,
+          "end": 0.823
+        },
+        {
+          "text": "~~Leben.~~",
+          "start": 0.823,
+          "end": 1.182
+        },
+        {
+          "text": "||",
+          "start": 1.182,
+          "end": 1.285
+        },
+        {
+          "text": "Das",
+          "start": 1.285,
+          "end": 1.542
+        },
+        {
+          "text": "ist",
+          "start": 1.542,
+          "end": 1.799
+        },
+        {
+          "text": "ein",
+          "start": 1.799,
+          "end": 2.056
+        },
+        {
+          "text": "||",
+          "start": 2.056,
+          "end": 2.159
+        },
+        {
+          "text": "**Hamsterrad.**",
+          "start": 2.159,
+          "end": 2.776
+        }
+      ]
+    },
+    {
+      "id": "b08",
+      "speaker": "narrator",
+      "scene": "hamster_wheel",
+      "gap": 0.08,
+      "text": "Raus aus der Scheiße. Bau was Eigenes.",
+      "caption": "Raus aus der ~~Scheiße~~. || **Bau was Eigenes.**",
+      "prompt": "Raus aus der Scheiße. Bau was Eigenes.",
+      "file": "voice/hamsterrad/final/b08.wav",
+      "duration": 2.048,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Raus",
+          "start": 0.0,
+          "end": 0.267
+        },
+        {
+          "text": "aus",
+          "start": 0.267,
+          "end": 0.49
+        },
+        {
+          "text": "der",
+          "start": 0.49,
+          "end": 0.712
+        },
+        {
+          "text": "~~Scheiße~~.",
+          "start": 0.712,
+          "end": 1.113
+        },
+        {
+          "text": "||",
+          "start": 1.113,
+          "end": 1.202
+        },
+        {
+          "text": "**Bau",
+          "start": 1.202,
+          "end": 1.425
+        },
+        {
+          "text": "was",
+          "start": 1.425,
+          "end": 1.647
+        },
+        {
+          "text": "Eigenes.**",
+          "start": 1.647,
+          "end": 2.048
+        }
+      ]
+    },
+    {
+      "id": "b09",
+      "speaker": "narrator",
+      "scene": "business_cards",
+      "gap": 0.08,
+      "text": "Starte ein Business. Oder zwei. Drei. Oder gleich fünf.",
+      "caption": "Starte **1** Business. || Oder **2**. **3**. Oder gleich **5**.",
+      "prompt": "Starte ein Business. Oder zwei. Drei. Oder gleich fünf.",
+      "file": "voice/hamsterrad/final/b09.wav",
+      "duration": 3.312,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Starte",
+          "start": 0.0,
+          "end": 0.51
+        },
+        {
+          "text": "**1**",
+          "start": 0.51,
+          "end": 0.701
+        },
+        {
+          "text": "Business.",
+          "start": 0.701,
+          "end": 1.338
+        },
+        {
+          "text": "||",
+          "start": 1.338,
+          "end": 1.465
+        },
+        {
+          "text": "Oder",
+          "start": 1.465,
+          "end": 1.847
+        },
+        {
+          "text": "**2**.",
+          "start": 1.847,
+          "end": 2.038
+        },
+        {
+          "text": "**3**.",
+          "start": 2.038,
+          "end": 2.229
+        },
+        {
+          "text": "Oder",
+          "start": 2.229,
+          "end": 2.611
+        },
+        {
+          "text": "gleich",
+          "start": 2.611,
+          "end": 3.121
+        },
+        {
+          "text": "**5**.",
+          "start": 3.121,
+          "end": 3.312
+        }
+      ]
+    },
+    {
+      "id": "b10",
+      "speaker": "narrator",
+      "scene": "seesaw",
+      "gap": 0.08,
+      "text": "Nur ein Job? Eine Kündigung, und alles kippt.",
+      "caption": "Nur **1** Job? || 1 Kündigung, und **alles kippt.**",
+      "prompt": "Nur ein Job? Eine Kündigung, und alles kippt.",
+      "file": "voice/hamsterrad/final/b10.wav",
+      "duration": 2.552,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Nur",
+          "start": 0.0,
+          "end": 0.266
+        },
+        {
+          "text": "**1**",
+          "start": 0.266,
+          "end": 0.425
+        },
+        {
+          "text": "Job?",
+          "start": 0.425,
+          "end": 0.691
+        },
+        {
+          "text": "||",
+          "start": 0.691,
+          "end": 0.798
+        },
+        {
+          "text": "1",
+          "start": 0.798,
+          "end": 0.957
+        },
+        {
+          "text": "Kündigung,",
+          "start": 0.957,
+          "end": 1.542
+        },
+        {
+          "text": "und",
+          "start": 1.542,
+          "end": 1.808
+        },
+        {
+          "text": "**alles",
+          "start": 1.808,
+          "end": 2.18
+        },
+        {
+          "text": "kippt.**",
+          "start": 2.18,
+          "end": 2.552
+        }
+      ]
+    },
+    {
+      "id": "b11",
+      "speaker": "narrator",
+      "scene": "price_tag",
+      "gap": 0.08,
+      "text": "Nee, Bro. Kein Kurs für zwei Riesen bringt dich dahin.",
+      "caption": "Nee, Bro. || **Kein** teurer Kurs || bringt dich dahin.",
+      "prompt": "Nee, Bro. Kein Kurs für zwei Riesen bringt dich dahin.",
+      "file": "voice/hamsterrad/final/b11.wav",
+      "duration": 2.68,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Nee,",
+          "start": 0.0,
+          "end": 0.253
+        },
+        {
+          "text": "Bro.",
+          "start": 0.253,
+          "end": 0.506
+        },
+        {
+          "text": "||",
+          "start": 0.506,
+          "end": 0.607
+        },
+        {
+          "text": "**Kein**",
+          "start": 0.607,
+          "end": 0.91
+        },
+        {
+          "text": "teurer",
+          "start": 0.91,
+          "end": 1.315
+        },
+        {
+          "text": "Kurs",
+          "start": 1.315,
+          "end": 1.618
+        },
+        {
+          "text": "bringt",
+          "start": 1.618,
+          "end": 2.023
+        },
+        {
+          "text": "dich",
+          "start": 2.023,
+          "end": 2.326
+        },
+        {
+          "text": "dahin.",
+          "start": 2.326,
+          "end": 2.68
+        }
+      ]
+    },
+    {
+      "id": "b12",
+      "speaker": "narrator",
+      "scene": "guru",
+      "gap": 0.08,
+      "text": "Der Guru baut dein Business? Alter, träum weiter.",
+      "caption": "Der **Guru** baut dein Business? || Alter, **träum weiter.**",
+      "prompt": "Der Guru baut dein Business? Alter, träum weiter.",
+      "file": "voice/hamsterrad/final/b12.wav",
+      "duration": 2.76,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Der",
+          "start": 0.0,
+          "end": 0.242
+        },
+        {
+          "text": "**Guru**",
+          "start": 0.242,
+          "end": 0.533
+        },
+        {
+          "text": "baut",
+          "start": 0.533,
+          "end": 0.823
+        },
+        {
+          "text": "dein",
+          "start": 0.823,
+          "end": 1.114
+        },
+        {
+          "text": "Business?",
+          "start": 1.114,
+          "end": 1.598
+        },
+        {
+          "text": "||",
+          "start": 1.598,
+          "end": 1.695
+        },
+        {
+          "text": "Alter,",
+          "start": 1.695,
+          "end": 2.034
+        },
+        {
+          "text": "**träum",
+          "start": 2.034,
+          "end": 2.373
+        },
+        {
+          "text": "weiter.**",
+          "start": 2.373,
+          "end": 2.76
+        }
+      ]
+    },
+    {
+      "id": "b13",
+      "speaker": "narrator",
+      "scene": "text_only",
+      "gap": 0.2,
+      "text": "Das kann nur einer. Du.",
+      "caption": "Das kann nur einer. ## Du",
+      "prompt": "Das kann nur einer. Du.",
+      "file": "voice/hamsterrad/final/b13.wav",
+      "duration": 1.424,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Das",
+          "start": 0.0,
+          "end": 0.246
+        },
+        {
+          "text": "kann",
+          "start": 0.246,
+          "end": 0.54
+        },
+        {
+          "text": "nur",
+          "start": 0.54,
+          "end": 0.786
+        },
+        {
+          "text": "einer.",
+          "start": 0.786,
+          "end": 1.129
+        },
+        {
+          "text": "##",
+          "start": 1.129,
+          "end": 1.228
+        },
+        {
+          "text": "Du",
+          "start": 1.228,
+          "end": 1.424
+        }
+      ]
+    },
+    {
+      "id": "b14",
+      "speaker": "narrator",
+      "scene": "avatar_question",
+      "gap": 0.08,
+      "text": "Komplett lost? Wo anfangen, wie durchstarten?",
+      "caption": "**Komplett lost?** || Wo anfangen, wie durchstarten?",
+      "prompt": "Komplett lost? Wo anfangen, wie durchstarten?",
+      "file": "voice/hamsterrad/final/b14.wav",
+      "duration": 2.584,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "**Komplett",
+          "start": 0.0,
+          "end": 0.507
+        },
+        {
+          "text": "lost?**",
+          "start": 0.507,
+          "end": 0.811
+        },
+        {
+          "text": "||",
+          "start": 0.811,
+          "end": 0.912
+        },
+        {
+          "text": "Wo",
+          "start": 0.912,
+          "end": 1.115
+        },
+        {
+          "text": "anfangen,",
+          "start": 1.115,
+          "end": 1.621
+        },
+        {
+          "text": "wie",
+          "start": 1.621,
+          "end": 1.875
+        },
+        {
+          "text": "durchstarten?",
+          "start": 1.875,
+          "end": 2.584
+        }
+      ]
+    },
+    {
+      "id": "b15",
+      "speaker": "narrator",
+      "scene": "brand_reveal",
+      "gap": 0.1,
+      "text": "Bro, genau dafür gibt's Lunaxora.",
+      "caption": "Bro, genau dafür gibt's ## lunaxora",
+      "prompt": "Bro, genau dafür gibt's Lunaxora.",
+      "file": "voice/hamsterrad/final/b15.wav",
+      "duration": 2.28,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Bro,",
+          "start": 0.0,
+          "end": 0.3
+        },
+        {
+          "text": "genau",
+          "start": 0.3,
+          "end": 0.72
+        },
+        {
+          "text": "dafür",
+          "start": 0.72,
+          "end": 1.14
+        },
+        {
+          "text": "gibt's",
+          "start": 1.14,
+          "end": 1.56
+        },
+        {
+          "text": "##",
+          "start": 1.56,
+          "end": 1.68
+        },
+        {
+          "text": "lunaxora",
+          "start": 1.68,
+          "end": 2.28
+        }
+      ]
+    },
+    {
+      "id": "b16",
+      "speaker": "narrator",
+      "scene": "roadmap",
+      "gap": 0.08,
+      "text": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte.",
+      "caption": "Gründer-Fahrplan: **6 Phasen. 26 Schritte.**",
+      "prompt": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte.",
+      "file": "voice/hamsterrad/final/b16.wav",
+      "duration": 2.968,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Gründer-Fahrplan:",
+          "start": 0.0,
+          "end": 1.201
+        },
+        {
+          "text": "**6",
+          "start": 1.201,
+          "end": 1.413
+        },
+        {
+          "text": "Phasen.",
+          "start": 1.413,
+          "end": 1.979
+        },
+        {
+          "text": "26",
+          "start": 1.979,
+          "end": 2.261
+        },
+        {
+          "text": "Schritte.**",
+          "start": 2.261,
+          "end": 2.968
+        }
+      ]
+    },
+    {
+      "id": "b17",
+      "speaker": "narrator",
+      "scene": "app_card",
+      "gap": 0.08,
+      "text": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest, Chef.",
+      "caption": "**Luna** schlägt vor. || **Du** entscheidest, Chef.",
+      "prompt": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest, Chef.",
+      "file": "voice/hamsterrad/final/b17.wav",
+      "duration": 3.264,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "**Luna**",
+          "start": 0.0,
+          "end": 0.426
+        },
+        {
+          "text": "schlägt",
+          "start": 0.426,
+          "end": 1.064
+        },
+        {
+          "text": "vor.",
+          "start": 1.064,
+          "end": 1.419
+        },
+        {
+          "text": "||",
+          "start": 1.419,
+          "end": 1.561
+        },
+        {
+          "text": "**Du**",
+          "start": 1.561,
+          "end": 1.845
+        },
+        {
+          "text": "entscheidest,",
+          "start": 1.845,
+          "end": 2.838
+        },
+        {
+          "text": "Chef.",
+          "start": 2.838,
+          "end": 3.264
+        }
+      ]
+    },
+    {
+      "id": "b18",
+      "speaker": "narrator",
+      "scene": "cta_link",
+      "gap": 0.15,
+      "text": "Bock? Ab auf die kostenlose Warteliste. Lunaxora Punkt D E.",
+      "caption": "Bock? || Ab auf die **kostenlose** Warteliste.",
+      "prompt": "Bock? Ab auf die kostenlose Warteliste. Lunaxora Punkt D E.",
+      "file": "voice/hamsterrad/final/b18.wav",
+      "duration": 3.68,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Bock?",
+          "start": 0.0,
+          "end": 0.48
+        },
+        {
+          "text": "||",
+          "start": 0.48,
+          "end": 0.64
+        },
+        {
+          "text": "Ab",
+          "start": 0.64,
+          "end": 0.96
+        },
+        {
+          "text": "auf",
+          "start": 0.96,
+          "end": 1.36
+        },
+        {
+          "text": "die",
+          "start": 1.36,
+          "end": 1.76
+        },
+        {
+          "text": "**kostenlose**",
+          "start": 1.76,
+          "end": 2.72
+        },
+        {
+          "text": "Warteliste.",
+          "start": 2.72,
+          "end": 3.68
+        }
+      ]
+    },
+    {
+      "id": "b19",
+      "speaker": "narrator",
+      "scene": "big_number",
+      "gap": 0.05,
+      "text": "Die Warteliste? Kostet dich null Euro.",
+      "caption": "0 € ## kostet dich die || **Warteliste.**",
+      "prompt": "Die Warteliste? Kostet dich null Euro.",
+      "file": "voice/hamsterrad/final/b19.wav",
+      "duration": 2.016,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "0",
+          "start": 0.0,
+          "end": 0.151
+        },
+        {
+          "text": "€",
+          "start": 0.151,
+          "end": 0.252
+        },
+        {
+          "text": "##",
+          "start": 0.252,
+          "end": 0.353
+        },
+        {
+          "text": "kostet",
+          "start": 0.353,
+          "end": 0.756
+        },
+        {
+          "text": "dich",
+          "start": 0.756,
+          "end": 1.058
+        },
+        {
+          "text": "die",
+          "start": 1.058,
+          "end": 1.31
+        },
+        {
+          "text": "||",
+          "start": 1.31,
+          "end": 1.411
+        },
+        {
+          "text": "**Warteliste.**",
+          "start": 1.411,
+          "end": 2.016
+        }
+      ]
+    },
+    {
+      "id": "b20",
+      "speaker": "narrator",
+      "scene": "text_only",
+      "gap": 0.6,
+      "text": "Das Hamsterrad? Kostet dich dein Leben.",
+      "caption": "Das Hamsterrad || kostet dich || **dein Leben.**",
+      "prompt": "Das Hamsterrad? Kostet dich dein Leben.",
+      "file": "voice/hamsterrad/final/b20.wav",
+      "duration": 2.08,
+      "rate": 1.25,
+      "words": [
+        {
+          "text": "Das",
+          "start": 0.0,
+          "end": 0.217
+        },
+        {
+          "text": "Hamsterrad",
+          "start": 0.217,
+          "end": 0.737
+        },
+        {
+          "text": "||",
+          "start": 0.737,
+          "end": 0.823
+        },
+        {
+          "text": "kostet",
+          "start": 0.823,
+          "end": 1.17
+        },
+        {
+          "text": "dich",
+          "start": 1.17,
+          "end": 1.43
+        },
+        {
+          "text": "||",
+          "start": 1.43,
+          "end": 1.517
+        },
+        {
+          "text": "**dein",
+          "start": 1.517,
+          "end": 1.777
+        },
+        {
+          "text": "Leben.**",
+          "start": 1.777,
+          "end": 2.08
+        }
+      ]
+    }
+  ]
+}

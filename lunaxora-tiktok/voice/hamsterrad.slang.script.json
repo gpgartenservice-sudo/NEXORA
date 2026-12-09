@@ -1,0 +1,126 @@
+{
+  "beats": [
+    {
+      "id": "b01",
+      "vo": "Du bist ein Hamster, Bro. Kein Mitarbeiter.",
+      "onscreen": "Du bist ein || **Hamster.** ## kein ~~Mitarbeiter~~",
+      "note": "Hook ab Frame 0: Der Text steht fest im Bild, die Stimme sagt 'Hamster' nach ca. 0,8 s. Untertitel unverändert, ein 'Bro' im 130-px-Hook würde das Vorschaubild auf 3 Zeilen bringen. '##' muss bleiben, Video.tsx rendert den Teil danach als zweite Zeile. Die Zeile kommt bei 62 % der Sprechdauer minus 0,3 s, nicht wortgenau. Mit 'Bro' ist sie ca. 0,15–0,2 s vor dem gesprochenen 'Kein' da. Unkritisch, die Streichung fällt weiter auf 'Mitarbeiter'. 6 → 7 Wörter."
+    },
+    {
+      "id": "b02",
+      "vo": "Du rennst. [sarcastic] Und nennst die Scheiße Sicherheit.",
+      "onscreen": "Du **rennst.** || Und nennst es || ~~Sicherheit~~.",
+      "note": "'Scheiße' ist nur gesprochen. Im Bild bleibt der Original-Untertitel mit der gestrichenen 'Sicherheit'. So steht in den ersten 3 s kein Schimpfwort im Bild, und der Streich-Gag bleibt für b08 frisch. [sarcastic] ist der einzige Audio-Tag im Video. 6 → 7 Wörter."
+    },
+    {
+      "id": "b03",
+      "vo": "Sechs Uhr zwölf. Dein Chef nervt schon.",
+      "onscreen": "**06:12** · Chef: „Kannst du heute früher kommen?“",
+      "note": "'nervt' statt 'schreibt'. Die Chef-Nachricht poppt bei 42 % des Beats auf, also genau bei 'Dein Chef'. Untertitel unverändert. 7 → 7 Wörter."
+    },
+    {
+      "id": "b04",
+      "vo": "Montag bis Freitag gehören ihm. Sonntagabend? Bauchweh.",
+      "onscreen": "MO–FR gehören **ihm.** || Sonntag, 20 Uhr: || ==Bauchweh.==",
+      "note": "Aus dem Doppelpunkt wird eine gesprochene Frage, das klingt nach Gespräch. Bewusst ohne Extra-Slang, b03 und b05 drumherum sind schon locker. Das konkrete MO–FR-Overlay bleibt. 7 → 7 Wörter."
+    },
+    {
+      "id": "b05",
+      "vo": "Kohle rein. Miete. Fixkosten. Abos. Zack, weg.",
+      "onscreen": "Kohle rein ➝ Miete · Fixkosten · Abos ➝ **zack, weg.**",
+      "note": "Die Abzüge laufen im Takt der Gehaltskarte (bei 25, 45 und 62 % des Beats), 'Zack, weg.' fällt auf die 0 €. Das Kartenlabel 'Gehalt · Beispiel' bleibt, damit es ehrlich ist. Overlay gemessen: 2 Zeilen. 6 → 7 Wörter."
+    },
+    {
+      "id": "b06",
+      "vo": "Fünfundvierzig Jahre bis zur Rente. Wie hart.",
+      "onscreen": "Noch **45 Jahre** || bis zur ==Rente.==",
+      "note": "'Wie hart.' greift das 'hart' aus dem Kundenwunsch auf (Jugendsprache für krass). 'Noch' fällt im VO weg, sonst wären es +33 %. 'Wie hart.' ist nur gesprochen, das Overlay bleibt 2-zeilig mit dem weißen Kasten um 'Rente.'. 6 → 7 Wörter."
+    },
+    {
+      "id": "b07",
+      "vo": "Bro, das ist kein Leben. Das ist ein Hamsterrad.",
+      "onscreen": "Das ist kein ~~Leben.~~ || Das ist ein || **Hamsterrad.**",
+      "note": "'Bro' steht nur im VO, im Overlay würde die Zeile bei 82 px umbrechen. Der Gag mit dem gestrichenen 'Leben' bleibt. Kein 'Scheiß-Hamsterrad', direkt vor b08 wäre das zu viel. 8 → 9 Wörter."
+    },
+    {
+      "id": "b08",
+      "vo": "Raus aus der Scheiße. Bau was Eigenes.",
+      "onscreen": "Raus aus der ~~Scheiße~~. || **Bau was Eigenes.**",
+      "note": "Das einzige Schimpfwort im Bild, durchgestrichen wie im Referenzvideo. Es erscheint bei ca. 30 % des Beats, kurz vor dem Schnitt auf den farbigen Sportwagen (35 %), und wird direkt danach gestrichen. 'Bau was Eigenes' statt 'Bau dir was Eigenes', sonst +33 %. Am aktuellen Render gemessen: 3 Zeilen bei 110 px, 'Bau was Eigenes.' passt in eine Zeile. 6 → 7 Wörter."
+    },
+    {
+      "id": "b09",
+      "vo": "Starte ein Business. Oder zwei. Drei. Oder gleich fünf.",
+      "onscreen": "Starte **1** Business. || Oder **2**. **3**. Oder gleich **5**.",
+      "note": "Video.tsx timt die 5 Business-Karten über die Tokens 1/2/3/5 im Untertitel, alle sind vorhanden. 'Scheiß drauf, fünf!' ist bewusst raus: Über dem Supercar wirkt das wie Hype und passt nicht zur Anti-Guru-Botschaft. Das Overlay bleibt 2-zeilig. 8 → 9 Wörter."
+    },
+    {
+      "id": "b10",
+      "vo": "Nur ein Job? Eine Kündigung, und alles kippt.",
+      "onscreen": "Nur **1** Job? || 1 Kündigung, und **alles kippt.**",
+      "note": "'kippt' passt zur Wippe besser als 'wackelt'. Der Job fällt bei 42 % der Sprechdauer, also während 'Kündigung', dann poppt die rote Pill auf. Overlay gemessen: 2 Zeilen. 7 → 8 Wörter."
+    },
+    {
+      "id": "b11",
+      "vo": "Nee, Bro. Kein Kurs für zwei Riesen bringt dich dahin.",
+      "onscreen": "Nee, Bro. || **Kein** teurer Kurs bringt dich dahin.",
+      "note": "KORRIGIERT: Im Overlay stand 'Kein Kurs bringt dich dahin.', ohne Ton eine pauschale Behauptung über alle Kurse, direkt vor dem eigenen 26-Schritte-Fahrplan angreifbar. 'teurer' nimmt die Einschränkung aus dem VO mit, ohne zweite Zahl neben 1.997 €. Passt bei 62 px in eine Zeile (ca. 890 von 940 px). 'Zwei Riesen' ist ehrlich gerundet. Der Preis wird bei 25 % gestrichen, also bei 'Kein Kurs'. 8 → 10 Wörter (+25 %)."
+    },
+    {
+      "id": "b12",
+      "vo": "Der Guru baut dein Business? Alter, träum weiter.",
+      "onscreen": "Der **Guru** baut dein Business? || Alter, **träum weiter.**",
+      "note": "Der Guru bleibt anonym, auf der Karte steht nur 'Der Guru'. Das rote X auf 'Kurs kaufen' (50–68 % des Beats) kommt am Ende der Frage und läuft in 'Alter, träum weiter' hinein. Das ist das einzige 'Alter' im Video. Overlay gemessen: 2 Zeilen. Der Beat wird ca. 1 s länger und gibt der Guru-Animation Luft. 7 → 8 Wörter."
+    },
+    {
+      "id": "b13",
+      "vo": "Das kann nur einer. Du.",
+      "onscreen": "Das kann nur einer. ## Du",
+      "note": "Unverändert: Musik-Drop und das riesige 'Du.' sind der Kipppunkt des Videos. Den Untertitel exakt so lassen: Den Teil nach '##' rendert Video.tsx roh und setzt den grünen Punkt selbst. 5 → 5 Wörter."
+    },
+    {
+      "id": "b14",
+      "vo": "Komplett lost? Wo anfangen, wie durchstarten?",
+      "onscreen": "**Komplett lost?** || Wo anfangen, wie durchstarten?",
+      "note": "Beide Fragen aus dem Original bleiben drin (wo anfangen, wie durchstarten), nur kürzer und grammatisch sauber. Zeile 2 gemessen: passt bei 62 px in eine Zeile (ca. 840 von 940 px), gut lesbar über der Küstenkarte. 8 → 6 Wörter (−25 %)."
+    },
+    {
+      "id": "b15",
+      "vo": "Bro, genau dafür gibt's Lunaxora.",
+      "onscreen": "Bro, genau dafür gibt's ## lunaxora",
+      "note": "'##' bleibt, sonst steht 'lunaxora' doppelt: Video.tsx zeigt nur den Teil davor als Text, darunter läuft die Wortmarke. Durch 'Bro,' kommt das gesprochene 'Lunaxora' etwas später, der Ding-Sound (35 % + 0,45 s) landet jetzt etwa auf dem Namen. Die obere Zeile bleibt einzeilig. 4 → 5 Wörter (+25 %)."
+    },
+    {
+      "id": "b16",
+      "vo": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte.",
+      "onscreen": "Gründer-Fahrplan: **6 Phasen. 26 Schritte.**",
+      "note": "Unverändert: belegte Produktfakten, klar lesbar über der dichten Fahrplan-Karte. Bewusst kein Slang. 6 → 6 Wörter."
+    },
+    {
+      "id": "b17",
+      "vo": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest, Chef.",
+      "onscreen": "**Luna** schlägt vor. || **Du** entscheidest, Chef.",
+      "note": "'Chef' greift die Nachricht aus b03 auf, jetzt bist du der Chef. 'KI-Assistentin' bleibt, damit klar ist, was Luna ist. Der Klick auf 'Ja, prüfen' (62 % des Beats) fällt auf 'Du entscheidest'. 7 → 8 Wörter."
+    },
+    {
+      "id": "b18",
+      "vo": "Bock? Ab auf die kostenlose Warteliste. Lunaxora Punkt D E.",
+      "onscreen": "Bock? || Ab auf die **kostenlose** Warteliste.",
+      "note": "Der CTA ist vollständig: kostenlos, Warteliste, die URL gesprochen als 'Lunaxora Punkt D E'. URL-Pill, Badge 'Warteliste · kostenlos' und 'Start: 1. Februar 2027' stehen auf der Karte, lunaxora.de kommt in b19 und b20 noch zweimal. Zeile 2 gemessen: passt bei 62 px in eine Zeile (ca. 875 von 940 px). 10 → 10 Wörter."
+    },
+    {
+      "id": "b19",
+      "vo": "Die Warteliste? Kostet dich null Euro.",
+      "onscreen": "0 € ## kostet dich die || **Warteliste.**",
+      "note": "Frage-Antwort als Vorlage für b20. Den Untertitel exakt so lassen: Video.tsx rendert den Teil vor '##' roh in 300 px plus grünem Punkt. Die riesige 0 € bleibt das dominante Element. 6 → 6 Wörter."
+    },
+    {
+      "id": "b20",
+      "vo": "Das Hamsterrad? Kostet dich dein Leben.",
+      "onscreen": "Das Hamsterrad || kostet dich || **dein Leben.**",
+      "note": "Spiegelt b19 und ergibt den härtesten Schluss. Bewusst ohne 'Bro', damit der Schlag ins Gesicht nicht weich wird. Das Overlay bleibt wie jetzt. Der Loop zurück zu 'Du bist ein Hamster, Bro.' bleibt sauber. 6 → 6 Wörter."
+    }
+  ],
+  "caption": "Du bist ein Hamster, Bro. Kein Mitarbeiter. Kein Guru und kein Kurs für zwei Riesen holt dich da raus, das kannst nur du. Kein Plan, wo du anfangen sollst? Ab auf die kostenlose Warteliste: lunaxora.de · Start am 1. Februar 2027 #hamsterrad #selbstständig #gründen #businessstarten #nebengewerbe #gründer #unternehmer #9to5 #lunaxora #fyp",
+  "rationale": "BASIS: Das Final-Skript (Draft 2 plus übernommene Zeilen aus D1 und D3) bleibt im Kern. Nach der adversarialen Prüfung habe ich nur das Overlay von b11 geändert und zwei technische Notizen (b01, b08) an den Code angepasst.\n\nWAS GEPRÜFT IST:\n- Alle 20 Beats sind in der Reihenfolge b01–b20, jede Zeile passt zu ihrem Bild.\n- Wortzahl pro Beat in ±25 %, gesamt 134 → 145 (+8,2 %, Grenze 154).\n- 'Scheiße' kommt 2x gesprochen vor (b02, b08), im Bild nur 1x und durchgestrichen (b08).\n- Kein Sexual-Slang, keine Beleidigungen.\n- Der CTA ist komplett.\n- Der Hook sitzt in der ersten Sekunde.\n- Die Rechtschreibung mit echten Umlauten und ß stimmt.\n- Die Overlays habe ich an Standbildern des aktuellen Renders (out/hamsterrad-final.mp4) gegen die Renderer-Breiten aus src/hamster/Video.tsx und kit.tsx vermessen. Alle passen, am knappsten sind b11 (ca. 890 von 940 px) und b18 (ca. 875 von 940 px).\n\nKORREKTUR:\n- b11-Overlay: aus 'Kein Kurs bringt dich dahin.' wird 'Kein teurer Kurs bringt dich dahin.' Ohne Ton war das eine pauschale Behauptung über alle Kurse, und direkt vor dem eigenen 26-Schritte-Fahrplan wäre das angreifbar. Das VO 'Kein Kurs für zwei Riesen' bleibt.\n\nSLANG-DOSIS: 4x 'Bro' (vorher 1x), 1x 'Alter', 2x 'Scheiße' und der 'Chef'-Callback (b03 → b17). Dazu kommen nervt, Kohle, zack, wie hart, gleich fünf, kippt, Nee, zwei Riesen, träum weiter, komplett lost und Bock. Kein Anrede-Dauerfeuer.\n\nFÜR DIE ANTWORT AN DEN NUTZER:\n- 'goonen' ist absichtlich NICHT drin. Das Wort ist Sexual-Slang für zwanghaftes Masturbieren. TikTok kann damit die Reichweite drosseln oder das Video einschränken, und Lunaxora würde mit dem Begriff verbunden. Falls er noch ein Netz-Wort in diese Richtung möchte, wäre z. B. 'doomscrollen' unbedenklich.\n- 'nicht so hart' ist als lockerer, weniger steifer Gesamtton umgesetzt. Zusätzlich steht der Slang 'Wie hart.' in b06. Falls er die Wendung wörtlich im Video haben will, lässt sich b06 anpassen.\n\nEHRLICHKEIT: Es kommen nur belegte Fakten vor: 6 Phasen, 26 Schritte, Luna als KI-Assistentin, 'Luna schlägt vor, du entscheidest', die kostenlose Warteliste, lunaxora.de und der Start am 1. Februar 2027. 'Zwei Riesen' sind die gerundeten 1.997 € von der Beispiel-Karte. Es gibt kein Einkommensversprechen, Guru und Kurs bleiben anonym.\n\nTIMING: Geschätzt ca. 53–55 s statt 50,7 s. Am meisten wachsen b12 (+1 s), b02 (+0,6 s inkl. [sarcastic]) und b05 (+0,5 s). Es gibt nur 1 Audio-Tag.\n\nPAID ADS: Für Spark- oder Paid-Ads gibt es eine saubere Variante mit gleicher Wortzahl: b02 'Und nennst den Mist Sicherheit', b08 'Raus aus dem Mist. Bau was Eigenes.' (dann auch das Overlay auf ~~Mist~~ ändern).\n\nNÄCHSTER SCHRITT (nicht ausgeführt):\n1. 'text' und 'caption' in voice/hamsterrad.json übernehmen.\n2. Die Zeilen mit Roger generieren und durch [long pause] trennen.\n3. scripts/split_voice.py laufen lassen und die ausgegebene Segmentliste prüfen. Es gibt mehr Frage-Pausen innerhalb der Beats, und das Skript schneidet nach den alten Dauern.\n4. scripts/import_voice.py hamsterrad 1.25 laufen lassen und rendern."
+}

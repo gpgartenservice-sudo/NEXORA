@@ -1,0 +1,69 @@
+{
+  "episode": "zwei-haeuser-2",
+  "title": "Zwei Häuser · Teil 2 · Der Kunde, der nicht zahlt",
+  "lines": [
+    {
+      "id": "n1",
+      "speaker": "narrator",
+      "scene": "split",
+      "gap": 0.05,
+      "caption": "Max wartet seit 47 Tagen auf 850 €."
+    },
+    {
+      "id": "n2",
+      "speaker": "narrator",
+      "scene": "split",
+      "gap": 0.05,
+      "caption": "Lena hatte ihr Geld nach 9 Tagen."
+    },
+    {
+      "id": "n34",
+      "speaker": "narrator",
+      "scene": "max",
+      "gap": 0.05,
+      "caption": "Rechnung geschrieben. Vergessen. Nachfragen? Peinlich."
+    },
+    {
+      "id": "m1",
+      "speaker": "max",
+      "scene": "max",
+      "gap": 0.1,
+      "caption": "Der zahlt bestimmt bald … oder?"
+    },
+    {
+      "id": "luna1b",
+      "speaker": "luna",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Lena, Frau Berger hat seit 1 Woche nicht gezahlt. Soll ich freundlich erinnern?"
+    },
+    {
+      "id": "l1",
+      "speaker": "lena",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Ja, mach."
+    },
+    {
+      "id": "n6b",
+      "speaker": "narrator",
+      "scene": "done",
+      "gap": 0.3,
+      "caption": "2 Tage später: Geld da. Feierabend."
+    },
+    {
+      "id": "n7",
+      "speaker": "narrator",
+      "scene": "twist",
+      "gap": 0.2,
+      "caption": "Und Max? Schreibt gerade die nächste Rechnung. An denselben Kunden."
+    },
+    {
+      "id": "n8b",
+      "speaker": "narrator",
+      "scene": "end",
+      "gap": 1.1,
+      "caption": "Teil 3: Zwei Termine gleichzeitig."
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "note": "Zeiten in Sekunden relativ zum Start des eingefügten Teils. vo = Datei in public/, voAt = Einsatz der Stimme, beats = Start der drei Bilder (Analyse, Schritte, Ziel) passend zu den Satzteilen, end = Länge des Teils.",
+  "vo": "ad/vo-insert.wav",
+  "voAt": 0.15,
+  "beats": [0, 2.36, 4.52],
+  "end": 7.6
+}

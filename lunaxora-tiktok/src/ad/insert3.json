@@ -1,0 +1,11 @@
+{
+  "note": "v3: Einschub nach „Bald mit Lunaxora!“. Zeiten relativ zum Start des Einschubs. Stimme setzt 0,26 s nach „…Lunaxora!“ ein.",
+  "vo": "ad/vo-insert-v3.wav",
+  "voAt": 0.13,
+  "beats": [
+    0,
+    2.34,
+    4.5
+  ],
+  "end": 7.43
+}
