@@ -31,8 +31,8 @@ export function useNavVisible(): (name: string) => boolean {
       if (name === 'team') return access.inTeam || teamPlan;
       // Dokumente (ELSTER-Zertifikat, Verträge …): nur Inhaber und Mitgründer
       if (name === 'dokumente') return access.employer;
-      // Werbung (Google-Ads-Ausgaben): ebenfalls nur Inhaber und Mitgründer
-      if (name === 'werbung') return access.employer;
+      // Werbung (Google Ads) gehört zum Recht „Social Media“ – sehen reicht für den Menüpunkt
+      if (name === 'werbung') return access.can('social');
       const area = navArea(name);
       return !area || access.can(area);
     },

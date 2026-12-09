@@ -52,6 +52,9 @@ test('deletedItems: eine Firma mit Namen, mehrere Firmen aufgezählt', () => {
   assert.match(two[0], /^Alle 2 Firmen \(Grau Gartenservice und Zweitfirma\)/);
   assert.match(deletedItems(null)[0], /^Deine Firma mit/);
   assert.ok(deletedItems(base).some((t) => /TikTok, Instagram und Google Ads/.test(t)));
+  // Verbindungen gehören der Firma: gelöscht werden nur die der eigenen Firmen (nicht die im Team einer anderen Firma)
+  assert.ok(deletedItems(base).includes('Die Verbindungen deiner Firmen zu TikTok, Instagram und Google Ads.'));
+  assert.ok(!deletedItems(base).includes('Verbindungen zu TikTok, Instagram und Google Ads.'));
   assert.ok(deletedItems(base).some((t) => /Nachrichten im Tester-Chat/.test(t)));
 });
 
@@ -97,6 +100,10 @@ test('deletionNotes: Inhaber mit Team und Mitglied in fremden Teams', () => {
   assert.equal(member[0].key, 'member');
   assert.equal(member[0].title, 'Du verlässt das Team von Muster GmbH');
   assert.match(member[0].text, /bleibt bei der Firma/);
+  // was man in der Firma des Teams verbunden hat, bleibt dort – und wie man den Zugriff selbst entzieht
+  assert.match(member[0].text, /TikTok, Instagram oder Google Ads verbunden, bleibt auch diese Verbindung bei der Firma/);
+  assert.match(member[0].text, /trennen kann sie die Firma unter Social Media bzw\. Werbung/);
+  assert.match(member[0].text, /selbst entziehen/);
   const two = deletionNotes({ ...base, memberships: [{ company_id: 'x', name: 'A' }, { company_id: 'y', name: 'B' }] }, NOW);
   assert.equal(two[0].title, 'Du verlässt die Teams von A und B');
 });

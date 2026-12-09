@@ -44,6 +44,7 @@ import { useTutorial } from '@/features/tutorial/tutorial-provider';
 import { signOutHere } from '@/lib/device';
 import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
+import { firstChar } from '@/lib/text';
 
 /**
  * Profil: kompakt als Liste – je Thema eine Zeile mit kurzem Stand, Details auf eigenen Seiten
@@ -99,7 +100,7 @@ export default function ProfileScreen() {
       <Reveal>
         <View style={styles.header}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+            <Text style={styles.avatarText}>{firstChar(name).toUpperCase()}</Text>
           </View>
           <View style={styles.headTexts}>
             <Text style={styles.title} numberOfLines={1}>
@@ -163,8 +164,11 @@ export default function ProfileScreen() {
             <SettingsRow
               icon={Layers}
               label="Firmen"
-              badge={list.length > 1 ? undefined : <ProBadge />}
-              value={list.length > 1 ? `${current?.name ?? 'Firma'} offen · ${list.length} Firmen` : 'Weitere Firma im selben Konto führen'}
+              value={
+                list.length > 1
+                  ? `${current?.name ?? 'Firma'} offen · ${list.length} Firmen`
+                  : 'Einem Team beitreten oder weitere Firma führen (Pro)'
+              }
               onPress={() => router.push('/profil/firmen')}
             />
           )}

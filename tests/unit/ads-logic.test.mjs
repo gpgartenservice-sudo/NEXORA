@@ -4,11 +4,18 @@ import { test } from 'node:test';
 
 import {
   ADS_BROWSER_WAIT,
+  ADS_COMPANY_FORBIDDEN,
   ADS_CONNECT_ON_PHONE,
+  ADS_READ_ONLY,
   ADS_RECONNECT_ON_PHONE,
+  adsAccessError,
   adsCanConnect,
+  adsConnectedMeanwhile,
+  adsConnectedMeanwhileText,
   adsConnectMode,
   adsDigest,
+  adsDisconnectedText,
+  adsReadOnly,
   campaignLines,
   channelLabel,
   dailySeries,
@@ -210,4 +217,72 @@ test('Hinweise in der Mac-App: aufs Handy verweisen, keine Adresse, kein Browser
     assert.match(text, /Danach siehst du die Zahlen auch hier\.$/);
     assert.doesNotMatch(text, /Browser|https?:|lunaxora\.de/i);
   }
+});
+
+test('Rechte: Werbung verwalten nur mit Social Media „bearbeiten“ und in der richtigen Firma', () => {
+  const firma = 'c0ffee00-0000-4000-8000-000000000001';
+  // ältere Server-Funktion (kein canManage/company): die App entscheidet
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: null }), null);
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { configured: true } }), null);
+  assert.equal(adsReadOnly({ write: false, companyId: firma, status: null }), 'role');
+  // neuere Server-Funktion
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { canManage: true, company: firma } }), null);
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { canManage: false, company: firma } }), 'role', 'Server weiß es besser');
+  assert.equal(adsReadOnly({ write: false, companyId: firma, status: { canManage: true, company: firma } }), 'role');
+  // Abfrage beim Server gestört (keine Firma) → die App entscheidet, der Server prüft beim Verwalten
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { canManage: false, company: null } }), null);
+  // nur die Rechte-Abfrage gestört: Server lässt canManage weg (oder null) → das Recht der App zählt,
+  // der Inhaber bleibt nicht für die ganze Sitzung auf „nur ansehen“
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { company: firma } }), null);
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { canManage: null, company: firma } }), null);
+  assert.equal(adsReadOnly({ write: false, companyId: firma, status: { company: firma } }), 'role');
+  // Server sieht eine andere Firma (z. B. aus dem Team entfernt) → nichts ändern
+  assert.equal(adsReadOnly({ write: true, companyId: firma, status: { canManage: true, company: 'andere' } }), 'company');
+});
+
+test('Fehler der Server-Funktion: Recht fehlt, Firma nicht mehr erreichbar', () => {
+  assert.equal(ADS_COMPANY_FORBIDDEN, 'Du hast keinen Zugriff mehr auf diese Firma. Wechsle die Firma und versuch es nochmal.');
+  assert.equal(adsAccessError('company_forbidden'), ADS_COMPANY_FORBIDDEN);
+  assert.match(adsAccessError('role_forbidden'), /„Social Media“ zu bearbeiten/);
+  assert.match(adsAccessError('role_forbidden'), /Profil → Team freischalten/);
+  assert.match(adsAccessError('role_forbidden:social'), /„Social Media“ zu bearbeiten/);
+  assert.equal(adsAccessError('not_connected'), null);
+  assert.equal(adsAccessError(undefined), null);
+  assert.match(ADS_READ_ONLY, /^Du kannst die Zahlen ansehen\./);
+  assert.match(ADS_READ_ONLY, /Social Media „bearbeiten“/);
+});
+
+test('Nach dem Trennen: „bei Google zurückgezogen“ nur, wenn der Server es bestätigt', () => {
+  const before = 'Google Ads ist getrennt. Der Zugang wurde auch bei Google zurückgezogen.';
+  assert.equal(adsDisconnectedText(true), before);
+  // ältere Server-Funktion ohne Feld: Text wie bisher
+  assert.equal(adsDisconnectedText(undefined), before);
+  assert.equal(adsDisconnectedText(null), before);
+  const kept = adsDisconnectedText(false);
+  assert.match(kept, /^Google Ads ist getrennt\./);
+  assert.doesNotMatch(kept, /wurde auch bei Google zurückgezogen/);
+  assert.match(kept, /nicht zurückgezogen/);
+  // Google zieht den Zugang der ganzen Google-Anmeldung zurück – Grund ist dieselbe Anmeldung, nicht dasselbe Werbekonto
+  assert.match(kept, /dasselbe Google-Konto noch in einer anderen Firma verbunden ist/);
+  assert.doesNotMatch(kept, /dasselbe Werbekonto/);
+});
+
+test('Vor dem Verbinden frisch nachsehen: eine bestehende Verbindung der Firma nicht still ersetzen', () => {
+  const acc = (o) => ({ id: 'k1', provider: 'google_ads', customer_id: '1234567890', name: 'Gartenservice', status: 'ok', ...o });
+  // Ansicht zeigte „noch kein Google-Ads-Konto verbunden“, die Firma ist aber verbunden (oder gerade beim Auswählen)
+  assert.equal(adsConnectedMeanwhile(null, acc()), true);
+  assert.equal(adsConnectedMeanwhile(null, acc({ status: 'choose', customer_id: null })), true);
+  assert.equal(adsConnectedMeanwhile(undefined, acc({ status: 'reconnect' })), true);
+  // „Neu verbinden“ (Zugang abgelaufen, so auch angezeigt): erlaubt
+  assert.equal(adsConnectedMeanwhile(acc({ status: 'reconnect' }), acc({ status: 'reconnect' })), false);
+  // inzwischen von jemand anderem neu verbunden: nicht noch einmal ersetzen
+  assert.equal(adsConnectedMeanwhile(acc({ status: 'reconnect' }), acc()), true);
+  // nichts verbunden: verbinden
+  assert.equal(adsConnectedMeanwhile(null, null), false);
+  assert.equal(
+    adsConnectedMeanwhileText(acc()),
+    'Für diese Firma ist Google Ads schon verbunden: Gartenservice. Willst du ein anderes Google-Konto verbinden, trenne zuerst die bisherige Verbindung.',
+  );
+  assert.match(adsConnectedMeanwhileText(acc({ status: 'choose', name: null })), /fehlt nur noch die Wahl des Werbekontos/);
+  assert.match(adsConnectedMeanwhileText(acc({ status: 'reconnect' })), /\(Gartenservice\), der Zugang ist aber abgelaufen\. Mit „Neu verbinden“/);
 });

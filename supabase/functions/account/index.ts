@@ -11,8 +11,11 @@
  *           (sonst 409 subscription_active – erst kündigen, sonst bucht Stripe weiter ab)
  *        2. account_delete_prepare: Abo noch einmal prüfen, Missbrauchsschutz, Kündigung
  *           „ganzes Konto“ erledigt, Kalender-Links fremder Teams neu, Besitz an Dateien lösen
- *        3. TikTok-Zugang auch bei TikTok zurückziehen (über die Funktion "social", wenn verbunden)
- *           und Google-Ads-Zugang bei Google zurückziehen (über die Funktion "ads", wenn verbunden)
+ *        3. TikTok-Zugang auch bei TikTok zurückziehen (über die Funktion "social") und
+ *           Google-Ads-Zugang bei Google zurückziehen (über die Funktion "ads") – je EIGENER Firma mit
+ *           Verbindung einmal, mit Header x-lunaxora-company = Firmen-ID (Verbindungen gehören seit
+ *           20261222090000_konten_pro_firma.sql der Firma). Nie ohne Header und nie für Firmen, in denen
+ *           man nur Teammitglied ist – das würde die Verbindung des Arbeitgebers trennen.
  *        4. Belege ("receipts") und Dokumente ("business-files") aller eigenen Firmen im Speicher
  *           löschen (Ordner = Firmen-ID)
  *        5. Von der Warteliste der Website austragen (Funktion "waitlist" im eigenen Supabase-Projekt
@@ -22,7 +25,8 @@
  *           Abschnitt 18.
  *        6. Konto löschen (Auth-Admin-API) – alles Weitere löscht die Datenbank mit
  *           (on delete cascade, siehe 20261206090000_konto_loeschen.sql; Tester-Anfrage, Türchen und
- *           Sprache der Website: 20261217090000_website_konto.sql)
+ *           Sprache der Website: 20261217090000_website_konto.sql; Social-/Werbe-Verbindungen hängen an
+ *           der Firma und gehen mit ihr: 20261222090000_konten_pro_firma.sql)
  *        -> { deleted: true }
  *
  * Unsere eigenen Rechnungen an den Kunden liegen bei Stripe und bleiben dort (Aufbewahrungspflicht).
@@ -66,6 +70,9 @@ const PAGE = 1000;
 /** höchstens so viele Seiten je Firma (= 50.000 Belege) */
 const MAX_PAGES = 50;
 const SOCIAL_TIMEOUT_MS = 8000;
+/** Offene Firma für die Funktionen "social"/"ads" (wie in der App, Skript 20261127090000_mehrere_firmen.sql) */
+const COMPANY_HEADER = 'x-lunaxora-company';
+const COMPANY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Warteliste der Website: eigenes Supabase-Projekt (anderes Konto), Funktion "waitlist" */
 export const WAITLIST_API = 'https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist';
 /** Wer keine E-Mail-Adresse hat, tippt dieses Wort */
@@ -194,65 +201,108 @@ export async function purgeFolder(deps: Deps, bucket: string, folder: string): P
   throw new Failure(502, 'storage_failed', `${folder}: zu viele Dateien`);
 }
 
+/** Ergebnis fürs Log: in wie vielen eigenen Firmen getrennt bzw. nicht geklappt (nie Firmen-IDs) */
+export type RevokeResult = { ok: number; failed: number };
+
+/**
+ * Welche der EIGENEN Firmen haben eine Verbindung in dieser Tabelle? Ein Aufruf mit dem
+ * Service-Schlüssel über alle eigenen Firmen (user_id = Firmen-ID, Skript
+ * 20261222090000_konten_pro_firma.sql; vor dem Skript gibt es Zeilen nur in der ersten Firma,
+ * deren ID die Konto-ID ist). Zurück kommen nur IDs aus `companies` – Firmen, in denen man nur
+ * Teammitglied ist, stehen dort nie drin. Tabelle fehlt o. Ä. = nichts zu tun.
+ */
+export async function companiesWithConnection(
+  deps: Deps,
+  table: 'social_accounts' | 'ads_accounts',
+  filter: string,
+  companies: string[],
+): Promise<string[]> {
+  const own = companies.filter((id) => COMPANY_ID.test(id));
+  if (!own.length) return [];
+  const rows = await deps.fetch(
+    `${base(deps)}/rest/v1/${table}?user_id=in.(${own.join(',')})&${filter}&select=user_id`,
+    { headers: serviceHeaders(deps) },
+  );
+  if (!rows.ok) return [];
+  const found = (await rows.json().catch(() => [])) as { user_id?: unknown }[];
+  if (!Array.isArray(found)) return [];
+  const hit = new Set(found.map((r) => r?.user_id).filter((id): id is string => typeof id === 'string'));
+  // Reihenfolge der eigenen Firmen, jede höchstens einmal
+  return own.filter((id) => hit.has(id));
+}
+
+/**
+ * Die Funktion "social" bzw. "ads" trennt die Verbindung – je Firma EINMAL, mit der Anmeldung des
+ * Nutzers und dem Header x-lunaxora-company = diese Firma (ohne Header nähme die Datenbank die
+ * Standard-Firma, also womöglich die des Arbeitgebers). Nacheinander, nicht gleichzeitig: Steckt
+ * dasselbe TikTok-/Google-Konto in zwei eigenen Firmen, zieht die Funktion den Zugang erst beim
+ * letzten Trennen beim Anbieter zurück (vorher ist es ja noch woanders verbunden).
+ */
+async function disconnectEach(
+  req: Request,
+  deps: Deps,
+  fn: 'social' | 'ads',
+  body: Record<string, unknown>,
+  companies: string[],
+  label: string,
+): Promise<RevokeResult> {
+  const result: RevokeResult = { ok: 0, failed: 0 };
+  for (const company of companies) {
+    if (!COMPANY_ID.test(company)) continue;
+    try {
+      const res = await deps.fetch(`${base(deps)}/functions/v1/${fn}`, {
+        method: 'POST',
+        headers: {
+          Authorization: req.headers.get('Authorization') ?? '',
+          apikey: req.headers.get('apikey') ?? '',
+          'Content-Type': 'application/json',
+          [COMPANY_HEADER]: company,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(SOCIAL_TIMEOUT_MS),
+      });
+      if (res.ok) result.ok++;
+      else {
+        result.failed++;
+        console.warn(`account: ${label} trennen`, res.status);
+      }
+    } catch (e) {
+      result.failed++;
+      console.warn(`account: ${label} trennen`, String((e as Error)?.message ?? e).slice(0, 200));
+    }
+  }
+  return result;
+}
+
 /**
  * TikTok: Zugang auch bei TikTok zurückziehen – über die Funktion "social" (die kennt den
- * Schlüssel der verschlüsselten Zugangsdaten). Nur „best effort“: klappt es nicht, löscht die
- * Datenbank die Verbindung trotzdem mit dem Konto.
+ * Schlüssel der verschlüsselten Zugangsdaten), in jeder eigenen Firma mit TikTok-Verbindung.
+ * Instagram: kein Zurückziehen (wie bisher), die Zeile geht mit der Firma. Nur „best effort“:
+ * klappt es nicht, löscht die Datenbank die Verbindung trotzdem mit der Firma.
  */
-async function revokeTikTok(req: Request, deps: Deps, user: User): Promise<boolean> {
+async function revokeTikTok(req: Request, deps: Deps, companies: string[]): Promise<RevokeResult> {
   try {
-    const rows = await deps.fetch(
-      `${base(deps)}/rest/v1/social_accounts?user_id=eq.${encodeURIComponent(user.id)}&platform=eq.tiktok&select=id&limit=1`,
-      { headers: serviceHeaders(deps) },
-    );
-    if (!rows.ok) return false;
-    const found = (await rows.json().catch(() => [])) as unknown[];
-    if (!Array.isArray(found) || !found.length) return false;
-    const res = await deps.fetch(`${base(deps)}/functions/v1/social`, {
-      method: 'POST',
-      headers: {
-        Authorization: req.headers.get('Authorization') ?? '',
-        apikey: req.headers.get('apikey') ?? '',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ action: 'disconnect', platform: 'tiktok' }),
-      signal: AbortSignal.timeout(SOCIAL_TIMEOUT_MS),
-    });
-    return res.ok;
+    const found = await companiesWithConnection(deps, 'social_accounts', 'platform=eq.tiktok', companies);
+    return await disconnectEach(req, deps, 'social', { action: 'disconnect', platform: 'tiktok' }, found, 'TikTok');
   } catch (e) {
     console.warn('account: TikTok trennen', String((e as Error)?.message ?? e).slice(0, 200));
-    return false;
+    return { ok: 0, failed: 0 };
   }
 }
 
 /**
- * Google Ads (Bereich Werbung): Zugang auch bei Google zurückziehen – über die Funktion "ads".
- * Nur „best effort“ wie bei TikTok: Die Datenbank löscht die Verbindung ohnehin mit dem Konto.
+ * Google Ads (Bereich Werbung): Zugang auch bei Google zurückziehen – über die Funktion "ads", in
+ * jeder eigenen Firma mit Google-Ads-Verbindung. Nur „best effort“ wie bei TikTok: Die Datenbank
+ * löscht die Verbindung ohnehin mit der Firma.
  */
-async function revokeGoogleAds(req: Request, deps: Deps, user: User): Promise<boolean> {
+async function revokeGoogleAds(req: Request, deps: Deps, companies: string[]): Promise<RevokeResult> {
   try {
-    const rows = await deps.fetch(
-      `${base(deps)}/rest/v1/ads_accounts?user_id=eq.${encodeURIComponent(user.id)}&select=id&limit=1`,
-      { headers: serviceHeaders(deps) },
-    );
     // Tabelle fehlt (Skript noch nicht eingespielt) oder nichts verbunden: nichts zu tun
-    if (!rows.ok) return false;
-    const found = (await rows.json().catch(() => [])) as unknown[];
-    if (!Array.isArray(found) || !found.length) return false;
-    const res = await deps.fetch(`${base(deps)}/functions/v1/ads`, {
-      method: 'POST',
-      headers: {
-        Authorization: req.headers.get('Authorization') ?? '',
-        apikey: req.headers.get('apikey') ?? '',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ action: 'disconnect' }),
-      signal: AbortSignal.timeout(SOCIAL_TIMEOUT_MS),
-    });
-    return res.ok;
+    const found = await companiesWithConnection(deps, 'ads_accounts', 'provider=eq.google_ads', companies);
+    return await disconnectEach(req, deps, 'ads', { action: 'disconnect' }, found, 'Google Ads');
   } catch (e) {
     console.warn('account: Google Ads trennen', String((e as Error)?.message ?? e).slice(0, 200));
-    return false;
+    return { ok: 0, failed: 0 };
   }
 }
 
@@ -340,11 +390,15 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
     p_user: user.id,
   });
 
-  const tiktok = await revokeTikTok(req, deps, user);
-  const googleAds = await revokeGoogleAds(req, deps, user);
-
-  // Belege und Dokumente aller eigenen Firmen (erste Firma = Konto-ID, weitere Firmen eigene IDs)
+  // alle EIGENEN Firmen (erste Firma = Konto-ID, weitere Firmen eigene IDs) – nie Firmen, in denen
+  // man nur Teammitglied ist (info.memberships)
   const companies = new Set([...(prepared?.companies ?? []), ...info.companies.map((c) => c.id)]);
+
+  // TikTok und Google Ads je eigener Firma beim Anbieter zurückziehen
+  const tiktok = await revokeTikTok(req, deps, [...companies]);
+  const googleAds = await revokeGoogleAds(req, deps, [...companies]);
+
+  // Belege und Dokumente aller eigenen Firmen
   let files = 0;
   for (const bucket of BUCKETS) for (const id of companies) files += await purgeFolder(deps, bucket, id);
 
@@ -362,8 +416,11 @@ async function remove(req: Request, user: User, body: Record<string, unknown>, d
       companies: info.companies.length,
       team_people: info.team_people,
       files,
-      tiktok,
-      google_ads: googleAds,
+      // Anzahl eigener Firmen, in denen getrennt wurde (bzw. nicht geklappt hat)
+      tiktok: tiktok.ok,
+      ...(tiktok.failed ? { tiktok_failed: tiktok.failed } : {}),
+      google_ads: googleAds.ok,
+      ...(googleAds.failed ? { google_ads_failed: googleAds.failed } : {}),
       waitlist,
       ...(waitlistRefValue ? { waitlist_ref: waitlistRefValue } : {}),
       released: prepared?.files_released ?? 0,

@@ -15,12 +15,14 @@ import { Segmented } from '@/components/ui/segmented';
 import { TextLink } from '@/components/ui/text-link';
 import { ToggleRow } from '@/components/ui/toggle-row';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
+import { JOIN_HIDE_WARNING, joinHidesOwnCompany } from '@/features/companies/company-logic';
 import { useCompanies } from '@/features/companies/company-provider';
 import { BUSINESS_SEATS, hasTeamPlan, TEAMS_SEATS } from '@/features/plan/plan-logic';
 import { usePlan } from '@/features/plan/plan-provider';
 import { copyText } from '@/features/social/copy-text';
 import { playSound } from '@/features/sound/ui-sound';
 import { useAuth } from '@/providers/auth-provider';
+import { firstChar } from '@/lib/text';
 
 import {
   accessSummary,
@@ -57,7 +59,9 @@ function joinedText(at: string | null) {
 }
 
 function inviteText(code: string, business: string | null) {
-  return `Ich lade dich zu ${business ? `„${business}“` : 'unserem Business'} in Lunaxora ein. Öffne Lunaxora → Profil → Team → „Einem Team beitreten“ und gib diesen Code ein: ${code}`;
+  // Profil → Firmen klappt für alle – auch wer schon in einem anderen Team ist. Ältere App-Versionen
+  // (vor dem Knopf unter Firmen) haben nur Profil → Team, und das nur ohne Team.
+  return `Ich lade dich zu ${business ? `„${business}“` : 'unserem Business'} in Lunaxora ein. Öffne Lunaxora → Profil → Firmen → „Team beitreten“ (ältere App-Version: Profil → Team; neu bei Lunaxora: gleich bei der Anmeldung) und gib diesen Code ein: ${code}`;
 }
 
 type Message = { tone: 'success' | 'error'; text: string } | null;
@@ -202,7 +206,9 @@ export function TeamScreen() {
               <View style={styles.leave}>
                 {confirmLeave ? (
                   <>
-                    <Text style={styles.body}>Team verlassen? Du siehst danach wieder nur deine eigenen Daten.</Text>
+                    <Text style={styles.body}>
+                      Team verlassen? Du hast danach keinen Zugriff mehr auf diese Firma – deine anderen Firmen und Teams bleiben.
+                    </Text>
                     <View style={styles.buttons}>
                       <Button
                         label="Ja, verlassen"
@@ -260,14 +266,15 @@ export function TeamScreen() {
             <Text style={styles.body}>
               Code bekommen? Hier eingeben. Deine Daten bleiben gespeichert, im Team siehst du die des Business.
             </Text>
+            {joinHidesOwnCompany(companies.companies) && <Notice>{JOIN_HIDE_WARNING}</Notice>}
             <TextField
               label="Einladungscode"
               value={code}
               onChangeText={(v) => setCode(v.toUpperCase())}
               autoCapitalize="characters"
               autoCorrect={false}
-              placeholder="z. B. 7K2P9QXA"
-              maxLength={12}
+              placeholder="z. B. 7K2P9QXAM4HT"
+              maxLength={20}
             />
             <Button
               label="Beitreten"
@@ -287,6 +294,15 @@ export function TeamScreen() {
               }
             />
           </Card>
+        </Reveal>
+      )}
+
+      {/* schon im Team oder eigenes Team: weiteren Teams beitreten geht über Profil → Firmen */}
+      {role !== 'solo' && (
+        <Reveal delay={260}>
+          <View style={styles.more}>
+            <TextLink label="Einem weiteren Team beitreten" onPress={() => router.push('/profil/team-beitreten')} />
+          </View>
         </Reveal>
       )}
     </Screen>
@@ -369,7 +385,7 @@ function MemberRow({
         accessibilityLabel={editable ? `${m.name} bearbeiten` : undefined}
         style={({ pressed }) => [styles.member, pressed && styles.pressed]}>
         <View style={[styles.avatar, isEmployer(m.role) && styles.avatarOwner]}>
-          <Text style={styles.avatarText}>{(m.name || '?').charAt(0).toUpperCase()}</Text>
+          <Text style={styles.avatarText}>{firstChar(m.name || '?').toUpperCase()}</Text>
         </View>
         <View style={styles.flex}>
           <View style={styles.nameRow}>
@@ -407,7 +423,7 @@ function MemberRow({
           {confirmRemove ? (
             <View style={styles.confirm}>
               <Text style={styles.body}>
-                {m.name} aus dem Team entfernen? Danach sind nur noch die eigenen Daten sichtbar – eure gemeinsamen Daten bleiben bei euch.
+                {m.name} aus dem Team entfernen? {m.name} hat danach keinen Zugriff mehr auf diese Firma – eure gemeinsamen Daten bleiben bei euch.
               </Text>
               <View style={styles.buttons}>
                 <Button label="Ja, entfernen" loading={busy === 'remove'} onPress={() => void remove()} />
@@ -595,7 +611,7 @@ function InviteCard({
               ? seats < TEAMS_SEATS
                 ? `Euer Team ist voll. Mit Lunaxora Teams habt ihr Platz für ${TEAMS_SEATS} Personen.`
                 : 'Euer Team ist voll.'
-              : 'Die Person gibt den Code unter Profil → Team ein – oder gleich bei der Anmeldung.'}
+              : 'Die Person gibt den Code unter Profil → Firmen → „Team beitreten“ ein – oder gleich bei der Anmeldung.'}
           </Text>
         </>
       )}
@@ -655,6 +671,7 @@ const styles = StyleSheet.create({
   daysField: { width: 120 },
   confirm: { gap: Spacing.sm },
   leave: { gap: Spacing.sm, marginTop: Spacing.sm },
+  more: { alignItems: 'center' },
   buttons: { flexDirection: 'row', gap: Spacing.md, flexWrap: 'wrap' },
   rolePill: {
     alignSelf: 'flex-start',

@@ -53,6 +53,7 @@ import { useNexy, type NexyMessage } from './nexy-provider';
 import { useVoiceMode, type VoiceMode, type VoicePhase } from './use-voice-mode';
 import { spokenReply } from './voice-logic';
 import { ProBadge } from '@/components/ui/pro-badge';
+import { clipUnits } from '@/lib/text';
 
 const MAX = 2000;
 const READ_ALOUD_KEY = 'nexora.nexy.readAloud';
@@ -390,7 +391,7 @@ export function NexyScreen() {
             <GlassBackdrop radius={22} />
             <TextInput
               value={text}
-              onChangeText={(v) => setText(v.slice(0, MAX))}
+              onChangeText={(v) => setText(clipUnits(v, MAX))}
               placeholder="Schreib Luna …"
               placeholderTextColor={Colors.textFaint}
               multiline
@@ -501,7 +502,8 @@ function useTypewriter(text: string, enabled: boolean): string {
     }, 16);
     return () => clearInterval(timer);
   }, [animate, text]);
-  return animate ? text.slice(0, count) : text;
+  // ohne halbes Emoji am Ende (zählt weiter in UTF-16-Einheiten wie text.length)
+  return animate ? clipUnits(text, count) : text;
 }
 
 /** „Vorlesen“ an/aus – Luna spricht ihre Antworten */

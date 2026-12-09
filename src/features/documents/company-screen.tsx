@@ -11,10 +11,13 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Segmented } from '@/components/ui/segmented';
 import { ToggleRow } from '@/components/ui/toggle-row';
 import { Colors, Spacing } from '@/constants/theme';
+import { profilePrefillAllowed } from '@/features/companies/company-logic';
+import { useCompanies } from '@/features/companies/company-provider';
 import { validReviewUrl } from '@/features/dunning/dunning-logic';
 import { LEGAL_FORMS, isCorporation } from '@/features/onboarding/options';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { validateEmail } from '@/lib/validation';
+import { useAuth } from '@/providers/auth-provider';
 import { useProfile } from '@/providers/profile-provider';
 
 import { LEGAL_KEYS, legalFooterLines, legalNameHint, missingSellerFields, type Seller, type SellerLegalForm } from './document-logic';
@@ -127,8 +130,13 @@ export function CompanyScreen() {
 function CompanyForm() {
   const { seller, hasSettings, saveSeller, error } = useDocuments();
   const { profile, save: saveProfile } = useProfile();
+  const { companies, currentId } = useCompanies();
+  const { user } = useAuth();
   const [draft, setDraft] = useState<Draft>(() => {
     const d = toDraft(seller);
+    // Vorschläge aus dem Onboarding nur für die eigene erste Firma (nicht weitere Firmen/Teams und nicht
+    // die Daten einer Firma, der man bei der Anmeldung mit Code beigetreten ist)
+    if (!profilePrefillAllowed(companies, currentId, profile?.business_name, user?.id)) return d;
     // Noch nichts gespeichert: Firmenname aus dem Onboarding vorschlagen
     if (!hasSettings && !d.company_name && profile?.business_name) d.company_name = profile.business_name;
     // Rechtsform aus dem Onboarding übernehmen

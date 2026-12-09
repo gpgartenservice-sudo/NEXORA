@@ -46,6 +46,7 @@ import { unreadBadge } from '@/features/tester-chat/tester-chat-logic';
 import { useTesterChat } from '@/features/tester-chat/tester-chat-provider';
 import { useHover } from '@/hooks/use-hover';
 import { useProfile } from '@/providers/profile-provider';
+import { firstChar } from '@/lib/text';
 
 import { registerDrawer } from './edge-swipe';
 import { SIDEBAR_WIDTH, type NavItem } from './nav-items';
@@ -352,7 +353,7 @@ function UserChip({ isFocused, compact, ...pressable }: ItemProps) {
     <Pressable {...pressable} {...handlers} accessibilityRole="link" accessibilityLabel="Profil" aria-current={isFocused ? 'page' : undefined}>
       <Animated.View style={[styles.userChip, compact && styles.userChipCompact, rowStyle]}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
+          <Text style={styles.avatarText}>{firstChar(name).toUpperCase()}</Text>
         </View>
         {!compact && (
         <View style={styles.userTexts}>

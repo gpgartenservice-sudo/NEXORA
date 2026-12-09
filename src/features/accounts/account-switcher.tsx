@@ -10,6 +10,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { playSound } from '@/features/sound/ui-sound';
 import { useHover } from '@/hooks/use-hover';
 import { switchAccount, useSavedAccounts, type SavedAccount } from '@/lib/accounts';
+import { firstChar } from '@/lib/text';
 import { useAuth } from '@/providers/auth-provider';
 
 /**
@@ -69,7 +70,7 @@ function AccountRow({ account, busy, onPress }: { account: SavedAccount; busy: b
       testID="switch-account"
       style={({ pressed }) => [styles.row, hovered && [styles.rowHover, glassHover], pressed && styles.pressed]}>
       <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{(title.trim()[0] ?? '?').toUpperCase()}</Text>
+        <Text style={styles.avatarText}>{(firstChar(title.trim()) || '?').toUpperCase()}</Text>
       </View>
       <View style={styles.texts}>
         <Text style={styles.name} numberOfLines={1}>

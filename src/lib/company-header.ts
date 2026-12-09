@@ -1,7 +1,8 @@
 /**
  * Mehrere Firmen in einem Konto (Skript 20261127090000_mehrere_firmen.sql): Die App sagt der
- * Datenbank mit dieser Kopfzeile, welche Firma gerade offen ist. Ohne Kopfzeile gilt die
- * Standard-Firma – darum wird sie nur geschickt, wenn eine andere Firma offen ist.
+ * Datenbank mit dieser Kopfzeile, welche Firma gerade offen ist – seit 20261223090000_mehrere_teams.sql
+ * immer, auch für die Standard-Firma (chooseCompany). Ohne Kopfzeile (ältere Builds, bevor die
+ * Firmen geladen sind) gilt die Standard-Firma.
  */
 export const COMPANY_HEADER = 'x-lunaxora-company';
 

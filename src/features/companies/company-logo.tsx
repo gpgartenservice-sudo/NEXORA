@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { COMPANY_HEADER } from '@/lib/company-header';
 import { supabase } from '@/lib/supabase';
+import { firstChar } from '@/lib/text';
 
 /**
  * Logo einer Firma (Firma → Logo) für Listen wie Profil → Firmen – ohne Logo der Anfangsbuchstabe.
@@ -66,7 +67,7 @@ export function CompanyLogo({ companyId, name, size = 36, current = false }: { c
     );
   return (
     <View style={[styles.letter, { width: size, height: size, borderRadius: size / 2 }, current && styles.letterCurrent]}>
-      <Text style={[styles.letterText, { fontSize: size * 0.42 }]}>{(name.trim()[0] ?? '?').toUpperCase()}</Text>
+      <Text style={[styles.letterText, { fontSize: size * 0.42 }]}>{(firstChar(name.trim()) || '?').toUpperCase()}</Text>
     </View>
   );
 }

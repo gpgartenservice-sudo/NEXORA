@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  accessErrorText,
+  accountsIntro,
   captionTitle,
+  COMPANY_FORBIDDEN,
+  connectedElsewhere,
+  connectedMeanwhile,
+  connectedMeanwhileText,
   extractHashtags,
   followerGrowth,
   followerSeries,
@@ -13,7 +19,10 @@ import {
   normalizeUrl,
   postFromVideo,
   postPatchFromVideos,
+  SOCIAL_READ_ONLY,
+  socialWriteDenied,
   suggestPost,
+  switchAccountHint,
   syncAge,
 } from '../../src/features/social/connect-logic.ts';
 import { computePostStatus } from '../../src/features/social/social-logic.ts';
@@ -184,4 +193,61 @@ test('Zeit seit dem letzten Abgleich + automatischer Abgleich', () => {
   assert.equal(needsSync([acc()], now), false);
   assert.equal(needsSync([acc({ last_synced_at: '2026-11-03T04:00:00Z' })], now), true);
   assert.equal(needsSync([acc({ last_synced_at: null, status: 'reconnect' })], now), false);
+});
+
+test('Konten pro Firma: Fehlertexte, Firma der Verbindung, Einleitung', () => {
+  // 403 der Server-Funktion „social“
+  assert.equal(accessErrorText('company_forbidden'), COMPANY_FORBIDDEN);
+  assert.match(COMPANY_FORBIDDEN, /keinen Zugriff mehr auf diese Firma/);
+  assert.equal(accessErrorText('role_forbidden'), socialWriteDenied());
+  assert.equal(accessErrorText('role_forbidden:social'), socialWriteDenied());
+  assert.match(socialWriteDenied(), /„Social Media“ zu bearbeiten/);
+  assert.equal(accessErrorText('invalid_state'), null);
+  assert.equal(accessErrorText(undefined), null);
+  // Antwort von finish: Konto in einer anderen Firma gespeichert (alte Server-Funktion ohne company)
+  assert.equal(connectedElsewhere('firma-a', 'firma-b'), true);
+  assert.equal(connectedElsewhere('firma-a', 'firma-a'), false);
+  assert.equal(connectedElsewhere(undefined, 'firma-a'), false);
+  // Einleitung: wem die Verbindung gehört; Lesende bekommen keine Aufforderung zum Verbinden
+  assert.match(accountsIntro('Gartenservice', true), /gehört zur Firma „Gartenservice“/);
+  assert.match(accountsIntro('  ', true), /gehört zu dieser Firma/);
+  assert.match(accountsIntro(null, false), /TikTok-Zahlen dieser Firma/);
+  assert.match(accountsIntro('Gartenservice', false), /der Firma „Gartenservice“/);
+  assert.doesNotMatch(accountsIntro('Gartenservice', false), /Verbinde/);
+  assert.match(SOCIAL_READ_ONLY, /„bearbeiten“/);
+});
+
+test('Konten pro Firma: vor dem Verbinden frisch nachsehen – nichts still ersetzen', () => {
+  const acc = (o) => ({ id: 'a1', platform: 'tiktok', external_id: 'open-1', username: 'firma_tt', display_name: 'Firma', status: 'ok', ...o });
+  // Ansicht zeigte „nicht verbunden“ (z. B. noch vom Stand ohne Recht „ansehen“), die Firma hat aber TikTok
+  assert.equal(connectedMeanwhile([], [acc()], 'tiktok').id, 'a1');
+  // jemand anderes hat gerade verbunden; der Zugang ist schon wieder abgelaufen – trotzdem zeigen statt ersetzen
+  assert.equal(connectedMeanwhile([], [acc({ status: 'reconnect' })], 'tiktok').id, 'a1');
+  // „Neu verbinden“ (so auch angezeigt): erlaubt
+  assert.equal(connectedMeanwhile([acc({ status: 'reconnect' })], [acc({ status: 'reconnect' })], 'tiktok'), null);
+  // inzwischen von jemand anderem neu verbunden: nicht noch einmal ersetzen
+  assert.equal(connectedMeanwhile([acc({ status: 'reconnect' })], [acc()], 'tiktok').id, 'a1');
+  // andere Plattform oder nichts verbunden: verbinden ist in Ordnung
+  assert.equal(connectedMeanwhile([], [acc({ platform: 'instagram' })], 'tiktok'), null);
+  assert.equal(connectedMeanwhile([], [], 'tiktok'), null);
+  // Meldung nennt das Konto und wie man wechselt
+  assert.equal(
+    connectedMeanwhileText(acc()),
+    'TikTok ist für diese Firma schon verbunden: @firma_tt. Willst du ein anderes Konto verbinden, trenne zuerst das bisherige.',
+  );
+  assert.match(connectedMeanwhileText(acc({ username: null, status: 'reconnect' })), /^TikTok ist für diese Firma schon verbunden \(Firma\), der Zugang ist aber abgelaufen\. Mit „Neu verbinden“/);
+  assert.match(connectedMeanwhileText(acc({ platform: 'instagram', username: null, display_name: null })), /^Instagram ist für diese Firma schon verbunden\. Willst du/);
+});
+
+test('switchAccountHint: nur TikTok und nur, wo das Anmeldefenster die Browser-Anmeldung teilt (Android)', () => {
+  const hint = switchAccountHint('tiktok', true);
+  assert.match(hint, /^Kommt bei TikTok das falsche Konto\? Im Browser des Handys/);
+  assert.match(hint, /bei TikTok abmelden und noch einmal verbinden\.$/);
+  // nicht nur Chrome: Custom Tabs laufen im Standard-Browser (z. B. Samsung Internet)
+  assert.match(hint, /Samsung Internet/);
+  // iPhone (privates Fenster) und Mac-App (frisches Fenster): kein Hinweis
+  assert.equal(switchAccountHint('tiktok', false), null);
+  // Instagram verlangt ohnehin die Anmeldung (force_reauth)
+  assert.equal(switchAccountHint('instagram', true), null);
+  assert.equal(switchAccountHint('instagram', false), null);
 });

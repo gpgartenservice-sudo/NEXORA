@@ -4,6 +4,8 @@
  * (Skript 20261207090000_dokumente.sql): nur Inhaber und Mitgründer, höchstens 20 MB je Datei.
  */
 
+import { clipUnits } from '../../lib/text';
+
 /** Erlaubte Dateien: Endung im Speicher -> Typ */
 export const VAULT_MIMES = {
   pdf: 'application/pdf',
@@ -107,7 +109,7 @@ export const vaultPath = (companyId: string, fileId: string, ext: VaultExt) => `
 
 /** Dateiname zum Speichern: Endung passend zum gespeicherten Typ */
 export function downloadName(name: string, ext: VaultExt): string {
-  const base = name.trim().replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[/\\:*?"<>|]+/g, '_').slice(0, 150) || 'Dokument';
+  const base = clipUnits(name.trim().replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[/\\:*?"<>|]+/g, '_'), 150) || 'Dokument';
   return `${base}.${ext}`;
 }
 
@@ -121,7 +123,7 @@ export function suggestTitle(fileName: string): string {
     .trim();
   // Fotos vom Handy heißen nur „IMG_1234“ – da hilft der Name nicht
   if (!t || /^(img|image|dsc|pxl|scan|photo|foto|bild)[\s\d–-]*$/i.test(t)) return '';
-  return t.slice(0, 120);
+  return clipUnits(t, 120);
 }
 
 /** Bereich aus dem Dateinamen raten (der Nutzer kann ihn ändern) */

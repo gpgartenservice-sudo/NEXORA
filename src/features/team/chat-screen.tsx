@@ -50,6 +50,7 @@ import { teamChatId } from '@/features/notifications/push-logic';
 import { playSound } from '@/features/sound/ui-sound';
 import { useHover } from '@/hooks/use-hover';
 import { supabase } from '@/lib/supabase';
+import { clipUnits } from '@/lib/text';
 
 import { GateNotice } from './area-gate';
 import { ChatAvatar, ChatList, PersonDot } from './chat-list';
@@ -242,7 +243,7 @@ function Chat({ chatKey, split = false }: { chatKey: ChatKey; split?: boolean })
   );
 
   const updateText = (v: string) => {
-    const next = v.slice(0, MAX);
+    const next = clipUnits(v, MAX);
     drafts.set(chatKey, next);
     setText(next);
     const now = nowMs();

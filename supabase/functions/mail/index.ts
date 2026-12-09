@@ -214,7 +214,8 @@ export function cleanName(v: unknown): string {
           .replace(/\s+/g, ' ')
           .trim()
       : '';
-  return s.slice(0, 80) || 'Lunaxora';
+  // ganze Zeichen – ein halbes Emoji würde im Absender als „�“ ankommen
+  return clipChars(s, 80).trim() || 'Lunaxora';
 }
 
 /** Eingaben prüfen -> fertige Nachricht oder Fehlercode */
@@ -1867,7 +1868,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
         user_id: company,
         document_id: msg.documentId,
         kind: msg.kind,
-        to_email: msg.to.join(', ').slice(0, 320),
+        to_email: clipChars(msg.to.join(', '), 320),
         subject: msg.subject,
       }),
     })

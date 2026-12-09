@@ -32,13 +32,26 @@ export function connectSupported(): boolean {
   return NATIVE || (Platform.OS === 'web' && typeof window !== 'undefined');
 }
 
+/**
+ * Teilt das Anmeldefenster hier die Anmeldung des Browsers? Android: ja – der Custom Tab läuft im
+ * Standard-Browser des Handys, eine private Variante bietet expo-web-browser nicht. Dort helfen
+ * nur die Server-Parameter (TikTok zeigt immer die Anmeldeseite, ein Kontowechsel dort ist nicht
+ * zugesichert) – deshalb ein Hinweis in der App (switchAccountHint).
+ */
+export function sharedBrowserLogin(): boolean {
+  return Platform.OS === 'android';
+}
+
 /** Handy: Anmeldung im Anmeldefenster des Systems (wie „Mit Apple anmelden“) */
 async function authorizeNative(platform: ConnectedPlatform): Promise<AuthOutcome> {
   const start = await startConnect(platform, APP_RETURN);
   if (!start.data) return { kind: 'error', error: start.error ?? 'Unbekannter Fehler', setup: start.setup };
   let result: WebBrowser.WebBrowserAuthSessionResult;
   try {
-    result = await WebBrowser.openAuthSessionAsync(start.data.url, APP_RETURN);
+    // iPhone: privates Anmeldefenster ohne die Safari-Anmeldung – sonst nimmt TikTok/Instagram
+    // still das Konto, das in Safari angemeldet ist, und man kann für diese Firma kein anderes
+    // aussuchen. Android ignoriert die Option (siehe sharedBrowserLogin).
+    result = await WebBrowser.openAuthSessionAsync(start.data.url, APP_RETURN, { preferEphemeralSession: true });
   } catch (e) {
     return { kind: 'error', error: `Das Anmeldefenster ließ sich nicht öffnen.\n\nTechnische Details: ${String(e)}` };
   }

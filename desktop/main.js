@@ -255,7 +255,12 @@ function allowPermission(permission, url, details = {}) {
 // Adresse (mit Code) an die App gegeben.
 // ---------------------------------------------------------------------------
 const AUTH_HOSTS = ['www.tiktok.com', 'www.instagram.com'];
-const AUTH_PARTITION = 'persist:nexora-social-login';
+// Ohne "persist:" = nur im Arbeitsspeicher, und vor jeder Anmeldung wird es geleert: Jede Firma
+// verbindet ihr eigenes Konto, also darf sich das Fenster kein TikTok-/Instagram-Konto merken –
+// sonst nähme TikTok still das zuletzt angemeldete und man könnte kein anderes aussuchen.
+const AUTH_PARTITION = 'nexora-social-login';
+// Frühere Versionen haben die Anmeldung dauerhaft gespeichert – wird beim Start einmal geleert
+const OLD_AUTH_PARTITION = 'persist:nexora-social-login';
 let authWindow = null;
 
 function validAuthUrl(url) {
@@ -300,6 +305,8 @@ ipcMain.handle('nexora:open-auth-window', async (event, options) => {
   if (authWindow && !authWindow.isDestroyed()) authWindow.close();
 
   const ses = session.fromPartition(AUTH_PARTITION);
+  // Frisch anfangen: keine Anmeldung, keine Cookies von der letzten Verbindung (anderes Konto wählbar)
+  await ses.clearData().catch(() => {});
   // Die Anmeldeseite braucht weder Mikrofon noch Kamera noch sonstige Rechte
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 
@@ -597,6 +604,12 @@ app.whenReady().then(() => {
     allowPermission(permission, details?.requestingUrl || (origin ? `${origin}/` : ''), details),
   );
   createWindow();
+
+  // Alte, dauerhaft gespeicherte TikTok-/Instagram-Anmeldung entfernen (siehe AUTH_PARTITION)
+  void session
+    .fromPartition(OLD_AUTH_PARTITION)
+    .clearData()
+    .catch(() => {});
 
   // Mac: Klick aufs Dock-Symbol zeigt das (ausgeblendete) Fenster wieder
   app.on('activate', () => showMainWindow());

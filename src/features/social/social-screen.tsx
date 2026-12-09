@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Music2, Sparkles } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { Screen } from '@/components/layout/screen';
@@ -34,7 +34,8 @@ const ANALYZE_PROMPT =
 export function SocialScreen() {
   const { posts, loading, error } = useSocial();
   const connect = useSocialConnect();
-  const { finishReturn, autoSync, loading: accountsLoading } = connect;
+  // canManage = useAccess().can('social', 'write'): verbinden und abgleichen (Konten gehören der offenen Firma)
+  const { finishReturn, autoSync, loading: accountsLoading, canManage, refresh } = connect;
   const { send, thinking } = useNexy();
   const params = useLocalSearchParams<ReturnParams>();
   const { width } = useWindowDimensions();
@@ -62,10 +63,19 @@ export function SocialScreen() {
     });
   }, [returning, params, finishReturn]);
 
+  // Beim Öffnen der Seite den Stand der Firma neu laden – ein Teammitglied kann inzwischen verbunden
+  // oder getrennt haben (sonst zeigte „Verbinden“ einen alten Stand)
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
+
   // Zahlen der verbundenen Konten auffrischen, wenn sie älter als ein paar Stunden sind
+  // (schreibt in die Datenbank – nur mit Bearbeiten-Recht)
   useEffect(() => {
-    if (!accountsLoading) autoSync();
-  }, [accountsLoading, autoSync]);
+    if (!accountsLoading && canManage) autoSync();
+  }, [accountsLoading, canManage, autoSync]);
 
   // Luna wertet die Zahlen aus (Formate, Plattformen, stärkste Posts – siehe socialAnalysis im Kontext)
   const analyze = () => {
@@ -94,7 +104,7 @@ export function SocialScreen() {
           <TourTarget id="social.aktionen" style={styles.actions}>
             <ActionChip
               icon={Music2}
-              label={connect.accounts.length ? 'TikTok' : 'TikTok verbinden'}
+              label={connect.accounts.length || !canManage ? 'TikTok' : 'TikTok verbinden'}
               active={view === 'accounts'}
               onPress={() => setView('accounts')}
             />

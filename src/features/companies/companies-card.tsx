@@ -15,11 +15,12 @@ import { CompanyLogo } from './company-logo';
 import type { Company } from './company-logic';
 import { useCompanies } from './company-provider';
 
-/** Profil: zwischen den Firmen des Kontos wechseln und eine weitere Firma hinzufügen. */
+/** Profil: zwischen den Firmen des Kontos wechseln, eine weitere Firma hinzufügen oder einem Team beitreten. */
 export function CompaniesCard() {
   const { companies, currentId, missing, switchTo } = useCompanies();
   if (missing || !companies) return null;
   const several = companies.list.length > 1;
+  const inTeam = companies.list.some((c) => c.role === 'member');
 
   const open = (c: Company) => {
     if (c.id === currentId) return;
@@ -44,6 +45,12 @@ export function CompaniesCard() {
       )}
       <View style={styles.add}>
         <TextLink label="Weitere Firma hinzufügen" emphasis onPress={() => router.push('/profil/firma-hinzufuegen')} />
+        {/* Mit Einladungscode dem Team einer anderen Firma beitreten – auch zusätzlich zu bestehenden Teams */}
+        <TextLink
+          label={inTeam ? 'Einem weiteren Team beitreten' : 'Einem Team beitreten'}
+          emphasis
+          onPress={() => router.push('/profil/team-beitreten')}
+        />
       </View>
     </Card>
   );
@@ -97,5 +104,5 @@ const styles = StyleSheet.create({
   texts: { flex: 1 },
   name: { color: Colors.text, fontSize: 15, fontWeight: '600' },
   sub: { color: Colors.textFaint, fontSize: 12.5 },
-  add: { alignItems: 'flex-start' },
+  add: { alignItems: 'flex-start', gap: Spacing.sm },
 });

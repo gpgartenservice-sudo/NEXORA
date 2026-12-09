@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
 import { companyFetch } from './company-header';
+import { repairJsonBody } from './text';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -26,9 +27,17 @@ export const supabase = createClient(url, publishableKey, {
     // Bestätigung läuft über einen Code in der App, nicht über Links
     detectSessionInUrl: false,
   },
-  // offene Firma mitschicken (mehrere Firmen in einem Konto)
-  global: { fetch: companyFetch },
+  // offene Firma mitschicken (mehrere Firmen in einem Konto); halbe Emojis vorher reparieren,
+  // sonst lehnt die Datenbank das ganze Speichern ab (siehe lib/text.ts)
+  global: { fetch: (input, init) => companyFetch(input, safeBody(init)) },
 });
+
+/** Text-Anfragen (JSON) ohne einzelne Emoji-Hälften weitergeben; alles andere unverändert */
+function safeBody(init?: RequestInit): RequestInit | undefined {
+  if (!init || typeof init.body !== 'string') return init;
+  const body = repairJsonBody(init.body);
+  return body === init.body ? init : { ...init, body };
+}
 
 const KEY: string = publishableKey;
 let side: SupabaseClient | null = null;

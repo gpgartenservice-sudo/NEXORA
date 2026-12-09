@@ -4,6 +4,7 @@
  * Speicherpfad, doppelte Belege erkennen.
  */
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type ExpenseRepeat } from './finance-logic';
+import { clipUnits } from '../../lib/text';
 
 export const RECEIPT_MIMES = ['image/jpeg', 'image/png', 'application/pdf'] as const;
 export type ReceiptMime = (typeof RECEIPT_MIMES)[number];
@@ -38,7 +39,7 @@ export type ReceiptDraft = {
   vat_amount: number | null;
 };
 
-const text = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const text = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() ? clipUnits(v.trim(), max) : null);
 const validDay = (v: unknown): string | null => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
   const [y, m, d] = v.split('-').map(Number);

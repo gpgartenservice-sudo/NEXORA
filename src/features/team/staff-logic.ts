@@ -3,6 +3,7 @@
  * Daten: Tabellen work_shifts, absences, team_messages (Skript 20261128090000_teams.sql).
  */
 import { csvTable } from '../../lib/csv';
+import { clipWithEllipsis } from '../../lib/text';
 
 export type Shift = {
   id: string;
@@ -1037,7 +1038,7 @@ export function personColor(id: string): string {
 /** Kurzer Auszug für das Zitat einer Antwort (eine Zeile) */
 export const quoteText = (body: string, max = 90) => {
   const one = body.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+  return clipWithEllipsis(one, max);
 };
 
 /** Gehört die Nachricht in diesen Chat (aus Sicht von `me`)? */

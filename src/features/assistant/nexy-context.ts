@@ -43,6 +43,7 @@ import {
 } from '../finance/tax-logic';
 import { NOTE_KIND_LABEL, type Briefing, type CustomerNote } from '../crm/notes-logic';
 import { customerText, neutralize, UNTRUSTED_NOTE } from './safety-logic';
+import { clipWithEllipsis } from '../../lib/text';
 
 type CustomerLike = { id: string; name: string; company: string | null };
 type OrderLike = OrderMoney & {
@@ -367,7 +368,7 @@ export function buildNexyContext({
 }
 
 /** Text kürzen (für Luna) */
-const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const cut = (s: string, max: number) => clipWithEllipsis(s, max);
 
 /**
  * Kundenakten für Luna: Briefing-Zeilen und Gesprächstipps (ohne KI berechnet, siehe

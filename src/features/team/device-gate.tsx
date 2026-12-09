@@ -6,6 +6,7 @@ import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'r
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Colors, Spacing } from '@/constants/theme';
+import { useCompanies } from '@/features/companies/company-provider';
 import {
   checkThisDevice,
   deviceKind,
@@ -26,6 +27,8 @@ const CHECK_EVERY_MS = 60_000;
  * Hat das andere Gerät dieses abgemeldet (Profil → Geräte), meldet es sich hier selbst ab.
  */
 export function DeviceGate({ children }: { children: ReactNode }) {
+  const { companies, currentId, switchTo } = useCompanies();
+  const others = (companies?.list ?? []).filter((c) => c.id !== currentId);
   const [status, setStatus] = useState<DeviceStatus>({ active: true, limited: false, devices: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +123,22 @@ export function DeviceGate({ children }: { children: ReactNode }) {
         {error && <Notice tone="error">{error}</Notice>}
         <Button label="Ich habe mich dort abgemeldet" loading={busy} onPress={() => void retry()} />
         <Button label="Hier abmelden" variant="secondary" onPress={() => void signOutHere()} />
+        {/* In mehreren Firmen/Teams gilt die Grenze des Abos der offenen Firma – nicht hier feststecken */}
+        {others.length > 0 && (
+          <View style={styles.others}>
+            <Text style={styles.small}>
+              Oder in eine andere Firma wechseln. Dort zählt die Geräte-Grenze aus deren Abo.
+            </Text>
+            {others.map((c) => (
+              <Button
+                key={c.id}
+                label={`Zu ${c.name} wechseln (${c.role === 'member' ? 'Team' : 'deine Firma'})`}
+                variant="secondary"
+                onPress={() => switchTo(c.id)}
+              />
+            ))}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -139,4 +158,6 @@ const styles = StyleSheet.create({
   },
   title: { color: Colors.text, fontSize: 24, fontWeight: '700', textAlign: 'center', letterSpacing: -0.3 },
   text: { color: Colors.textMuted, fontSize: 15, lineHeight: 22, textAlign: 'center' },
+  others: { gap: Spacing.sm, marginTop: Spacing.sm },
+  small: { color: Colors.textFaint, fontSize: 13, lineHeight: 18, textAlign: 'center' },
 });

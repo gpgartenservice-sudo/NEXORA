@@ -8,6 +8,8 @@ import { blockedReason, confirmMatches, handleRequest, purgeFolder, WAITLIST_API
 const SB = 'https://projekt.supabase.co';
 const USER = '11111111-1111-4111-8111-111111111111';
 const EXTRA = '22222222-2222-4222-8222-222222222222';
+/** Firma eines anderen Kontos, in der USER nur Teammitglied ist */
+const EMPLOYER = '33333333-3333-4333-8333-333333333333';
 const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x' };
 
 const INFO = {
@@ -41,6 +43,17 @@ const leave = (status = 200, body = { ok: true, removed: true }, url = WAITLIST_
   typeof body === 'function' ? body : [status, body],
 ];
 const waitlistCalls = (calls) => calls.filter((c) => c.url.includes('/functions/v1/waitlist'));
+/** Firmen aus dem Filter user_id=in.(…) einer Abfrage */
+const inList = (url) => /user_id=in\.\(([^)]*)\)/.exec(decodeURIComponent(url))?.[1]?.split(',') ?? null;
+/**
+ * Verbindungen (social_accounts / ads_accounts, user_id = Firma) – filtert wie PostgREST nach
+ * user_id=in.(…); everything = Filter ignorieren (kaputte Antwort, liefert auch fremde Firmen)
+ */
+const connections = (table, rows, { everything = false } = {}) => [
+  is('GET', `/rest/v1/${table}`),
+  (url) => [200, everything ? rows : rows.filter((r) => (inList(url) ?? []).includes(r.user_id))],
+];
+const fnCalls = (calls, fn) => calls.filter((c) => c.url.endsWith(`/functions/v1/${fn}`));
 const post = (body, headers = {}) =>
   new Request(`${SB}/functions/v1/account`, {
     method: 'POST',
@@ -178,7 +191,8 @@ test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Beleg
     signedIn,
     info(),
     [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER, EXTRA], files_released: 1 }]],
-    [is('GET', '/rest/v1/social_accounts'), [200, [{ id: 'sa1' }]]],
+    connections('social_accounts', [{ user_id: USER }]),
+    connections('ads_accounts', []),
     [is('POST', '/functions/v1/social'), [200, { ok: true }]],
     ...storage({ [USER]: ['a.pdf', 'b.jpg'], [EXTRA]: ['c.png'] }, { [USER]: ['elster.pfx'], [EXTRA]: ['gewerbe.pdf'] }),
     leave(),
@@ -196,10 +210,20 @@ test('delete: alles in der richtigen Reihenfolge – Vorbereitung, TikTok, Beleg
   assert.ok(at('/functions/v1/waitlist') < at('/auth/v1/admin/users'), 'Warteliste vor dem Konto (danach gilt die Anmeldung nicht mehr)');
   assert.ok(order.lastIndexOf(`DELETE /storage/v1/object/receipts`) < at('/auth/v1/admin/users'), 'Konto zuletzt');
 
-  // TikTok trennen mit der Anmeldung des Nutzers (die Funktion "social" kennt den Token-Schlüssel)
-  const social = calls.find((c) => c.url.endsWith('/functions/v1/social'));
+  // Vorab-Prüfung mit dem Service-Schlüssel über alle eigenen Firmen auf einmal
+  const check = calls.find((c) => c.url.includes('/rest/v1/social_accounts'));
+  assert.deepEqual(inList(check.url), [USER, EXTRA]);
+  assert.match(check.url, /platform=eq\.tiktok/);
+  assert.equal(check.headers.apikey, 'sb_secret_x');
+  // TikTok trennen mit der Anmeldung des Nutzers (die Funktion "social" kennt den Token-Schlüssel),
+  // nur in der Firma mit Verbindung und mit deren ID im Header
+  const [social, ...more] = fnCalls(calls, 'social');
+  assert.equal(more.length, 0, 'nur die Firma mit TikTok');
   assert.equal(social.headers.Authorization, 'Bearer user-jwt');
+  assert.equal(social.headers['x-lunaxora-company'], USER);
   assert.deepEqual(JSON.parse(social.body), { action: 'disconnect', platform: 'tiktok' });
+  assert.ok(!JSON.stringify(social.headers).includes('sb_secret_x'), 'nie der Server-Schlüssel');
+  assert.equal(fnCalls(calls, 'ads').length, 0, 'ohne Google Ads kein Aufruf von "ads"');
   // Belege beider Firmen
   const deleted = calls.filter((c) => c.method === 'DELETE' && c.url.endsWith('/object/receipts')).flatMap((c) => JSON.parse(c.body).prefixes);
   assert.deepEqual(deleted.sort(), [`${USER}/a.pdf`, `${USER}/b.jpg`, `${EXTRA}/c.png`].sort());
@@ -238,7 +262,7 @@ test('delete: ohne TikTok kein Aufruf von "social"; TikTok-Fehler hält nicht au
     signedIn,
     info({ companies: [{ id: USER, name: null, primary: true, members: 0 }] }),
     [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER] }]],
-    [is('GET', '/rest/v1/social_accounts'), [200, [{ id: 'sa1' }]]],
+    connections('social_accounts', [{ user_id: USER }]),
     [is('POST', '/functions/v1/social'), () => { throw new Error('timeout'); }],
     ...storage({ [USER]: ['a.pdf'] }),
     leave(),
@@ -247,6 +271,117 @@ test('delete: ohne TikTok kein Aufruf von "social"; TikTok-Fehler hält nicht au
   const res = await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), broken.deps);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).files, 1);
+  assert.equal(fnCalls(broken.calls, 'social').length, 1, 'versucht, dann weiter');
+});
+
+test('delete: TikTok/Google Ads je EIGENER Firma einmal getrennt, mit Firmen-Header – nie in der Firma des Arbeitgebers', async () => {
+  const { calls, deps } = fakeNet([
+    signedIn,
+    // USER ist zusätzlich Teammitglied bei EMPLOYER (dort hat der Arbeitgeber TikTok + Google Ads verbunden)
+    info({ memberships: [{ company_id: EMPLOYER, name: 'Arbeitgeber GmbH' }] }),
+    [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER, EXTRA] }]],
+    connections('social_accounts', [{ user_id: USER }, { user_id: EXTRA }, { user_id: EMPLOYER }]),
+    connections('ads_accounts', [{ user_id: EXTRA }, { user_id: EMPLOYER }]),
+    [is('POST', '/functions/v1/social'), [200, { ok: true }]],
+    [is('POST', '/functions/v1/ads'), [200, { ok: true }]],
+    ...storage({}),
+    leave(),
+    [is('DELETE', '/auth/v1/admin/users/'), [200, {}]],
+  ]);
+  const { result: res, logs } = await captureLogs(() => handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), deps));
+  assert.equal(res.status, 200);
+
+  // Vorab-Prüfung nur über die eigenen Firmen (Ads: nur Google Ads)
+  for (const table of ['social_accounts', 'ads_accounts']) {
+    const q = calls.filter((c) => c.url.includes(`/rest/v1/${table}`));
+    assert.equal(q.length, 1, `${table}: eine Abfrage für alle Firmen`);
+    assert.deepEqual(inList(q[0].url), [USER, EXTRA], table);
+  }
+  assert.match(calls.find((c) => c.url.includes('/rest/v1/ads_accounts')).url, /provider=eq\.google_ads/);
+
+  // social: einmal je eigener Firma mit TikTok, jeweils mit deren ID im Header
+  const social = fnCalls(calls, 'social');
+  assert.deepEqual(social.map((c) => c.headers['x-lunaxora-company']), [USER, EXTRA]);
+  for (const c of social) assert.deepEqual(JSON.parse(c.body), { action: 'disconnect', platform: 'tiktok' });
+  // ads: nur die eigene Firma mit Google Ads
+  const ads = fnCalls(calls, 'ads');
+  assert.deepEqual(ads.map((c) => c.headers['x-lunaxora-company']), [EXTRA]);
+  assert.deepEqual(JSON.parse(ads[0].body), { action: 'disconnect' });
+  for (const c of [...social, ...ads]) {
+    assert.equal(c.headers.Authorization, 'Bearer user-jwt');
+    assert.equal(c.headers.apikey, 'sb_publishable_x');
+  }
+  // nie für die Firma des Arbeitgebers, nie ohne Header
+  assert.equal(calls.some((c) => JSON.stringify(c).includes(EMPLOYER)), false, 'Arbeitgeber taucht nirgends auf');
+  assert.equal([...social, ...ads].some((c) => !c.headers['x-lunaxora-company']), false);
+
+  // Log: nur Anzahlen, keine Firmen-IDs
+  const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
+  const summary = JSON.parse(line.slice('account: Konto gelöscht '.length));
+  assert.equal(summary.tiktok, 2);
+  assert.equal(summary.google_ads, 1);
+  assert.equal('tiktok_failed' in summary, false);
+  for (const id of [USER, EXTRA, EMPLOYER]) assert.ok(!logs.includes(id), id);
+});
+
+test('delete: Antwort mit fremder Firma (Filter kaputt) -> trotzdem nur eigene Firmen getrennt', async () => {
+  const { calls, deps } = fakeNet([
+    signedIn,
+    info({ memberships: [{ company_id: EMPLOYER, name: 'Arbeitgeber GmbH' }] }),
+    [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER, EXTRA] }]],
+    connections('social_accounts', [{ user_id: EMPLOYER }, { user_id: EXTRA }, { user_id: EXTRA }], { everything: true }),
+    connections('ads_accounts', [{ user_id: EMPLOYER }], { everything: true }),
+    [is('POST', '/functions/v1/social'), [200, { ok: true }]],
+    ...storage({}),
+    leave(),
+    [is('DELETE', '/auth/v1/admin/users/'), [200, {}]],
+  ]);
+  assert.equal((await handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), deps)).status, 200);
+  assert.deepEqual(fnCalls(calls, 'social').map((c) => c.headers['x-lunaxora-company']), [EXTRA], 'EXTRA nur einmal, EMPLOYER nie');
+  assert.equal(fnCalls(calls, 'ads').length, 0);
+});
+
+test('delete: Firmen nacheinander trennen (gleiches TikTok-Konto in zwei Firmen: zurückziehen erst beim letzten); Fehler in einer Firma hält nicht auf', async () => {
+  const net = fakeNet([
+    signedIn,
+    info(),
+    [is('POST', '/rpc/account_delete_prepare'), [200, { companies: [USER, EXTRA] }]],
+    connections('social_accounts', [{ user_id: USER }, { user_id: EXTRA }]),
+    connections('ads_accounts', [{ user_id: USER }]),
+    [(u, init) => init.method === 'POST' && u.endsWith('/functions/v1/social') && init.headers['x-lunaxora-company'] === USER, [500, { error: 'unexpected' }]],
+    [is('POST', '/functions/v1/social'), [200, { ok: true }]],
+    [is('POST', '/functions/v1/ads'), [403, { error: 'role_forbidden' }]],
+    ...storage({}),
+    leave(),
+    [is('DELETE', '/auth/v1/admin/users/'), [200, {}]],
+  ]);
+  // gleichzeitige Aufrufe an die Funktionen mitzählen
+  let busy = 0;
+  let most = 0;
+  const deps = {
+    ...net.deps,
+    fetch: async (url, init = {}) => {
+      if (!String(url).includes('/functions/v1/')) return net.deps.fetch(url, init);
+      most = Math.max(most, ++busy);
+      try {
+        await new Promise((r) => setTimeout(r, 5));
+        return await net.deps.fetch(url, init);
+      } finally {
+        busy--;
+      }
+    },
+  };
+  const { result: res, logs } = await captureLogs(() => handleRequest(post({ mode: 'delete', confirm: 'tom@example.de' }), deps));
+  assert.equal(res.status, 200);
+  assert.equal(most, 1, 'nie zwei Trenn-Aufrufe gleichzeitig');
+  assert.deepEqual(fnCalls(net.calls, 'social').map((c) => c.headers['x-lunaxora-company']), [USER, EXTRA]);
+  assert.equal(net.calls.filter((c) => c.url.includes('/auth/v1/admin/users/')).length, 1, 'Konto trotzdem gelöscht');
+  const line = logs.split('\n').find((l) => l.startsWith('account: Konto gelöscht'));
+  const summary = JSON.parse(line.slice('account: Konto gelöscht '.length));
+  assert.deepEqual(
+    { tiktok: summary.tiktok, tiktok_failed: summary.tiktok_failed, google_ads: summary.google_ads, google_ads_failed: summary.google_ads_failed },
+    { tiktok: 1, tiktok_failed: 1, google_ads: 0, google_ads_failed: 1 },
+  );
 });
 
 test('delete: Speicher kaputt -> 502, Konto bleibt (noch einmal versuchen)', async () => {

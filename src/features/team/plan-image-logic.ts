@@ -70,14 +70,15 @@ export function wrapText(text: string, size: number, maxWidth: number, bold = fa
       }
       if (line) lines.push(line);
       // Wort allein zu lang: Stück für Stück
-      let rest = word;
-      while (textWidth(rest, size, bold) > maxWidth && rest.length > 1) {
+      // nach ganzen Zeichen (ein Emoji wird nie halbiert)
+      let rest = Array.from(word);
+      while (textWidth(rest.join(''), size, bold) > maxWidth && rest.length > 1) {
         let cut = rest.length - 1;
-        while (cut > 1 && textWidth(rest.slice(0, cut), size, bold) > maxWidth) cut--;
-        lines.push(rest.slice(0, cut));
+        while (cut > 1 && textWidth(rest.slice(0, cut).join(''), size, bold) > maxWidth) cut--;
+        lines.push(rest.slice(0, cut).join(''));
         rest = rest.slice(cut);
       }
-      line = rest;
+      line = rest.join('');
     }
     lines.push(line);
   }

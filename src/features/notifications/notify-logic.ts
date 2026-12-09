@@ -4,6 +4,8 @@
  * Antworten auf Angebote (online angenommen oder abgelehnt).
  */
 
+import { clipWithEllipsis } from '../../lib/text';
+
 export type NotifyKind = 'appointments' | 'invoices' | 'offers' | 'team' | 'tester' | 'todos' | 'goals' | 'motivation';
 
 /** Pro Gerät: welche Arten kommen – und ob der Nachrichtentext in Chat-Mitteilungen steht (preview) */
@@ -228,7 +230,7 @@ export function offerReplyNotes(offers: OfferReply[], since: number): ReplyNote[
         };
       }
       const note = o.decline_note?.trim();
-      const short = note && note.length > 140 ? `${note.slice(0, 139)}…` : note;
+      const short = note ? clipWithEllipsis(note, 140) : note;
       return {
         id: `offer-declined-${o.id}`,
         title: `Angebot ${o.number} abgelehnt`,

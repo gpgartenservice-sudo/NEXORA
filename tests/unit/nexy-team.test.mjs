@@ -97,6 +97,19 @@ test('Ohne Recht: Finanzen, Preise und Rechnungen bekommt Luna nicht', () => {
   assert.deepEqual(limitNexyContext(ctx, new Set()), ctx, 'Inhaber: alles bleibt');
 });
 
+test('Werbung (Google Ads) folgt dem Recht Social Media', () => {
+  const ctx = { social: { ideen: 2 }, posts: [{ ref: 'P1' }], werbung: { ausgaben: '12,00 €' }, kunden: [] };
+  const off = limitNexyContext(ctx, hiddenAreas((a) => ({ ...DEFAULT_ACCESS.mitarbeiter })[a] !== 'off'));
+  assert.equal(off.werbung, undefined, 'ohne Social Media keine Werbezahlen');
+  assert.equal(off.social, undefined);
+  assert.equal(off.posts, undefined);
+  assert.ok(off.nicht_freigegeben.includes('Social Media'));
+
+  const read = limitNexyContext(ctx, hiddenAreas((a) => a === 'social'));
+  assert.deepEqual(read.werbung, { ausgaben: '12,00 €' }, 'Social Media ansehen reicht für die Werbezahlen');
+  assert.deepEqual(read.social, { ideen: 2 });
+});
+
 test('To-do für Anna (Leitung) – Mitarbeiter dürfen keine anlegen', () => {
   const [p] = build(act('todo', { title: 'Lager aufräumen', assignee: 'Anna' }), boss);
   assert.deepEqual(p.assignee, { id: 'anna', name: 'Anna Berg' });

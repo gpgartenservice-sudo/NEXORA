@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { AppState, Platform } from 'react-native';
 
 import type { PlanKind } from '@/features/plan/plan-logic';
+import { COMPANY_HEADER } from '@/lib/company-header';
 import { supabase } from '@/lib/supabase';
 import type { ProfileUpdate } from '@/providers/profile-provider';
 
@@ -219,7 +220,10 @@ const TEAM_ERRORS: Record<string, string> = {
   member_not_found: 'Diese Person ist nicht mehr im Team.',
   invite_invalid: 'Diesen Code kennen wir nicht oder er wurde schon benutzt.',
   invite_own: 'Das ist dein eigener Einladungscode.',
-  owner_has_team: 'Du hast selbst schon ein Team. Entferne zuerst deine Mitglieder, um einem anderen Team beizutreten.',};
+  // seit 20261223090000_mehrere_teams.sql: Code einer Firma, in deren Team man schon ist (Code bleibt unbenutzt)
+  already_member: 'Du bist schon in diesem Team. Wechseln kannst du unter Profil → Firmen.',
+  owner_has_team: 'Du hast selbst schon ein Team. Entferne zuerst deine Mitglieder, um einem anderen Team beizutreten.',
+};
 
 export function teamErrorText(message: string): string {
   const role = roleErrorText(message);
@@ -265,8 +269,13 @@ export async function teamJoin(code: string): Promise<{ ownerName?: string; comp
 export type TeamAnswers = Pick<ProfileUpdate, 'business_name' | 'stage' | 'industry' | 'industry_other' | 'legal_form' | 'goals'>;
 
 /** Nur für Teammitglieder – sonst (oder ohne Skript) null */
-export async function teamAnswers(): Promise<TeamAnswers | null> {
-  const { data, error } = await supabase.rpc('team_answers');
+/**
+ * Angaben der Firma des Teams. companyId: genau diese Firma fragen (Kopfzeile), auch wenn die App sie
+ * noch nicht geöffnet hat – z. B. direkt nach dem Beitritt bei der Anmeldung.
+ */
+export async function teamAnswers(companyId?: string): Promise<TeamAnswers | null> {
+  const req = supabase.rpc('team_answers');
+  const { data, error } = await (companyId ? req.setHeader(COMPANY_HEADER, companyId) : req);
   if (error) {
     if (!MISSING.includes(String(error.code))) console.warn('[Team]', error);
     return null;

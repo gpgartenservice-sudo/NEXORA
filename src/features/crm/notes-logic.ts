@@ -12,6 +12,7 @@ import { dayLabel, KIND_LABEL, timeLabel, type EventKind } from '../appointments
 import { formatDay } from '../documents/document-logic';
 import { stageLabel, type FollowupKind } from '../dunning/dunning-logic';
 import { formatEuro } from './order-logic';
+import { clipUnits, clipWithEllipsis } from '../../lib/text';
 
 // ---------------------------------------------------------------------------
 // Verlauf
@@ -52,7 +53,7 @@ export function cleanNote(text: string | null | undefined): string | null {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return t ? t.slice(0, NOTE_MAX).trim() : null;
+  return t ? clipUnits(t, NOTE_MAX).trim() : null;
 }
 
 /** neueste zuerst */
@@ -63,7 +64,7 @@ export function sortNotes<T extends Pick<CustomerNote, 'created_at' | 'id'>>(not
 /** Kurzfassung für Listen: erste Zeile, höchstens `max` Zeichen */
 export function noteExcerpt(body: string, max = 80): string {
   const first = body.trim().split('\n')[0].trim();
-  return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
+  return clipWithEllipsis(first, max);
 }
 
 // ---------------------------------------------------------------------------

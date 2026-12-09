@@ -1,7 +1,13 @@
 /**
  * Bereich „Werbung“ (Google Ads) – reine Logik mit Unit-Tests: Summen, Tagesverlauf,
  * Kampagnenliste und Formatierung. Die Zahlen kommen von der Server-Funktion „ads“.
+ *
+ * Jede Firma hat ihre eigene Google-Ads-Verbindung (Skript 20261222090000_konten_pro_firma.sql).
+ * Sehen darf sie, wer im Team Social Media sehen darf; verbinden, aktualisieren, wechseln und
+ * trennen nur mit Social Media „bearbeiten“ (Inhaber und Mitgründer dürfen immer).
  */
+
+import { roleErrorText } from '../team/roles';
 
 /** Werbekonto zur Auswahl nach der Anmeldung. login = Konto, über das zugegriffen wird */
 export type AdsChoice = { id: string; name: string | null; login: string; manager_name?: string | null; test?: boolean };
@@ -290,6 +296,73 @@ export const ADS_CONNECT_ON_PHONE =
 /** Hinweis in der Mac-App, wenn der Zugang abgelaufen ist (statt „Neu verbinden“) */
 export const ADS_RECONNECT_ON_PHONE =
   'Neu verbinden kannst du Google Ads in der LUNAXORA-App auf deinem iPhone oder Android-Handy. Danach siehst du die Zahlen auch hier.';
+
+/** Hinweis für Teammitglieder, die Werbung nur ansehen dürfen */
+export const ADS_READ_ONLY = 'Du kannst die Zahlen ansehen. Verbinden und aktualisieren darf, wer bei Social Media „bearbeiten“ hat.';
+/** Die offene Firma ist für die Server-Funktion nicht (mehr) erreichbar */
+export const ADS_COMPANY_FORBIDDEN = 'Du hast keinen Zugriff mehr auf diese Firma. Wechsle die Firma und versuch es nochmal.';
+
+/** Fehler der Server-Funktion „ads“ zu Rechten und Firma → Text, sonst null */
+export function adsAccessError(code: string | null | undefined): string | null {
+  if (code === 'company_forbidden') return ADS_COMPANY_FORBIDDEN;
+  // Werbung hängt am Recht „Social Media“
+  if (code && code.startsWith('role_forbidden')) return roleErrorText(code.includes(':') ? code : 'role_forbidden:social');
+  return null;
+}
+
+/**
+ * Meldung nach dem Trennen. revoked kommt von der Server-Funktion: true = Google hat das Zurückziehen
+ * bestätigt; false = nicht zurückgezogen (z. B. steckt dieselbe Google-Anmeldung noch in einer anderen
+ * Firma – Google nähme sonst auch dort den Zugang weg) – dann nicht behaupten, der Zugang sei bei Google
+ * weg. Ältere Server-Funktion (ohne Feld): Text wie bisher.
+ */
+export function adsDisconnectedText(revoked: boolean | null | undefined): string {
+  if (revoked === false)
+    return 'Google Ads ist getrennt. Bei Google wurde der Zugang nicht zurückgezogen – zum Beispiel, weil dasselbe Google-Konto noch in einer anderen Firma verbunden ist.';
+  return 'Google Ads ist getrennt. Der Zugang wurde auch bei Google zurückgezogen.';
+}
+
+/**
+ * Vor dem Verbinden frisch nachgesehen: Ist für die Firma inzwischen schon Google Ads verbunden
+ * (anderes Gerät, Teammitglied – oder die Ansicht zeigte noch den Stand von vor dem Recht „ansehen“)?
+ * Dann nicht über die Anmeldung still ersetzen, sondern die Verbindung zeigen.
+ * shown = was die Ansicht gezeigt hat, fresh = Stand der Datenbank. „Neu verbinden“ (Zugang abgelaufen,
+ * so auch angezeigt) bleibt erlaubt.
+ */
+export function adsConnectedMeanwhile(shown: AdsAccount | null | undefined, fresh: AdsAccount | null | undefined): boolean {
+  if (!fresh) return false;
+  return !(fresh.status === 'reconnect' && shown?.status === 'reconnect');
+}
+
+/** Meldung dazu: was schon verbunden ist und wie man wechselt */
+export function adsConnectedMeanwhileText(account: AdsAccount): string {
+  if (account.status === 'choose')
+    return 'Für diese Firma wurde Google Ads gerade verbunden – es fehlt nur noch die Wahl des Werbekontos.';
+  if (account.status === 'reconnect')
+    return `Für diese Firma ist Google Ads schon verbunden${account.name ? ` (${account.name})` : ''}, der Zugang ist aber abgelaufen. Mit „Neu verbinden“ erneuerst du ihn.`;
+  return `Für diese Firma ist Google Ads schon verbunden${account.name ? `: ${account.name}` : ''}. Willst du ein anderes Google-Konto verbinden, trenne zuerst die bisherige Verbindung.`;
+}
+
+/**
+ * Was die Server-Funktion bei „status“ über die offene Firma sagt (ältere Version: nichts).
+ * canManage fehlt (oder null), wenn die Rechte-Abfrage gestört war – dann gilt das Recht der App.
+ */
+export type AdsCompanyStatus = { canManage?: boolean | null; company?: string | null };
+
+/**
+ * Darf man hier verwalten (verbinden, Werbekonto wählen, aktualisieren, trennen)?
+ * null = ja; 'role' = nur ansehen; 'company' = die Server-Funktion sieht eine andere Firma
+ * (z. B. gerade aus dem Team entfernt) – dann lieber nichts ändern.
+ * canManage = false zählt nur, wenn der Server auch die Firma nennt; fehlt canManage (Rechte-Abfrage
+ * gestört) oder die Firma, entscheidet das Recht der App – prüfen muss die Server-Funktion beim
+ * Verwalten ohnehin selbst.
+ */
+export function adsReadOnly(p: { write: boolean; companyId: string; status?: AdsCompanyStatus | null }): 'role' | 'company' | null {
+  const company = p.status?.company;
+  if (company && p.companyId && company !== p.companyId) return 'company';
+  if (!p.write || (!!company && p.status?.canManage === false)) return 'role';
+  return null;
+}
 
 /** Zahlen auffrischen? (verbunden, Konto gewählt und letzter Abgleich älter als `hours`) */
 export function needsSync(account: AdsAccount | null | undefined, now: number, hours = 3): boolean {

@@ -62,6 +62,7 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261218090000_tester_mac.sql` | Tester-Anfragen: Gerät **Mac** statt Browser (neue Anfragen nur iPhone, Android, Mac; alte Browser-Anfragen bleiben); danach `mail` neu deployen (Abschnitt 30) |
 | `20261219090000_push_mitteilungen.sql` | Echte Push-Mitteilungen direkt an Apple (APNs) und Google (FCM), ohne Expo: Geräte mit Schaltern, Warteschlange `push_outbox`, Push für Team-Chat und Angebote (löst den Expo-Push für Angebote aus `20261125090000_push_angebote.sql` ab, alte Expo-Kennzeichen werden ignoriert); danach Funktion `push` deployen (Abschnitt 31) |
 | `20261220090000_tester_chat.sql` | Tester-Chat für alle Tester + LUNAXORA-Team: Nachrichten, Moderation, Push, nach dem Start nur lesen, 30 Tage danach gelöscht; braucht das Skript davor, danach Admins eintragen (Abschnitt 32) |
+| `20261222090000_konten_pro_firma.sql` | Verbindungen je Firma: TikTok, Instagram und Google Ads gehören der Firma statt der Person (`user_id` = Firmen-ID), Team-Recht **Social Media** (Ansehen / Bearbeiten) gilt auch für Werbung; bestehende Verbindungen bleiben in der ersten Firma. **Erst** die Funktionen `social`, `ads` und `account` neu einspielen, **dann** das Skript (Abschnitt 5, „Verbindungen je Firma“) |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
@@ -152,11 +153,11 @@ Luna spricht mit einer Stimme von **ElevenLabs** – beim Vorlesen, im Sprachmod
 
 ## 5. TikTok & Instagram verbinden
 
-Im Bereich **Social Media → Konten** verbindest du deine Konten. Danach holt Lunaxora Follower, Likes und die Zahlen jedes Videos bzw. Beitrags (beim Öffnen automatisch, wenn der Stand älter als 6 Stunden ist), ordnet neue Videos der passenden Idee im Content-Board zu und überträgt Aufrufe, Likes, Kommentare, Geteilt und Gespeichert in den Post. Lunaxora bekommt **nur Lese-Rechte** und postet nichts.
+Im Bereich **Social Media → Konten** verbindest du die TikTok- und Instagram-Konten der **gerade offenen Firma** – jede Firma hat ihre eigenen (siehe unten „Verbindungen je Firma“). Danach holt Lunaxora Follower, Likes und die Zahlen jedes Videos bzw. Beitrags (beim Öffnen automatisch, wenn der Stand älter als 6 Stunden ist), ordnet neue Videos der passenden Idee im Content-Board zu und überträgt Aufrufe, Likes, Kommentare, Geteilt und Gespeichert in den Post. Lunaxora bekommt **nur Lese-Rechte** und postet nichts.
 
 Dafür brauchst du je Plattform eine (kostenlose) **Entwickler-App** – das ist der offizielle Weg, über den sich Nutzer bei TikTok bzw. Instagram anmelden. Die Zugangsdaten (Tokens) speichert die Server-Funktion **verschlüsselt** in der Datenbank.
 
-**1. Datenbank-Skript** `20261108090000_social_accounts.sql` ausführen (siehe Abschnitt 3).
+**1. Datenbank-Skript** `20261108090000_social_accounts.sql` ausführen (siehe Abschnitt 3). Dazu gehört `20261222090000_konten_pro_firma.sql` (Verbindungen je Firma) – das aber erst, **nachdem** die Funktion aus Schritt 2 eingespielt ist (Reihenfolge unten bei „Verbindungen je Firma“).
 
 **2. Server-Funktion anlegen**
 
@@ -196,9 +197,43 @@ Die Bezeichnungen in den Entwicklerportalen ändern sich ab und zu – sinngemä
 
 **Verbinden:** In der App **Social Media → Konten → Mit TikTok verbinden**. In der Mac-App öffnet sich ein eigenes Anmeldefenster, im Browser wechselt die Seite zur Anmeldung und kommt danach zurück. Für die **Web-Version** auf einer eigenen Adresse diese als Geheimnis `SOCIAL_APP_ORIGINS` eintragen (z. B. `https://app.deine-domain.de`; `localhost` ist immer erlaubt).
 
-**Falls es nicht klappt:** Die App zeigt, was fehlt („Server-Funktion fehlt“, „In Supabase fehlen die Geheimnisse …“, „Datenbank-Skript fehlt“) oder was TikTok/Instagram gemeldet hat. Häufig: Rückleitungs-Adresse nicht exakt gleich eingetragen, eigenes Konto nicht als Test-Nutzer freigeschaltet, Instagram-Konto ist privat statt Business/Creator. Details: **Edge Functions → social → Logs**.
+**Konto selbst aussuchen** (seit 9. Dezember 2026): Jede Firma verbindet ihr eigenes Konto – TikTok und Instagram dürfen deshalb nicht still das Konto nehmen, das zuletzt angemeldet war. Dafür sorgen:
+- **Funktion `social`** (wirkt sofort für alle Geräte, auch alte Builds): TikTok bekommt `disable_auto_auth=1` (die Anmeldeseite erscheint immer), Instagram `force_reauth=true` (Anmeldung mit Zugangsdaten, auch wenn man bei Instagram schon angemeldet ist; ersetzt das veraltete `force_authentication`) und `enable_fb_login=false`.
+- **iPhone** (ab dem nächsten Build): privates Anmeldefenster (`preferEphemeralSession`) – ohne die Safari-Anmeldung, man meldet sich dort jedes Mal mit dem gewünschten Konto an.
+- **Mac-App** (ab dem nächsten Build): Das Anmeldefenster merkt sich nichts mehr (Speicher nur im Arbeitsspeicher, vor jeder Anmeldung geleert); die früher gespeicherte Anmeldung wird beim Start gelöscht. Ältere Mac-Builds merken sich die Anmeldung noch – dort auf der TikTok-Seite das Konto wechseln bzw. sich abmelden.
+- **Android:** Das Anmeldefenster (Custom Tab) läuft im Standard-Browser des Handys und teilt dessen Anmeldung (eine private Variante bietet `expo-web-browser` nicht) – hier wirken nur die Parameter der Funktion. TikTok zeigt damit zwar immer die Anmeldeseite, ob man dort das Konto wechseln kann, sichert TikTok aber nicht zu. Deshalb steht in der App unter „Mit TikTok verbinden“ ein Hinweis: im Browser des Handys (z. B. Chrome oder Samsung Internet) bei TikTok abmelden und noch einmal verbinden.
 
-**Datenschutz:** Gespeichert werden Profilname, Profilbild, Follower-Zahlen, Beschreibungen, Links und Zahlen deiner Videos/Beiträge. Beim **Trennen** werden Zugang, Verlauf und Videoliste gelöscht (bei TikTok wird der Zugang auch dort zurückgezogen); deine Posts im Content-Board und ihre Zahlen bleiben.
+Zum Testen mit einem zweiten Konto: Solange die TikTok-App im Sandbox-Modus ist bzw. die Meta-App keine Prüfung hat, muss auch das zweite Konto als **Target user** (TikTok) bzw. **Instagram-Tester** (Meta) eingetragen sein.
+
+**Falls es nicht klappt:** Die App zeigt, was fehlt („Server-Funktion fehlt“, „In Supabase fehlen die Geheimnisse …“, „Datenbank-Skript fehlt“) oder was TikTok/Instagram gemeldet hat. Häufig: Rückleitungs-Adresse nicht exakt gleich eingetragen, eigenes Konto nicht als Test-Nutzer freigeschaltet, Instagram-Konto ist privat statt Business/Creator. Im Team ohne *Bearbeiten* bei Social Media antwortet die Funktion mit `role_forbidden` (die App sagt, dass das Recht fehlt); gehört man nicht mehr zu der Firma, die die App offen hat, mit `company_forbidden` („keinen Zugriff mehr auf diese Firma“ – Firma wechseln). Details: **Edge Functions → social → Logs**.
+
+**Datenschutz:** Gespeichert werden Profilname, Profilbild, Follower-Zahlen, Beschreibungen, Links und Zahlen deiner Videos/Beiträge. Beim **Trennen** werden Zugang, Verlauf und Videoliste gelöscht (bei TikTok wird der Zugang auch dort zurückgezogen – außer dasselbe TikTok-Konto ist noch in einer anderen Firma verbunden); deine Posts im Content-Board und ihre Zahlen bleiben.
+
+**Verbindungen je Firma** (Skript [`migrations/20261222090000_konten_pro_firma.sql`](migrations/20261222090000_konten_pro_firma.sql), seit 8. Dezember 2026)
+
+- Jede Firma im Konto hat ihre **eigenen** Verbindungen: ein TikTok-, ein Instagram- und (Bereich Werbung, Abschnitt 27) ein Google-Ads-Konto. Wer die Firma wechselt, sieht deren Verbindungen. In `social_accounts`, `social_account_stats`, `social_videos`, `ads_accounts`, `ads_campaigns` und `ads_campaign_stats` heißt die Spalte weiter `user_id`, meint jetzt aber die **Firmen-ID** (wie bei `social_posts`); wird eine Firma gelöscht, gehen ihre Verbindungen mit. Die Funktionen `social` und `ads` arbeiten immer mit der Firma aus dem Header `x-lunaxora-company`.
+- **Team:** Es gilt das Recht **Social Media** in den Team-Rechten. *Ansehen* = Konten und Zahlen sehen. *Bearbeiten* = verbinden, neu verbinden, aktualisieren, Videos Ideen zuordnen, trennen und das Google-Ads-Werbekonto auswählen. Inhaber und Mitgründer dürfen immer. **Werbung folgt jetzt demselben Recht** – vorher sahen den Bereich nur Inhaber und Mitgründer. Das prüft die Datenbank (Regeln + Trigger `nexora_guard_write('social')`) und die Funktionen (Fehler `role_forbidden`); die App blendet Knöpfe ohne *Bearbeiten* aus.
+- **Bestehende Verbindungen bleiben, wo sie sind:** in der ersten Firma des Kontos (deren ID ist die Konto-ID). Nichts wird verschoben. **Reine Teammitglieder** (nur in fremden Teams, ohne eigenes Team und ohne weitere Firma), die früher selbst etwas verbunden hatten, behalten das in ihrer verborgenen ersten Firma – so entschieden. Das Skript meldet nur, wie viele Verbindungen das sind (Hinweis „Konten pro Firma: …“ unter dem Ergebnis); zu tun ist nichts.
+- Ist dasselbe TikTok-Konto in zwei Firmen verbunden, zieht **Trennen** den Zugang bei TikTok erst bei der letzten Verbindung zurück (`social_account_shared`) – sonst wäre die andere Firma mit getrennt. Bei **Google Ads** zählt dieselbe **Google-Anmeldung**, nicht nur dasselbe Werbekonto: Google nimmt beim Zurückziehen den ganzen Zugang dieser Anmeldung weg – auch in einer anderen Firma, die mit derselben Anmeldung ein anderes Werbekonto verbunden hat. `ads_account_shared` sieht deshalb jede andere Verbindung als „geteilt“, deren erreichbare Werbekonten (Auswahlliste nach der Anmeldung, gewähltes Konto, Verwaltungskonto) sich mit dieser überschneiden – auch solange noch kein Werbekonto gewählt ist. Im Zweifel bleibt der Zugang bei Google stehen (in Lunaxora ist er trotzdem gelöscht). Klappt beim Verbinden die Abfrage der Werbekonten nicht, zieht die Funktion den neuen Zugang ebenfalls **nicht** zurück (nur wenn Google klar meldet, dass es zu der Anmeldung kein Google Ads gibt).
+- Die Zugänge (Tokens) bleiben **verschlüsselt** in `token_data` (AES-GCM, Schlüssel nur in den Funktionen). Sie sind an die Firma gebunden; für bestehende Verbindungen ändert sich nichts (erste Firma = Konto-ID), niemand muss neu verbinden.
+
+**Einspielen – genau in dieser Reihenfolge:**
+1. Funktion `social` neu einspielen: Edge Functions → social → Code → Inhalt von [`functions/social/index.ts`](functions/social/index.ts) komplett ersetzen → Deploy. **Verify JWT bleibt aus** (wie bisher).
+2. Funktion `ads` genauso mit [`functions/ads/index.ts`](functions/ads/index.ts). **Verify JWT bleibt aus** (wie bisher, Abschnitt 27).
+3. Funktion `account` genauso mit [`functions/account/index.ts`](functions/account/index.ts). **Verify JWT bleibt aus** (wie bisher, Abschnitt 18). Sie trennt beim Konto-Löschen jetzt je eigener Firma.
+4. **Dann** [`migrations/20261222090000_konten_pro_firma.sql`](migrations/20261222090000_konten_pro_firma.sql) im SQL Editor des **App-Projekts** ausführen (darf mehrfach laufen). Die neuen Funktionen laufen auch noch mit der alten Datenbank (bis dahin klappt Verbinden nur in der eigenen ersten Firma, in weiteren Firmen kann ein Fehler kommen); die alten Funktionen mit der neuen Datenbank nicht – deshalb Funktionen zuerst.
+5. **Neue App-Builds** für die Oberfläche (nur ansehen ohne *Bearbeiten*, Werbung fürs Team, Hinweise). Alte Builds laufen weiter: Sie schicken die offene Firma schon mit (Header `x-lunaxora-company`).
+
+Prüfen nach dem Skript:
+```sql
+select conrelid::regclass, conname from pg_constraint where conname like '%_company_fkey'
+   and conrelid::regclass::text in ('social_accounts', 'social_account_stats', 'social_videos',
+                                    'ads_accounts', 'ads_campaigns', 'ads_campaign_stats');   -- 6 Zeilen
+select tgrelid::regclass from pg_trigger where tgname = 'nexora_guard_write'
+   and tgrelid::regclass::text in ('social_accounts', 'social_account_stats', 'social_videos',
+                                   'ads_accounts', 'ads_campaigns', 'ads_campaign_stats');   -- 6 Zeilen
+select proname from pg_proc where proname in ('social_account_shared', 'ads_account_shared');  -- 2 Zeilen
+```
 
 ## 6. Termine & Kalender-Abo
 
@@ -541,6 +576,8 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
 4. Seit Abschnitt 28: Funktion `account` neu einspielen – sie trägt beim Löschen auch von der Warteliste der Website aus.
    Keine neuen Secrets. Optional `WAITLIST_FUNCTION_URL` (Standard: Funktion `waitlist` im Wartelisten-Projekt,
    `https://foqjsghohiykixqtruwq.supabase.co/functions/v1/waitlist`; `aus` = nicht austragen).
+5. Seit „Verbindungen je Firma“ (Abschnitt 5): Funktion `account` neu einspielen – **nach** `social` und `ads`, **vor**
+   dem Skript `20261222090000_konten_pro_firma.sql`. Verify JWT bleibt aus, keine neuen Secrets.
 
 **Was beim Löschen passiert** (Funktion `account`, `mode: "delete"`):
 1. Prüfen: angemeldet, E-Mail richtig abgetippt, **kein laufendes Stripe-Abo**. Läuft eins (nicht gekündigt), bricht
@@ -551,8 +588,17 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
 2. `account_delete_prepare`: Abo noch einmal prüfen, Kündigung „Mein ganzes LUNAXORA-Konto“ als erledigt markieren,
    Einträge zum Missbrauchsschutz löschen, Kalender-Links der Teams, in denen die Person Mitglied war, ungültig machen
    (wie beim Entfernen aus dem Team), Besitz an Dateien im Speicher lösen.
-3. TikTok-Zugang bei TikTok zurückziehen (über die Funktion `social`, nur wenn verbunden) und Google-Ads-Zugang bei
-   Google (über die Funktion `ads`, nur wenn verbunden); Fehler halten nicht auf.
+3. TikTok-Zugang bei TikTok zurückziehen (über die Funktion `social`) und Google-Ads-Zugang bei Google (über die
+   Funktion `ads`) – Verbindungen gehören der Firma (Abschnitt 5, „Verbindungen je Firma“). Deshalb erst mit dem
+   Service-Schlüssel nachsehen, welche **eigenen** Firmen (erste und weitere) TikTok bzw. Google Ads verbunden haben
+   (`user_id=in.(…)`), dann je solcher Firma **einmal** trennen – mit der Anmeldung des Nutzers und dem Header
+   `x-lunaxora-company` = diese Firma, nacheinander (steckt dasselbe Konto bzw. dieselbe Google-Anmeldung in zwei
+   eigenen Firmen, wird es beim Anbieter erst beim letzten Trennen zurückgezogen). **Nie ohne Header und nie für Firmen, in denen die Person nur Teammitglied
+   ist** – sonst wäre die Verbindung des Arbeitgebers weg. Was ein Teammitglied in der Firma des Teams verbunden hat,
+   bleibt deshalb dort; die Löschen-Seite sagt das im Hinweis „Du verlässt das Team …“ (trennen kann die Firma, den
+   Zugriff auf das eigene TikTok-/Google-Konto kann die Person selbst entziehen). Instagram wird wie bisher nicht zurückgezogen (die Zeile geht
+   mit der Firma). Fehler halten nicht auf; im Log stehen nur Anzahlen (`"tiktok"`, `"google_ads"`, bei Fehlern
+   `"tiktok_failed"` / `"google_ads_failed"`), keine Firmen-IDs.
 4. Alle Belege im Speicher `receipts` und alle Dokumente im Speicher `business-files` der eigenen Firmen löschen
    (Ordner = Firmen-ID; erste Firma und weitere).
 5. Von der **Warteliste der Website** austragen (Abschnitt 29): Funktion `waitlist` im Wartelisten-Projekt,
@@ -564,8 +610,9 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
    Bei `failed` steht zusätzlich `"waitlist_ref"` im Log: die ersten 16 Zeichen des SHA-256-Hashs der Adresse (klein
    geschrieben) – nie die Adresse selbst; das Konto ist da schon gelöscht.
 6. Konto über die Auth-Admin-API löschen. Den Rest löscht die Datenbank selbst (`on delete cascade`): Profil,
-   Abo-Eintrag, Kontingent, Geräte, Push-Tokens, TikTok/Instagram, alle eigenen Firmen mit Kunden, Aufträgen,
-   Rechnungen, Finanzen, Terminen, Kalender-Link, Logo, To-dos, Lager, Social und deren Teams – und von der Website
+   Abo-Eintrag, Kontingent, Geräte, Push-Tokens, alle eigenen Firmen mit Kunden, Aufträgen, Rechnungen, Finanzen,
+   Terminen, Kalender-Link, Logo, To-dos, Lager, Social, ihren TikTok-/Instagram-/Google-Ads-Verbindungen und deren
+   Teams – und von der Website
    (Skript `20261217090000_website_konto.sql`) Sprache, Türchen und die Tester-Anfrage mit derselben E-Mail –
    seit Abschnitt 31/32 außerdem die Push-Warteschlange und die eigenen Nachrichten im Tester-Chat samt Lesestand und
    Stummschaltung (Antworten anderer darauf bleiben, nur ohne Zitat).
@@ -577,7 +624,8 @@ E-Mail-Adresse des Kontos. Danach meldet sie ab und zeigt „Konto gelöscht“.
 - **Kündigungen** (`contract_cancellations`) bleiben als Nachweis, ohne Konto-ID.
 - **Löscht ein Teammitglied sein Konto**, bleiben seine Stunden, Abwesenheiten, Einsätze und Chat-Nachrichten bei der
   Firma (die Firma ist dafür verantwortlich, z. B. für die Lohnabrechnung) – die App zeigt „Ehemaliges Mitglied“.
-  Belege, die es in der Firma hochgeladen hat, bleiben ebenfalls bei der Firma.
+  Belege, die es in der Firma hochgeladen hat, bleiben ebenfalls bei der Firma – genauso TikTok, Instagram und
+  Google Ads der Firma, auch wenn das Mitglied sie verbunden hat.
 - **Löscht der Inhaber**, verlieren alle Teammitglieder den Zugang; ihre eigenen Konten bleiben.
 
 **Von Hand löschen** (Kunde hat per E-Mail oder Kündigungsseite gebeten und bestätigt):
@@ -794,16 +842,19 @@ Alle Skripte dürfen mehrfach laufen (Skript 2 schaltet `LUNA-BETA` dabei wieder
 
 ## 27. Google Ads verbinden (Bereich Werbung)
 
-Im Bereich **Werbung** verbindet man sein Google-Ads-Konto. Danach zeigt Lunaxora Ausgaben, Klicks, Impressionen, Conversions, Klickrate, Kosten pro Klick und pro Conversion – für 7, 30 oder 90 Tage, als Verlauf pro Tag und für jede Kampagne. Lunaxora **liest nur** und ändert nichts an Kampagnen oder Anzeigen. Den Bereich sehen nur Inhaber und Mitgründer; verbinden ist eine Pro-Funktion.
+Im Bereich **Werbung** verbindet man sein Google-Ads-Konto. Danach zeigt Lunaxora Ausgaben, Klicks, Impressionen, Conversions, Klickrate, Kosten pro Klick und pro Conversion – für 7, 30 oder 90 Tage, als Verlauf pro Tag und für jede Kampagne. Lunaxora **liest nur** und ändert nichts an Kampagnen oder Anzeigen. Verbinden ist eine Pro-Funktion.
 
+**Je Firma, mit Team-Recht** (seit Skript `20261222090000_konten_pro_firma.sql`, Details und Reihenfolge beim Einspielen: Abschnitt 5, „Verbindungen je Firma“): Jede Firma im Konto hat ihr **eigenes** Google-Ads-Konto – verbunden wird für die gerade offene Firma. Den Bereich sehen Inhaber, Mitgründer und alle mit dem Team-Recht **Social Media** (vorher nur Inhaber und Mitgründer): *Ansehen* = Zahlen sehen, *Bearbeiten* = verbinden, aktualisieren, Werbekonto wechseln und trennen. Bestehende Verbindungen bleiben in der ersten Firma des Kontos.
+
+- **Kontoauswahl:** Die Funktion schickt `prompt=select_account consent` – Google zeigt jedes Mal die Kontoauswahl (mit „Anderes Konto verwenden“), damit jede Firma ihr eigenes Google-Konto wählen kann; `consent` bleibt, sonst gibt Google keinen neuen Refresh-Token. Nie `login_hint`/`hd` mitschicken (unterdrückt die Auswahl). Die Anmeldefenster bleiben normal (kein privates Fenster), damit nicht jedes Mal eine volle Google-Anmeldung mit Passkey nötig ist.
 - **Handy:** Anmeldefenster des Systems (wie bei TikTok).
 - **Als Webseite** (nur noch beim Entwickeln – die Browser-Version unter lunaxora.de/Web/ gibt es seit dem 5. Dezember 2026 nicht mehr, Abschnitt 30): Die Seite wechselt zu Google und kommt auf `…/werbung` zurück.
-- **Mac-App:** Google erlaubt die Anmeldung nicht in eingebetteten Fenstern, und die Browser-Version gibt es nicht mehr. Verbunden wird deshalb in der **Handy-App** (iPhone oder Android) – die Mac-App zeigt statt des Knopfs „Mit Google verbinden“ einen Hinweis. Danach sind die Zahlen auch auf dem Mac.
+- **Mac-App** (ab 0.1.4): Google erlaubt die Anmeldung nicht in eingebetteten Fenstern – deshalb öffnet die Mac-App die Google-Anmeldung im **Standard-Browser des Mac** ([`desktop/browser-login.js`](../desktop/browser-login.js)). Die Funktion `ads` leitet danach zu einem kleinen Empfänger der Mac-App auf `127.0.0.1` zurück, der Browser zeigt „Fertig – zurück zu LUNAXORA“, und es geht in der App weiter. Die Firma steckt im Anmelde-Vorgang (state) – für die Mac-App ändert sich mit „Verbindungen je Firma“ nichts. Ältere Mac-Builds ohne diese Funktion zeigen statt des Knopfs einen Hinweis, am Handy zu verbinden.
 - Zahlen werden beim Öffnen aufgefrischt, wenn sie älter als 3 Stunden sind (letzte 90 Tage, jedes Mal neu – Google korrigiert Conversions oft noch Tage später).
 
 **Neu seit 9.9.2026:** Die Google Ads API braucht **keinen Developer Token und kein Verwaltungskonto (MCC)** mehr. Der Zugang hängt am **Google-Cloud-Projekt**, zu dem der OAuth-Client gehört. Stufen: *Test* (nur Testkonten) → *Explorer* (echte Konten, 2.880 Abrufe/Tag) → *Basic* (15.000/Tag) → *Standard* (unbegrenzt, manuelle Prüfung ~10 Werktage). Ein Abgleich braucht 2–3 Abrufe.
 
-**1. Datenbank-Skript** `20261215090000_werbung_google_ads.sql` ausführen (siehe Abschnitt 3).
+**1. Datenbank-Skript** `20261215090000_werbung_google_ads.sql` ausführen (siehe Abschnitt 3). Später kommt `20261222090000_konten_pro_firma.sql` dazu – erst **nach** dem Einspielen der Funktionen `social`, `ads` und `account` (Abschnitt 5, „Verbindungen je Firma“).
 
 **2. Server-Funktion anlegen**
 
@@ -839,9 +890,9 @@ https://DEIN-PROJEKT.supabase.co/functions/v1/ads/callback
 | `GOOGLE_ADS_API_VERSION` | optional, Standard `v26` (läuft laut Google bis November 2027; etwa einmal im Jahr auf die nächste Version heben und testen) |
 | `ADS_APP_ORIGINS` | optional: weitere Web-Adressen für die Rückleitung (sonst `SOCIAL_APP_ORIGINS`; `https://lunaxora.de` und `localhost` sind immer erlaubt) |
 
-**5. Testen:** In der App **Werbung → Mit Google verbinden** (am Handy – in der Mac-App geht Verbinden nicht, siehe oben). Hat das Google-Konto mehrere Werbekonten (z. B. über eine Agentur), wählt man danach eins aus; wechseln geht über **Konto wechseln**. Typische Meldungen: „nur für Testkonten freigegeben“ = Explorer/Basic fehlt; „kein Google-Ads-Konto“ = mit dem falschen Google-Konto angemeldet; „abgelaufen oder entzogen“ = neu verbinden. Details: **Edge Functions → ads → Logs**.
+**5. Testen:** In der App **Werbung → Mit Google verbinden** (am Handy oder in der Mac-App über den Standard-Browser, siehe oben). Hat das Google-Konto mehrere Werbekonten (z. B. über eine Agentur), wählt man danach eins aus; wechseln geht über **Konto wechseln**. Typische Meldungen: „nur für Testkonten freigegeben“ = Explorer/Basic fehlt; „kein Google-Ads-Konto“ = mit dem falschen Google-Konto angemeldet; „abgelaufen oder entzogen“ = neu verbinden; „nicht das Recht, „Social Media“ zu bearbeiten“ = Team-Recht fehlt (`role_forbidden`); „keinen Zugriff mehr auf diese Firma“ = man gehört nicht mehr zu der Firma, für die die Anmeldung gestartet wurde (`company_forbidden`) – Firma wechseln und neu verbinden. Details: **Edge Functions → ads → Logs**.
 
-**Datenschutz:** Gespeichert werden Name, Kunden-ID, Währung und Zeitzone des Werbekontos, die Kampagnen (Name, Status, Typ, Tagesbudget) und ihre Zahlen pro Tag (90 Tage). Luna bekommt eine Zusammenfassung der letzten 30 Tage. Beim **Trennen** wird der Zugang bei Google zurückgezogen und alles gelöscht.
+**Datenschutz:** Gespeichert werden Name, Kunden-ID, Währung und Zeitzone des Werbekontos, die Kampagnen (Name, Status, Typ, Tagesbudget) und ihre Zahlen pro Tag (90 Tage) – je Firma. Luna bekommt eine Zusammenfassung der letzten 30 Tage (nur wer in der Firma Social Media ansehen darf). Beim **Trennen** wird der Zugang bei Google zurückgezogen (außer dieselbe Google-Anmeldung steckt womöglich noch in einer anderen Firma – Google nähme sonst auch dort den Zugang weg, siehe Abschnitt 5 „Verbindungen je Firma“) und alles dieser Firma gelöscht.
 
 ## 28. Konto auf der Website (lunaxora.de)
 
@@ -1181,6 +1232,22 @@ update public.tester_chat_state set banned = false, updated_at = now()
 **Testen:** mit einem Tester-Konto (z. B. Tester-Code eingelöst) und deinem Admin-Konto: beide sehen **Tester-Chat** im Menü; der Tester sieht dich als „Tom G.“ mit „LUNAXORA-Team“. Schreiben, antworten, eigene Nachricht löschen; als Admin den Tester 24 h stummschalten → er sieht den Hinweis und kann nicht schreiben → Stummschaltung aufheben. Ein Konto ohne Tester-Status sieht den Menüpunkt nicht. Push wie in Abschnitt 31, Schritt 6.
 
 **Konto löschen** (Abschnitt 18): eigene Nachrichten und Stand sind sofort weg; Antworten anderer darauf bleiben, nur ohne Zitat. Nichts am Chat hält das Löschen auf.
+
+## 33. In mehreren Teams sein (Profil → Firmen → „Einem Team beitreten“)
+
+Jeder kann unter **Profil → Firmen** einem (weiteren) Team beitreten – mit dem Einladungscode der Firma (dort Profil → Team → Einladen). Die Firmen wechselt man wie bisher unter Profil → Firmen. Kein Abo nötig, die Plätze zählt weiter das Team, das einlädt.
+
+**Einmal ausführen:** Skript `20261223090000_mehrere_teams.sql` (SQL Editor → New query → Run; darf mehrfach laufen, keine Funktion neu einspielen). Danach gilt:
+
+- **Eigene Firma bleibt sichtbar**, wenn sie genutzt wird: eigenes Team, weitere Firmen, bezahltes Abo (Stripe, App Store, Google Play – Tester-Codes, Gutscheine und Testphase zählen nicht) oder eigene Einträge (Kunden, Aufträge, Belege, Ausgaben, Termine, Aufgaben, Ziele, Lager, Social-Ideen, Hashtags, Kunden-Einladungen). Eine ungenutzte eigene Firma (z. B. direkt mit Code angemeldet) bleibt verborgen, solange man in einem Team ist – außer sie ist gerade offen (sie verschwindet nie mitten in der Arbeit). Beide Beitrittswege (Profil → Firmen und Profil → Team) warnen vorher davor. Die Firma-Seite schlägt Name und Rechtsform aus dem Profil nur noch für die eigene erste Firma vor – nicht, wenn das die Daten einer Firma sind, der man mit Code beigetreten ist. Das Skript meldet, wie viele Teammitglieder ihre Firma dadurch sehen.
+- **Standard-Firma** (ohne Auswahl, z. B. neues Gerät oder ältere App): bleibt wie bisher – in keinem Team die eigene, sonst das zuerst beigetretene Team. Neu nur: Wer selbst ein Team oder weitere Firmen hat, bleibt auch nach dem Beitritt zu einem fremden Team in der eigenen Firma. Das Skript meldet, für wie viele sich das ändert.
+- **Nie still ins falsche Team:** Nennt die App eine Firma, zu der man nicht mehr gehört (z. B. gerade entfernt), gilt die eigene erste Firma. Die App schickt die offene Firma ab jetzt immer mit, lädt die Firmenliste jede Minute neu (nur die neueste Antwort zählt) und wechselt so spätestens nach einer Minute in eine Firma, zu der man gehört. Ältere Builds laufen weiter über die Standard-Firma.
+- **Schon im Team:** ein (neuer oder schon benutzter) Code einer Firma, in deren Team man ist → „Du bist schon in diesem Team.“; ein neuer Code bleibt unbenutzt. Ältere App-Versionen zeigen hier „Technische Details: already_member“.
+- **Kosten-Übersicht** (`kosten.pro_konto` Spalte `team_von` und `kosten.pro_kunde`): Eine Person zählt zur Firma ihrer Standard-Firma (vorher immer zum ersten Team).
+- **Nur die offene Firma:** Erinnerungen an Termine und Aufgaben (iPhone/Android) plant die App für die Firma, die gerade offen ist; der Mac zeigt Team-Chats ohne Mitteilung nur für die offene Firma. Chat-Mitteilungen aufs Handy kommen für alle Teams (Tippen wechselt die Firma). Gilt genauso für weitere eigene Firmen.
+- **Geräte-Grenze:** gilt nach dem Abo der offenen Firma. Ist dieses Gerät dort gesperrt, bietet die Sperrseite „Zu … wechseln“ für die anderen Firmen an.
+
+**Testen:** Konto 1 lädt ein, Konto 2 (mit eigenen Kunden) tritt unter Profil → Firmen bei → die App öffnet das Team, Firmen zeigt beide (das Team als „Gerade offen“, die eigene als „Deine Firma“). Einen neuen Code derselben Firma eingeben → „Du bist schon in diesem Team.“ (der Code bleibt offen). Ein Konto ganz ohne Einträge sieht auf der Beitrittsseite die Warnung, dass seine Firma ausgeblendet wird. Konto 1 entfernt Konto 2, während Konto 2 das Team offen hat → spätestens nach einer Minute wechselt Konto 2 in eine Firma, zu der es gehört (nie in ein anderes Team).
 
 ## Sicherheit
 

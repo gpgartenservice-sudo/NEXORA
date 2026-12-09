@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/ui/notice';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { GlassBackdrop, glassSurface } from '@/components/ui/glass';
+import { firstChar } from '@/lib/text';
 
 /** Kennzahl-Kachel (z. B. "Umsatz"). */
 export function StatTile({ label, value, tone }: { label: string; value: string; tone?: 'accent' | 'muted' }) {
@@ -28,7 +29,7 @@ export function Initials({ name, size = 40 }: { name: string; size?: number }) {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((w) => w.charAt(0).toUpperCase())
+    .map((w) => firstChar(w).toUpperCase())
     .join('');
   return (
     <View style={[styles.initials, { width: size, height: size, borderRadius: size / 2 }]}>

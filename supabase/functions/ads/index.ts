@@ -9,6 +9,20 @@
  *   Nutzers (Row Level Security bleibt aktiv).
  * - Seit dem 9.9.2026 braucht die Google Ads API keinen Developer Token mehr: Der Zugang
  *   (Test, Explorer, Basic, Standard) hängt am Google-Cloud-Projekt des OAuth-Clients.
+ * - Pro Firma eine Verbindung (Skript 20261222090000_konten_pro_firma.sql): user_id der Zeilen
+ *   = Firma (public.companies.id; Hauptfirma = Nutzer-ID). Die App schickt die offene Firma in der
+ *   Kopfzeile x-lunaxora-company; die Funktion reicht sie an jede Datenbank-Abfrage weiter.
+ * - Verbinden, Auswählen, Abgleichen und Trennen nur mit dem Team-Recht „Social Media: bearbeiten“
+ *   (Inhaber und Mitgründer immer) – geprüft, bevor Google oder die Tabellen gefragt werden.
+ * - Die Firma steht im signierten "state": Der Abschluss (auch über den Browser des Mac) landet
+ *   immer in der Firma, in der die Anmeldung gestartet wurde.
+ * - Nur der Schreibschutz der Datenbank (role_forbidden:…, Code PT403) wird 403 role_forbidden;
+ *   andere Ablehnungen (z. B. Row Level Security 42501) bleiben db_error.
+ * - "disconnect" meldet revoked: true nur, wenn Google das Zurückziehen des Zugangs bestätigt hat;
+ *   false, wenn nicht zurückgezogen wurde (nichts verbunden, dieselbe Google-Anmeldung womöglich noch
+ *   in einer anderen Firma, Zugang nicht lesbar) oder Google abgelehnt bzw. nicht geantwortet hat.
+ *   Google zieht beim Widerrufen den ganzen Zugang der Google-Anmeldung zurück (alle Tokens dieser
+ *   Anmeldung für Lunaxora) – deshalb fragt die Funktion vorher ads_account_shared.
  *
  * Einrichtung: siehe supabase/README.md (Abschnitt „Google Ads verbinden“).
  * Geheimnisse (Supabase -> Edge Functions -> Secrets):
@@ -55,18 +69,45 @@ const json = (status: number, body: unknown) =>
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
+/**
+ * Offene Firma der App (mehrere Firmen pro Konto, Skript 20261127090000_mehrere_firmen.sql)
+ * an die Datenbank weiterreichen – sonst sieht die Datenbank nur die Standard-Firma.
+ */
+const COMPANY_HEADER = 'x-lunaxora-company';
+const COMPANY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function companyHeader(req: Request): Record<string, string> {
+  const id = req.headers.get(COMPANY_HEADER)?.trim();
+  return id && COMPANY_ID.test(id) ? { [COMPANY_HEADER]: id } : {};
+}
+
+/** Team-Bereich, nach dem sich Werbung richtet (wie TikTok/Instagram) */
+const AREA = 'social';
+
 /** Fehler, die als verständliche Meldung an die App gehen */
 class Failure extends Error {
   status: number;
   code: string;
   detail?: string;
-  constructor(status: number, code: string, detail?: string) {
+  /** Antwort der Datenbank (HTTP-Status, Fehlercode) – für fehlende Funktionen */
+  pg?: { status: number; code: string };
+  constructor(status: number, code: string, detail?: string, pg?: { status: number; code: string }) {
     super(code);
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.pg = pg;
   }
 }
+
+/** Kein Recht „Social Media: bearbeiten“ in dieser Firma */
+const roleForbidden = () => new Failure(403, 'role_forbidden');
+
+/**
+ * Schreibschutz der Datenbank (Trigger nexora_guard_write: „role_forbidden:<Bereich>“, Code PT403)?
+ * Nur das wird 403 role_forbidden. Andere Ablehnungen – Row Level Security (42501, z. B. Zeile einer
+ * anderen Firma) oder PT403 mit anderer Meldung – sind kein fehlendes Team-Recht und bleiben db_error.
+ */
+const roleDenied = (code: string, message: string) => message.startsWith('role_forbidden') || (code === 'PT403' && !message);
 
 /** Fehler von Google. reconnect = Zugang ungültig/entzogen → neu verbinden */
 export class GoogleError extends Error {
@@ -105,7 +146,8 @@ async function derive(secret: string, purpose: 'state' | 'tokens'): Promise<Cryp
     : crypto.subtle.deriveKey(params, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-type StatePayload = { u: string; n: string; t: number; r?: string };
+/** u = Nutzer, c = Firma (bei „Verbinden“ offen), n = Zufall, t = Zeit, r = Rückleitung */
+type StatePayload = { u: string; c: string; n: string; t: number; r?: string };
 
 export async function signState(payload: StatePayload, secret: string): Promise<string> {
   const body = b64u(enc.encode(JSON.stringify(payload)));
@@ -113,10 +155,15 @@ export async function signState(payload: StatePayload, secret: string): Promise<
   return `${body}.${b64u(new Uint8Array(sig))}`;
 }
 
-export async function readState(state: string, secret: string | undefined, now: number): Promise<StatePayload | null> {
+/** Signatur und Alter prüfen – ohne Firma (reicht für die Rückleitung zur App) */
+async function verifyState(
+  state: string,
+  secret: string | undefined,
+  now: number,
+): Promise<(Partial<StatePayload> & { u: string; t: number }) | null> {
   const [body, sig, extra] = state.split('.');
   if (!secret || !body || !sig || extra !== undefined) return null;
-  let payload: StatePayload;
+  let payload: Partial<StatePayload>;
   try {
     payload = JSON.parse(dec.decode(fromB64u(body)));
   } catch {
@@ -130,7 +177,14 @@ export async function readState(state: string, secret: string | undefined, now: 
     return null;
   }
   if (!valid || now - payload.t > STATE_MAX_AGE || payload.t > now + 60_000) return null;
-  return payload;
+  return payload as Partial<StatePayload> & { u: string; t: number };
+}
+
+/** Status zum Abschluss: gültig, nicht abgelaufen und mit Firma (ältere ohne Firma gelten als abgelaufen) */
+export async function readState(state: string, secret: string | undefined, now: number): Promise<StatePayload | null> {
+  const payload = await verifyState(state, secret, now);
+  if (!payload || typeof payload.c !== 'string' || !COMPANY_ID.test(payload.c)) return null;
+  return payload as StatePayload;
 }
 
 export type Tokens = { access_token: string; refresh_token: string; expires_at: number };
@@ -161,7 +215,8 @@ export async function openTokens(sealed: string | null, secret: string, aad: str
   }
 }
 
-const aadFor = (userId: string) => `${userId}:google_ads`;
+/** Zusatz zur Verschlüsselung: user_id der Zeile (= Firma; Hauptfirma = Nutzer-ID, daher wie bisher) */
+const aadFor = (companyId: string) => `${companyId}:google_ads`;
 
 // ---------------------------------------------------------------------------
 // Konfiguration
@@ -228,7 +283,13 @@ const dbl = (v: unknown): number => {
   const n = typeof v === 'string' ? Number(v) : typeof v === 'number' ? v : 0;
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
 };
-const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+/** Höchstens `max` UTF-16-Einheiten, aber nie ein halbes Emoji am Ende (das lehnen Datenbank/APIs ab) */
+const clipUnits = (s: string, max: number): string => {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, Math.max(0, max));
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+};
+const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? clipUnits(v.trim(), max) : null);
 const cid = (v: unknown): string | null => {
   const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.replace(/-/g, '').trim() : '';
   return /^\d{1,20}$/.test(s) ? s : null;
@@ -238,7 +299,8 @@ const cid = (v: unknown): string | null => {
 // Supabase: Nutzer + Datenbank (mit den Rechten des Nutzers)
 // ---------------------------------------------------------------------------
 type Db = (path: string, init?: { method?: string; body?: unknown; prefer?: string }) => Promise<unknown>;
-type User = { id: string; email: string | null; db: Db };
+/** db = mit der Firma aus der Anfrage; dbFor(firma) = mit genau dieser Firma (Abschluss der Anmeldung) */
+type User = { id: string; email: string | null; db: Db; dbFor: (company: string) => Db };
 
 async function currentUser(req: Request, deps: Deps): Promise<User | null> {
   const auth = req.headers.get('Authorization');
@@ -249,13 +311,14 @@ async function currentUser(req: Request, deps: Deps): Promise<User | null> {
   if (!res.ok) return null;
   const user = await res.json().catch(() => null);
   if (!user?.id) return null;
-  const db: Db = async (path, init = {}) => {
+  const withCompany = (company: Record<string, string>): Db => async (path, init = {}) => {
     const r = await deps.fetch(`${base}/rest/v1/${path}`, {
       method: init.method ?? 'GET',
       headers: {
         Authorization: auth,
         apikey,
         'Content-Type': 'application/json',
+        ...company,
         ...(init.prefer ? { Prefer: init.prefer } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -263,24 +326,90 @@ async function currentUser(req: Request, deps: Deps): Promise<User | null> {
     const raw = await r.text();
     if (!r.ok) {
       let code = '';
+      let message = '';
       try {
-        code = JSON.parse(raw)?.code ?? '';
+        const e = JSON.parse(raw);
+        code = typeof e?.code === 'string' ? e.code : '';
+        message = typeof e?.message === 'string' ? e.message : '';
       } catch {
         // keine JSON-Antwort
       }
       if (['PGRST205', '42P01', 'PGRST106'].includes(code)) throw new Failure(500, 'missing_tables');
-      throw new Failure(500, 'db_error', `${r.status} ${raw.slice(0, 200)}`);
+      // Schutz der Datenbank (nexora_guard_write): Recht im Team fehlt
+      if (roleDenied(code, message)) throw roleForbidden();
+      throw new Failure(500, 'db_error', `${r.status} ${raw.slice(0, 200)}`, { status: r.status, code });
     }
     return raw ? JSON.parse(raw) : null;
   };
-  return { id: user.id, email: typeof user.email === 'string' ? user.email : null, db };
+  return {
+    id: user.id,
+    email: typeof user.email === 'string' ? user.email : null,
+    db: withCompany(companyHeader(req)),
+    dbFor: (company) => withCompany(COMPANY_ID.test(company) ? { [COMPANY_HEADER]: company } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Firma und Recht im Team (Skripte 20261127090000_mehrere_firmen.sql, 20261128090000_teams.sql)
+// ---------------------------------------------------------------------------
+
+/** Die Tabellen einer Firma: db schickt genau diese Firma in der Kopfzeile mit */
+type Scope = { db: Db; company: string };
+
+const missingFunction = (e: unknown) => e instanceof Failure && (e.pg?.status === 404 || e.pg?.code === 'PGRST202');
+
+/**
+ * Für welche Firma? nexora_workspace() liest die Kopfzeile – ist sie leer, ungültig oder hat der
+ * Nutzer keinen Zugriff, nimmt sie still die Standard-Firma. Wer eine bestimmte Firma braucht,
+ * vergleicht deshalb das Ergebnis.
+ */
+async function workspaceOf(db: Db): Promise<string> {
+  let id: unknown;
+  try {
+    id = await db('rpc/nexora_workspace', { method: 'POST', body: {} });
+  } catch (e) {
+    if (e instanceof Failure && e.code === 'db_error') throw new Failure(502, 'workspace_error');
+    throw e;
+  }
+  if (typeof id !== 'string' || !COMPANY_ID.test(id)) throw new Failure(502, 'workspace_error');
+  return id.toLowerCase();
+}
+
+/** Recht „Social Media: bearbeiten“ in der Firma der Kopfzeile (Inhaber und Mitgründer immer) */
+async function mayWrite(db: Db): Promise<boolean> {
+  try {
+    return (await db('rpc/nexora_may', { method: 'POST', body: { p_area: AREA, p_level: 'write' } })) === true;
+  } catch (e) {
+    // Team-Skript fehlt (dann gibt es auch keine Rollen)
+    if (missingFunction(e)) return true;
+    if (e instanceof Failure && e.code === 'db_error') throw new Failure(502, 'role_check_error');
+    throw e;
+  }
+}
+
+/**
+ * Steckt dieselbe Google-Anmeldung womöglich noch in einer anderen Firma (Werbekonten überschneiden
+ * sich)? Dann den Zugang bei Google nicht zurückziehen – Google nimmt sonst den ganzen Zugang dieser
+ * Anmeldung weg, auch den der anderen Firma.
+ * Fehlt die Funktion (Skript 20261222090000 noch nicht eingespielt) oder klappt die Abfrage nicht: wie bisher.
+ */
+async function sharedElsewhere(db: Db, accountId: string): Promise<boolean> {
+  try {
+    return (await db('rpc/ads_account_shared', { method: 'POST', body: { p_account: accountId } })) === true;
+  } catch {
+    return false;
+  }
 }
 
 const ACCOUNT_COLUMNS =
   'id,provider,customer_id,login_customer_id,name,currency_code,time_zone,test_account,choices,status,last_error,last_synced_at,created_at,updated_at';
+/** nur innerhalb der Funktion: Firma (für die Verschlüsselung) und Zugangsdaten */
+const PRIVATE_COLUMNS = 'user_id,token_data';
 
 type AccountRow = {
   id: string;
+  /** Firma (public.companies.id) */
+  user_id: string;
   customer_id: string | null;
   login_customer_id: string | null;
   time_zone: string | null;
@@ -300,8 +429,10 @@ export function authorizeUrl(cfg: Config, state: string, env: Deps['env']): stri
     scope: SCOPE,
     // Refresh-Token, damit Lunaxora auch später abgleichen kann
     access_type: 'offline',
-    // jedes Mal fragen – sonst gibt Google beim zweiten Verbinden keinen neuen Refresh-Token
-    prompt: 'consent',
+    // select_account: Google zeigt jedes Mal die Kontoauswahl (jede Firma ihr eigenes Konto,
+    // „Anderes Konto verwenden“ inklusive). consent: jedes Mal fragen – sonst gibt Google beim
+    // zweiten Verbinden keinen neuen Refresh-Token. Nie login_hint/hd mitschicken (unterdrückt die Auswahl).
+    prompt: 'select_account consent',
     include_granted_scopes: 'true',
     state,
   });
@@ -330,7 +461,7 @@ async function tokenRequest(deps: Deps, params: Record<string, string>): Promise
       reconnect,
       reconnect
         ? 'Der Google-Zugang ist abgelaufen oder wurde entzogen. Bitte verbinde Google Ads neu.'
-        : `Google: ${String(body.error_description ?? error)}`.slice(0, 300),
+        : clipUnits(`Google: ${String(body.error_description ?? error)}`, 300),
       error,
     );
   }
@@ -406,7 +537,7 @@ export function adsError(status: number, body: Record<string, unknown>): GoogleE
     return say(true, 'Der Google-Zugang ist abgelaufen oder wurde entzogen. Bitte verbinde Google Ads neu.');
   if (status === 429 || error.status === 'RESOURCE_EXHAUSTED')
     return say(false, 'Google meldet gerade zu viele Abrufe. Versuch es in ein paar Minuten noch einmal.');
-  return say(false, `Google Ads: ${message || status}`.slice(0, 300));
+  return say(false, clipUnits(`Google Ads: ${message || status}`, 300));
 }
 
 type Ads = {
@@ -581,8 +712,8 @@ export function toRows(campaignResults: Record<string, unknown>[], statResults: 
 // ---------------------------------------------------------------------------
 // Ablauf
 // ---------------------------------------------------------------------------
-const patchAccount = async (user: User, id: string, patch: Record<string, unknown>) => {
-  const rows = (await user.db(`ads_accounts?id=eq.${id}&select=${ACCOUNT_COLUMNS}`, {
+const patchAccount = async (scope: Scope, id: string, patch: Record<string, unknown>) => {
+  const rows = (await scope.db(`ads_accounts?id=eq.${id}&user_id=eq.${scope.company}&select=${ACCOUNT_COLUMNS}`, {
     method: 'PATCH',
     body: patch,
     prefer: 'return=representation',
@@ -591,9 +722,9 @@ const patchAccount = async (user: User, id: string, patch: Record<string, unknow
   return rows?.[0] ? withoutTokens(rows[0] as AccountRow) : null;
 };
 
-async function insertChunks(user: User, table: string, rows: Record<string, unknown>[]) {
+async function insertChunks(scope: Scope, table: string, rows: Record<string, unknown>[]) {
   for (let i = 0; i < rows.length; i += 1000) {
-    await user.db(table, { method: 'POST', body: rows.slice(i, i + 1000), prefer: 'return=minimal' });
+    await scope.db(table, { method: 'POST', body: rows.slice(i, i + 1000), prefer: 'return=minimal' });
   }
 }
 
@@ -601,22 +732,22 @@ async function insertChunks(user: User, table: string, rows: Record<string, unkn
 async function syncAccount(
   deps: Deps,
   cfg: Config,
-  user: User,
+  scope: Scope,
   account: AccountRow,
   now: number,
   given?: Tokens,
 ): Promise<{ account: Record<string, unknown> | null; campaigns: number; days: number; error?: string }> {
   const fail = async (reconnect: boolean, message: string) => ({
-    account: await patchAccount(user, account.id, {
+    account: await patchAccount(scope, account.id, {
       status: reconnect ? 'reconnect' : account.status === 'choose' ? 'choose' : 'ok',
-      last_error: message.slice(0, 500),
+      last_error: clipUnits(message, 500),
     }),
     campaigns: 0,
     days: 0,
     error: message,
   });
 
-  const stored = given ?? (await openTokens(account.token_data, cfg.secret, aadFor(user.id)));
+  const stored = given ?? (await openTokens(account.token_data, cfg.secret, aadFor(account.user_id)));
   if (!stored) return fail(true, 'Der Zugang ist nicht mehr gültig. Bitte verbinde Google Ads neu.');
   if (!account.customer_id || account.status === 'choose') return { account: null, campaigns: 0, days: 0 };
   const customerId = account.customer_id;
@@ -632,23 +763,24 @@ async function syncAccount(
     const { campaigns, stats } = toRows(campaignResults, statResults);
 
     // Kampagnen: aktueller Stand ersetzt den alten
-    await user.db(`ads_campaigns?account_id=eq.${account.id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    await scope.db(`ads_campaigns?account_id=eq.${account.id}`, { method: 'DELETE', prefer: 'return=minimal' });
     const syncedAt = new Date(now).toISOString();
+    // Firma ausdrücklich mitschicken (wie beim Konto) – nicht dem Standardwert der Spalte überlassen
     await insertChunks(
-      user,
+      scope,
       'ads_campaigns',
-      campaigns.map((c) => ({ ...c, account_id: account.id, synced_at: syncedAt })),
+      campaigns.map((c) => ({ ...c, user_id: account.user_id, account_id: account.id, synced_at: syncedAt })),
     );
     // Zahlen: den ganzen Zeitraum neu schreiben (Google korrigiert Conversions nachträglich)
-    await user.db(`ads_campaign_stats?account_id=eq.${account.id}&day=gte.${from}`, { method: 'DELETE', prefer: 'return=minimal' });
+    await scope.db(`ads_campaign_stats?account_id=eq.${account.id}&day=gte.${from}`, { method: 'DELETE', prefer: 'return=minimal' });
     await insertChunks(
-      user,
+      scope,
       'ads_campaign_stats',
-      stats.map((s) => ({ ...s, account_id: account.id })),
+      stats.map((s) => ({ ...s, user_id: account.user_id, account_id: account.id })),
     );
 
-    const saved = await patchAccount(user, account.id, {
-      ...(refreshed || given ? { token_data: await sealTokens(tokens, cfg.secret, aadFor(user.id)) } : {}),
+    const saved = await patchAccount(scope, account.id, {
+      ...(refreshed || given ? { token_data: await sealTokens(tokens, cfg.secret, aadFor(account.user_id)) } : {}),
       status: 'ok',
       last_error: null,
       last_synced_at: syncedAt,
@@ -661,17 +793,17 @@ async function syncAccount(
 }
 
 /** Gewähltes Werbekonto übernehmen: Name, Währung und Zeitzone bei Google nachlesen */
-async function chooseAccount(deps: Deps, cfg: Config, user: User, account: AccountRow, choice: Choice, now: number, given?: Tokens) {
-  const stored = given ?? (await openTokens(account.token_data, cfg.secret, aadFor(user.id)));
+async function chooseAccount(deps: Deps, cfg: Config, scope: Scope, account: AccountRow, choice: Choice, now: number, given?: Tokens) {
+  const stored = given ?? (await openTokens(account.token_data, cfg.secret, aadFor(account.user_id)));
   if (!stored) throw new GoogleError(true, 'Der Zugang ist nicht mehr gültig. Bitte verbinde Google Ads neu.');
   const { tokens, refreshed } = await freshTokens(deps, cfg, stored, now);
   const info = readCustomer((await adsClient(deps, cfg, tokens.access_token).search(choice.id, choice.login, CUSTOMER_QUERY))[0]);
   if (account.customer_id && account.customer_id !== choice.id) {
     // anderes Konto: alte Kampagnen und Zahlen weg
-    await user.db(`ads_campaign_stats?account_id=eq.${account.id}`, { method: 'DELETE', prefer: 'return=minimal' });
-    await user.db(`ads_campaigns?account_id=eq.${account.id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    await scope.db(`ads_campaign_stats?account_id=eq.${account.id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    await scope.db(`ads_campaigns?account_id=eq.${account.id}`, { method: 'DELETE', prefer: 'return=minimal' });
   }
-  const saved = await patchAccount(user, account.id, {
+  const saved = await patchAccount(scope, account.id, {
     customer_id: choice.id,
     login_customer_id: choice.login,
     name: info?.name ?? choice.name,
@@ -680,7 +812,7 @@ async function chooseAccount(deps: Deps, cfg: Config, user: User, account: Accou
     test_account: info?.test ?? !!choice.test,
     status: 'ok',
     last_error: null,
-    ...(refreshed || given ? { token_data: await sealTokens(tokens, cfg.secret, aadFor(user.id)) } : {}),
+    ...(refreshed || given ? { token_data: await sealTokens(tokens, cfg.secret, aadFor(account.user_id)) } : {}),
   });
   return {
     row: {
@@ -701,15 +833,16 @@ function withoutTokens(account: AccountRow): Record<string, unknown> {
   return visible;
 }
 
-/** Zugang bei Google zurückziehen (best effort) */
-async function revokeToken(deps: Deps, token: string): Promise<void> {
-  await deps
+/** Zugang bei Google zurückziehen (best effort). true nur, wenn Google es bestätigt hat (2xx) – nie ein Abbruch */
+async function revokeToken(deps: Deps, token: string): Promise<boolean> {
+  const res = await deps
     .fetch(GOOGLE_REVOKE, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token }),
     })
     .catch(() => null);
+  return !!res?.ok;
 }
 
 const readChoices = (raw: unknown): Choice[] =>
@@ -725,7 +858,8 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
     const url = new URL(req.url);
     if (!url.pathname.replace(/\/+$/, '').endsWith('/callback')) return text(404, 'Nicht gefunden');
     const state = url.searchParams.get('state') ?? '';
-    const payload = state ? await readState(state, cfg?.secret, now) : null;
+    // auch ältere Anmeldungen (ohne Firma) zurück zur App – dort meldet der Abschluss „abgelaufen“
+    const payload = state ? await verifyState(state, cfg?.secret, now) : null;
     if (payload?.r && allowedReturn(payload.r, deps.env)) {
       const back = new URL(payload.r);
       for (const key of ['code', 'state', 'error', 'error_description']) {
@@ -749,27 +883,63 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   }
   if (!body || typeof body !== 'object') return json(400, { error: 'invalid_body' });
 
-  const loadAccount = async (): Promise<AccountRow | null> => {
-    const rows = (await user.db(`ads_accounts?provider=eq.google_ads&select=${ACCOUNT_COLUMNS},token_data`)) as AccountRow[];
+  /** Google-Ads-Verbindung der Firma (mit Zugangsdaten – verlassen die Funktion nie) */
+  const loadAccount = async (scope: Scope): Promise<AccountRow | null> => {
+    const rows = (await scope.db(
+      `ads_accounts?provider=eq.google_ads&user_id=eq.${scope.company}&select=${ACCOUNT_COLUMNS},${PRIVATE_COLUMNS}`,
+    )) as AccountRow[];
     return rows?.[0] ?? null;
+  };
+
+  /** Firma aus der Kopfzeile der App (leer = Standard-Firma) */
+  const wanted = companyHeader(req)[COMPANY_HEADER]?.toLowerCase();
+
+  /**
+   * Offene Firma der App – und dort das Recht „Social Media: bearbeiten“ (vor Google und vor den Tabellen).
+   * Kein Zugriff mehr auf die Firma der Kopfzeile: ablehnen, statt still in der Standard-Firma zu arbeiten.
+   */
+  const manage = async (): Promise<Scope> => {
+    const company = await workspaceOf(user.db);
+    if (wanted && wanted !== company) throw new Failure(403, 'company_forbidden');
+    if (!(await mayWrite(user.db))) throw roleForbidden();
+    return { db: user.db, company };
   };
 
   try {
     switch (body.action) {
-      case 'status':
+      case 'status': {
+        // Firma und Recht sind nur ein Hinweis für die App – klappt die Abfrage nicht, bleibt der Rest nutzbar.
+        // Klappt nur die Rechte-Abfrage nicht: canManage weglassen (unbekannt) statt false – sonst sähe
+        // sogar der Inhaber „nur ansehen“. Prüfen muss die Funktion beim Verwalten ohnehin selbst.
+        const [company, may] = await Promise.all([
+          workspaceOf(user.db).catch(() => null),
+          mayWrite(user.db).catch(() => null),
+        ]);
         return json(200, {
           configured: !!cfg,
           available: !!cfg && mayConnect(cfg, user.email),
           redirect_uri: redirectUri(deps.env),
+          // verwalten nur in genau der Firma, die die App offen hat
+          canManage: may === null ? undefined : may && !!company && (!wanted || wanted === company),
+          company,
         });
+      }
 
       case 'start': {
         if (!cfg) return json(400, { error: 'not_configured' });
+        const scope = await manage();
         if (!mayConnect(cfg, user.email)) return json(403, { error: 'not_available' });
         const returnTo = typeof body.return_to === 'string' ? body.return_to : undefined;
         if (returnTo && !allowedReturn(returnTo, deps.env)) return json(400, { error: 'return_not_allowed' });
+        // die Firma kommt in den signierten Status: Der Abschluss landet genau dort
         const state = await signState(
-          { u: user.id, n: b64u(crypto.getRandomValues(new Uint8Array(12))), t: now, ...(returnTo ? { r: returnTo } : {}) },
+          {
+            u: user.id,
+            c: scope.company,
+            n: b64u(crypto.getRandomValues(new Uint8Array(12))),
+            t: now,
+            ...(returnTo ? { r: returnTo } : {}),
+          },
           cfg.secret,
         );
         return json(200, { url: authorizeUrl(cfg, state, deps.env), state, redirect_uri: redirectUri(deps.env) });
@@ -781,6 +951,13 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
         const payload = typeof body.state === 'string' ? await readState(body.state, cfg.secret, now) : null;
         if (!code || !payload || payload.u !== user.id) return json(400, { error: 'invalid_state' });
 
+        // Firma aus dem Status, nicht aus der Kopfzeile (in der App kann inzwischen eine andere Firma offen sein).
+        // nexora_workspace() nimmt ohne Zugriff still eine andere Firma – deshalb vergleichen.
+        const company = payload.c.toLowerCase();
+        const scope: Scope = { db: user.dbFor(company), company };
+        if ((await workspaceOf(scope.db)) !== company) return json(403, { error: 'company_forbidden' });
+        if (!(await mayWrite(scope.db))) throw roleForbidden();
+
         let tokens: Tokens;
         try {
           tokens = await exchangeCode(deps, cfg, code, now);
@@ -788,73 +965,79 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
           if (e instanceof GoogleError) return json(502, { error: 'google_error', detail: e.message });
           throw e;
         }
-        const revoke = () => revokeToken(deps, tokens.refresh_token);
         let found: { choices: Choice[]; problem?: GoogleError };
         try {
           found = await listChoices(adsClient(deps, cfg, tokens.access_token));
         } catch (e) {
           if (!(e instanceof GoogleError)) throw e;
-          // Zugang gleich wieder zurückgeben – ohne Werbekonto nützt er nichts
-          await revoke();
+          // Zugang sonst NICHT bei Google zurückziehen: Das nähme den ganzen Zugang dieser Google-Anmeldung
+          // weg – auch in einer anderen Firma, in der sie verbunden ist (oft war Google nur kurz gestört).
+          // Der neue Token wird nicht gespeichert. Nur wenn Google klar sagt „kein Google-Ads-Nutzer“, nützt
+          // die Anmeldung auch keiner anderen Firma – dann geht der Zugang zurück.
+          if (e.code === 'NOT_ADS_USER') await revokeToken(deps, tokens.refresh_token);
           return json(502, { error: 'google_error', detail: e.message });
         }
         if (!found.choices.length) {
-          await revoke();
+          // Google sagt klar: kein aktives Werbekonto mit dieser Anmeldung – dann nützt sie auch keiner
+          // anderen Firma, und der Zugang geht zurück. Gab es dabei Fehler (womöglich nur kurz): behalten.
+          if (!found.problem) await revokeToken(deps, tokens.refresh_token);
           return json(502, {
             error: 'google_error',
             detail: found.problem?.message ?? 'Mit diesem Google-Konto ist kein aktives Google-Ads-Konto verbunden.',
           });
         }
 
-        const previous = await loadAccount();
+        const previous = await loadAccount(scope);
         // nur leere Spalten mitschicken, die es noch nicht gibt – ein schon gewähltes Konto bleibt stehen
-        const rows = (await user.db(`ads_accounts?on_conflict=user_id,provider&select=${ACCOUNT_COLUMNS},token_data`, {
+        const rows = (await scope.db(`ads_accounts?on_conflict=user_id,provider&select=${ACCOUNT_COLUMNS},${PRIVATE_COLUMNS}`, {
           method: 'POST',
           body: {
+            user_id: company,
             provider: 'google_ads',
             choices: found.choices,
-            token_data: await sealTokens(tokens, cfg.secret, aadFor(user.id)),
+            token_data: await sealTokens(tokens, cfg.secret, aadFor(company)),
             status: 'choose',
             last_error: null,
           },
           prefer: 'resolution=merge-duplicates,return=representation',
         })) as AccountRow[];
         const account = rows?.[0];
-        if (!account) return json(500, { error: 'db_error', detail: 'Konto nicht gespeichert' });
+        if (!account || account.user_id !== company) return json(500, { error: 'db_error', detail: 'Konto nicht gespeichert' });
 
         // nur ein Werbekonto – oder das bisher gewählte ist wieder dabei: gleich auswählen und abgleichen
         const pick =
           found.choices.length === 1 ? found.choices[0] : found.choices.find((c) => c.id === previous?.customer_id);
         if (pick) {
           try {
-            const chosen = await chooseAccount(deps, cfg, user, account, pick, now, tokens);
-            const synced = await syncAccount(deps, cfg, user, chosen.row, now, chosen.tokens);
-            return json(200, { account: synced.account ?? chosen.saved, campaigns: synced.campaigns, warning: synced.error });
+            const chosen = await chooseAccount(deps, cfg, scope, account, pick, now, tokens);
+            const synced = await syncAccount(deps, cfg, scope, chosen.row, now, chosen.tokens);
+            return json(200, { account: synced.account ?? chosen.saved, campaigns: synced.campaigns, warning: synced.error, company });
           } catch (e) {
             if (!(e instanceof GoogleError)) throw e;
-            const saved = await patchAccount(user, account.id, { last_error: e.message.slice(0, 500) });
-            return json(200, { account: saved, warning: e.message });
+            const saved = await patchAccount(scope, account.id, { last_error: clipUnits(e.message, 500) });
+            return json(200, { account: saved, warning: e.message, company });
           }
         }
-        return json(200, { account: withoutTokens(account), choose: true });
+        return json(200, { account: withoutTokens(account), choose: true, company });
       }
 
       case 'choose': {
         if (!cfg) return json(400, { error: 'not_configured' });
-        const account = await loadAccount();
+        const scope = await manage();
+        const account = await loadAccount(scope);
         if (!account) return json(404, { error: 'not_connected' });
         const id = cid(body.customer_id);
         const choice = readChoices(account.choices).find((c) => c.id === id);
         if (!choice) return json(400, { error: 'unknown_customer' });
         try {
-          const chosen = await chooseAccount(deps, cfg, user, account, choice, now);
-          const synced = await syncAccount(deps, cfg, user, chosen.row, now, chosen.tokens);
+          const chosen = await chooseAccount(deps, cfg, scope, account, choice, now);
+          const synced = await syncAccount(deps, cfg, scope, chosen.row, now, chosen.tokens);
           return json(200, { account: synced.account ?? chosen.saved, campaigns: synced.campaigns, warning: synced.error });
         } catch (e) {
           if (!(e instanceof GoogleError)) throw e;
-          const saved = await patchAccount(user, account.id, {
+          const saved = await patchAccount(scope, account.id, {
             ...(e.reconnect ? { status: 'reconnect' } : {}),
-            last_error: e.message.slice(0, 500),
+            last_error: clipUnits(e.message, 500),
           });
           return json(200, { account: saved, warning: e.message });
         }
@@ -862,28 +1045,43 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
 
       case 'sync': {
         if (!cfg) return json(400, { error: 'not_configured' });
-        const account = await loadAccount();
+        const scope = await manage();
+        const account = await loadAccount(scope);
         if (!account) return json(200, { account: null });
-        const r = await syncAccount(deps, cfg, user, account, now);
+        const r = await syncAccount(deps, cfg, scope, account, now);
         return json(200, { account: r.account, campaigns: r.campaigns, days: r.days, error: r.error });
       }
 
       case 'disconnect': {
-        const account = await loadAccount();
-        // Zugang auch bei Google zurückziehen (best effort)
-        if (account && cfg) {
-          const tokens = await openTokens(account.token_data, cfg.secret, aadFor(user.id));
-          if (tokens) await revokeToken(deps, tokens.refresh_token);
+        const scope = await manage();
+        const account = await loadAccount(scope);
+        // revoked: true nur, wenn Google das Zurückziehen bestätigt hat. false = übersprungen (nichts verbunden,
+        // dieselbe Google-Anmeldung womöglich noch in einer anderen Firma, Zugang nicht lesbar) oder Google hat
+        // abgelehnt – dann sagt die App nicht „bei Google zurückgezogen“.
+        let revoked = false;
+        // Zugang auch bei Google zurückziehen (best effort) – nicht, wenn dieselbe Google-Anmeldung womöglich
+        // noch in einer anderen Firma steckt (Google nähme sonst auch dort den Zugang weg)
+        if (account && cfg && !(await sharedElsewhere(scope.db, account.id))) {
+          const tokens = await openTokens(account.token_data, cfg.secret, aadFor(account.user_id));
+          if (tokens) revoked = await revokeToken(deps, tokens.refresh_token);
         }
-        await user.db('ads_accounts?provider=eq.google_ads', { method: 'DELETE', prefer: 'return=minimal' });
-        return json(200, { ok: true });
+        // nur die Verbindung dieser Firma
+        await scope.db(`ads_accounts?provider=eq.google_ads&user_id=eq.${scope.company}`, {
+          method: 'DELETE',
+          prefer: 'return=minimal',
+        });
+        return json(200, { ok: true, revoked });
       }
 
       default:
         return json(400, { error: 'unknown_action' });
     }
   } catch (e) {
-    if (e instanceof Failure) return json(e.status, { error: e.code, detail: e.detail });
+    if (e instanceof Failure) {
+      // area: wie bei der Server-Funktion "mail" – die App nennt damit den Bereich („Social Media“)
+      if (e.code === 'role_forbidden') return json(403, { error: 'role_forbidden', area: AREA });
+      return json(e.status, { error: e.code, detail: e.detail });
+    }
     console.error('ads', e);
     return json(500, { error: 'unexpected', detail: String((e as Error)?.message ?? e).slice(0, 200) });
   }

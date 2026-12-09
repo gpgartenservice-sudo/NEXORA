@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { rgbaOf } from '@/constants/accent';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
 import { useHover } from '@/hooks/use-hover';
+import { firstChar } from '@/lib/text';
 
 import { ROLE_LABEL } from './roles';
 import { chatTime, directKey, directPartner, type ChatKey, type ChatSummary } from './staff-logic';
@@ -16,7 +17,8 @@ import { useAccess, useTeam } from './team-provider';
 /** Anfangsbuchstaben für den Kreis („Pascal Pape“ → „PP“) */
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  // ganze Zeichen (ein Emoji am Anfang bleibt ganz)
+  return ((firstChar(parts[0] ?? '') || '?') + (parts.length > 1 ? firstChar(parts[parts.length - 1]) : '')).toUpperCase();
 }
 
 /** Grün = hat die App gerade offen */

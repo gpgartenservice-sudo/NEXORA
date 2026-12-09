@@ -21,6 +21,7 @@ import { autoplayAllowed, speak, speechSupported, type Speech } from '@/features
 import { formatEuro } from '@/features/crm/order-logic';
 import { SIDEBAR_BREAKPOINT } from '@/features/navigation/nav-items';
 import { playSound } from '@/features/sound/ui-sound';
+import { clipUnits } from '@/lib/text';
 
 import { setMoneyShowRunning } from './money';
 
@@ -271,7 +272,7 @@ function IncomeShow({ amount, onDone }: { amount: number; onDone: () => void }) 
           style={[styles.lunaPress, { alignItems: wide ? 'flex-end' : 'center' }]}>
           <Animated.View style={[styles.bubble, wide && styles.bubbleWide, bubbleStyle]}>
             <Text style={[styles.text, styles.ghost]}>{line.text}</Text>
-            <Text style={[styles.text, styles.typed]}>{line.text.slice(0, typed)}</Text>
+            <Text style={[styles.text, styles.typed]}>{clipUnits(line.text, typed)}</Text>
             <View style={[styles.tail, wide ? styles.tailRight : styles.tailCenter]} />
           </Animated.View>
           <View style={wide ? styles.avatarRight : undefined}>

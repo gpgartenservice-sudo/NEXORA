@@ -23,16 +23,20 @@ import { Notice } from '@/components/ui/notice';
 import { Segmented } from '@/components/ui/segmented';
 import { Colors, Radius, Spacing, accentAlpha } from '@/constants/theme';
 import { GlassBackdrop, glassSurface } from '@/components/ui/glass';
+import { useCompanyName } from '@/features/companies/company-provider';
 import { usePlan, useProGate } from '@/features/plan/plan-provider';
 import { useHover } from '@/hooks/use-hover';
 import { toDate } from '@/lib/dates';
 
 import {
+  accountsIntro,
   CONNECTED_PLATFORMS,
   connectedLabel,
   followerGrowth,
   followerSeries,
   suggestPost,
+  SOCIAL_READ_ONLY,
+  switchAccountHint,
   syncAge,
   type ConnectedPlatform,
   type SocialAccount,
@@ -40,7 +44,7 @@ import {
 } from './connect-logic';
 import { useSocialConnect } from './connect-provider';
 import { FollowerSparkline } from './follower-sparkline';
-import { connectSupported } from './oauth';
+import { connectSupported, sharedBrowserLogin } from './oauth';
 import { compactNumber } from './social-logic';
 import { useSocial, type SocialPost } from './social-provider';
 import { ProBadge } from '@/components/ui/pro-badge';
@@ -59,21 +63,25 @@ const shortDate = (iso: string | null) =>
 const dayLabel = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-/** Konten: TikTok & Instagram verbinden, Follower-Verlauf, Videos den Ideen zuordnen. */
+/**
+ * Konten: TikTok & Instagram verbinden, Follower-Verlauf, Videos den Ideen zuordnen.
+ * Die Konten gehören der offenen Firma; ohne Team-Recht „Social Media bearbeiten“ nur ansehen.
+ */
 export function AccountsView() {
   const c = useSocialConnect();
-  const { loadSetup, setup, setupError } = c;
+  const { loadSetup, setup, setupError, canManage } = c;
+  const companyName = useCompanyName();
   const [now] = useState(() => Date.now());
 
+  // Einrichtungs-Hinweise (Geheimnisse in Supabase) brauchen nur die, die verbinden dürfen
   useEffect(() => {
-    if (!setup && !setupError) void loadSetup();
-  }, [setup, setupError, loadSetup]);
+    if (canManage && !setup && !setupError) void loadSetup();
+  }, [canManage, setup, setupError, loadSetup]);
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.intro}>
-        Verbinde TikTok – Follower, Aufrufe und Likes kommen dann automatisch. Lunaxora liest nur und postet nichts. Instagram folgt.
-      </Text>
+      <Text style={styles.intro}>{accountsIntro(companyName, canManage)}</Text>
+      {!canManage && <Notice tone="info">{SOCIAL_READ_ONLY}</Notice>}
 
       {c.message && (
         <Notice
@@ -135,6 +143,7 @@ function AccountCard({
   const gate = useProGate();
   const ready = c.setup ? c.setup[platform] : null;
   const supported = connectSupported();
+  const switchHint = switchAccountHint(platform, sharedBrowserLogin());
 
   if (!account && NEXT_UPDATE.includes(platform)) {
     return (
@@ -166,7 +175,8 @@ function AccountCard({
           </View>
         </View>
         <Text style={styles.about}>{ABOUT[platform]}</Text>
-        {ready === false && (
+        {/* ohne Bearbeiten-Recht: kein Verbinden (der Hinweis dazu steht oben) */}
+        {c.canManage && ready === false && (
           <Text style={styles.hint}>
             Noch nicht eingerichtet: In Supabase fehlen die Geheimnisse{' '}
             {platform === 'tiktok'
@@ -175,15 +185,18 @@ function AccountCard({
             . Anleitung: supabase/README.md.
           </Text>
         )}
-        {!supported && (
+        {c.canManage && !supported && (
           <Text style={styles.hint}>Verbinden geht in der Mac-App und in der App auf deinem iPhone oder Android-Handy.</Text>
         )}
-        <Button
-          label={`Mit ${name} verbinden`}
-          onPress={() => gate('social_connect') && void c.connect(platform)}
-          loading={busyHere === 'connect'}
-          disabled={!supported || ready === false || c.tablesMissing || (!!c.busy && busyHere !== 'connect')}
-        />
+        {c.canManage && (
+          <Button
+            label={`Mit ${name} verbinden`}
+            onPress={() => gate('social_connect') && void c.connect(platform)}
+            loading={busyHere === 'connect'}
+            disabled={!supported || ready === false || c.tablesMissing || (!!c.busy && busyHere !== 'connect')}
+          />
+        )}
+        {c.canManage && supported && switchHint && <Text style={styles.hint}>{switchHint}</Text>}
       </Card>
     );
   }
@@ -257,7 +270,10 @@ function AccountCard({
 
       {account.status === 'reconnect' ? (
         <Text style={styles.errorText}>
-          {account.last_error ?? 'Der Zugang ist abgelaufen. Bitte verbinde das Konto neu.'}
+          {account.last_error ??
+            (c.canManage
+              ? 'Der Zugang ist abgelaufen. Bitte verbinde das Konto neu.'
+              : 'Der Zugang ist abgelaufen. Neu verbinden kann, wer bei Social Media „bearbeiten“ hat.')}
         </Text>
       ) : (
         !!account.last_error && <Text style={styles.errorText}>Letzter Abgleich: {account.last_error}</Text>
@@ -265,7 +281,7 @@ function AccountCard({
 
       <Text style={styles.syncAge}>Aktualisiert {syncAge(account.last_synced_at, now)}</Text>
 
-      {confirm ? (
+      {!c.canManage ? null : confirm ? (
         <View style={styles.confirm}>
           <Text style={styles.confirmText}>
             {name} trennen? Deine Posts und ihre Zahlen bleiben, der Verlauf und die Videoliste werden entfernt.
@@ -338,7 +354,8 @@ export function ImportAllButton({ compact }: { compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const open = c.videos.filter((v) => !v.post_id).length;
-  if (!open && !result) return null;
+  // Übernehmen legt Posts an – nur mit Bearbeiten-Recht
+  if (!c.canManage || (!open && !result)) return null;
   const run = async () => {
     if (!gate('social_import')) return;
     setBusy(true);
@@ -386,15 +403,17 @@ function VideoList() {
             Zugeordnete Videos geben ihre Zahlen an die Idee weiter.
           </Text>
         </View>
-        <Pressable
-          onPress={() => void c.sync()}
-          disabled={!!c.busy}
-          accessibilityRole="button"
-          accessibilityLabel="Alle Konten aktualisieren"
-          style={[styles.refresh, !!c.busy && styles.disabled]}>
-          <RefreshCw size={15} color={Colors.text} strokeWidth={2} />
-          <Text style={styles.refreshText}>{c.busy?.action === 'sync' ? 'Aktualisiere …' : 'Alle aktualisieren'}</Text>
-        </Pressable>
+        {c.canManage && (
+          <Pressable
+            onPress={() => void c.sync()}
+            disabled={!!c.busy}
+            accessibilityRole="button"
+            accessibilityLabel="Alle Konten aktualisieren"
+            style={[styles.refresh, !!c.busy && styles.disabled]}>
+            <RefreshCw size={15} color={Colors.text} strokeWidth={2} />
+            <Text style={styles.refreshText}>{c.busy?.action === 'sync' ? 'Aktualisiere …' : 'Alle aktualisieren'}</Text>
+          </Pressable>
+        )}
       </View>
       <ImportAllButton />
       <View style={styles.filter}>
@@ -493,12 +512,15 @@ function VideoRow({ video, posts }: { video: SocialVideo; posts: SocialPost[] })
           <Metric icon={Bookmark} value={video.saves} label="Gespeichert" />
         </View>
 
+        {/* Zuordnen, Lösen, Übernehmen nur mit Bearbeiten-Recht – die Idee ansehen dürfen alle */}
         {linked ? (
           <View style={styles.linkRow}>
             <Chip label={`Idee: ${linked.title}`} tone="accent" onPress={() => router.push(`/social/${linked.id}`)} />
-            <SmallLink label="Lösen" onPress={() => void run(() => c.linkVideo(video.id, null))} disabled={working} />
+            {c.canManage && (
+              <SmallLink label="Lösen" onPress={() => void run(() => c.linkVideo(video.id, null))} disabled={working} />
+            )}
           </View>
-        ) : (
+        ) : c.canManage ? (
           <View style={styles.linkRow}>
             {suggestion && !picking && (
               <Chip
@@ -519,8 +541,8 @@ function VideoRow({ video, posts }: { video: SocialVideo; posts: SocialPost[] })
               <SmallLink label="Andere Idee wählen" onPress={() => setPicking(true)} disabled={working} />
             )}
           </View>
-        )}
-        {picking && (
+        ) : null}
+        {c.canManage && picking && (
           <View style={styles.picker}>
             <Text style={styles.pickerTitle}>
               Welcher Idee gehört das {video.platform === 'tiktok' ? 'Video' : 'Beitrag'}?

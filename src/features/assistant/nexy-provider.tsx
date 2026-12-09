@@ -346,8 +346,8 @@ export function NexyProvider({ children }: { children: ReactNode }) {
               7,
             )?.delta ?? null,
         })),
-        // nur für Inhaber und Mitgründer (wie der Bereich Werbung)
-        ads: access.employer
+        // Werbung folgt dem Recht „Social Media“ (wie der Bereich Werbung)
+        ads: access.can('social')
           ? adsDigest(ads.account, ads.campaigns, ads.stats, todayIn(ads.account?.time_zone))
           : null,
       });

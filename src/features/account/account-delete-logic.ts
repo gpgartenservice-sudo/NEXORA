@@ -74,7 +74,9 @@ export function deletedItems(info: Pick<DeletionInfo, 'companies'> | null): stri
     `${firms} mit Kunden, Aufträgen, Angeboten, Rechnungen, Finanzen, Belegen, Terminen, Lager, To-dos und Social-Beiträgen.`,
     'Dein Profil, deine Anmeldung, Geräte, Push-Mitteilungen und der Kalender-Link.',
     'Deine Nachrichten im Tester-Chat, falls du dort geschrieben hast.',
-    'Verbindungen zu TikTok, Instagram und Google Ads.',
+    // Verbindungen gehören der Firma (Skript 20261222090000_konten_pro_firma.sql): gelöscht werden die
+    // deiner eigenen Firmen – was du in der Firma eines Teams verbunden hast, bleibt dort (siehe Hinweis)
+    'Die Verbindungen deiner Firmen zu TikTok, Instagram und Google Ads.',
   ];
 }
 
@@ -128,7 +130,9 @@ export function deletionNotes(info: DeletionInfo | null, now = Date.now()): Dele
       key: 'member',
       tone: 'info',
       title: info.memberships.length === 1 ? `Du verlässt das Team von ${names}` : `Du verlässt die Teams von ${names}`,
-      text: 'Die Firma bleibt bestehen. Was du dort eingetragen hast – Stunden, Abwesenheiten, Einsätze und Chat-Nachrichten – bleibt bei der Firma, weil sie es z. B. für die Lohnabrechnung braucht. Fragen dazu klärst du mit der Firma.',
+      text:
+        'Die Firma bleibt bestehen. Was du dort eingetragen hast – Stunden, Abwesenheiten, Einsätze und Chat-Nachrichten – bleibt bei der Firma, weil sie es z. B. für die Lohnabrechnung braucht. Fragen dazu klärst du mit der Firma.\n\n' +
+        'Hast du dort TikTok, Instagram oder Google Ads verbunden, bleibt auch diese Verbindung bei der Firma – trennen kann sie die Firma unter Social Media bzw. Werbung. Den Zugriff auf dein eigenes TikTok- oder Google-Konto kannst du auch selbst entziehen: in den Einstellungen bei TikTok bzw. in deinem Google-Konto.',
     });
   }
   return notes;

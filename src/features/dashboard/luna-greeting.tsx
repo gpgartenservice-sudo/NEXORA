@@ -21,6 +21,7 @@ import { useGuide } from '@/features/assistant/nexy-guide';
 import { autoplayAllowed, speak, speechSupported, type Speech } from '@/features/assistant/voice';
 import { useTutorial } from '@/features/tutorial/tutorial-provider';
 import { useProfile } from '@/providers/profile-provider';
+import { clipUnits } from '@/lib/text';
 
 import { lunaQuip } from './content';
 import { useCelebration, useMoneyShowRunning } from './money';
@@ -273,7 +274,7 @@ export function LunaGreetingView({
     transform: [{ translateY: (1 - bubble.get()) * -14 }, { scale: 0.7 + 0.3 * bubble.get() }],
   }));
 
-  const shown = text.slice(0, typed);
+  const shown = clipUnits(text, typed);
   return (
     <View style={styles.layer} accessibilityViewIsModal accessibilityLiveRegion="polite">
       {/* Hintergrund: im Browser/Mac per CSS, auf dem Handy echtes iOS-Blur */}

@@ -3,17 +3,25 @@ import { Platform } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
 
-import { connectedLabel, type ConnectedPlatform, type SocialAccount } from './connect-logic';
+import { accessErrorText, connectedLabel, type ConnectedPlatform, type SocialAccount } from './connect-logic';
 
 /**
  * Server-Funktion "social" (TikTok & Instagram verbinden).
  * Fehler kommen als verständlicher Text zurück; `setup` = in Supabase fehlt noch etwas.
+ * Die Konten gehören der offenen Firma (Kopfzeile x-lunaxora-company, hängt der Supabase-Client an);
+ * ohne Team-Recht „Social Media bearbeiten“ antwortet der Server mit 403 role_forbidden.
  */
 export type Reply<T> = { data?: T; error?: string; setup?: boolean };
 
 export type SetupStatus = { tiktok: boolean; instagram: boolean; redirect_uri: string };
 export type StartReply = { url: string; state: string; redirect_uri: string };
-export type FinishReply = { account: SocialAccount; videos: number; warning?: string };
+export type FinishReply = {
+  account: SocialAccount;
+  videos: number;
+  warning?: string;
+  /** Firma, in der das Konto gespeichert wurde (die beim Start des Verbindens offene) – neuere Server-Funktion */
+  company?: string;
+};
 export type SyncReply = {
   results: { platform: ConnectedPlatform; account?: SocialAccount; videos?: number; error?: string }[];
 };
@@ -40,6 +48,9 @@ async function invoke<T>(body: Record<string, unknown>, platform?: ConnectedPlat
     }
     const name = which ? connectedLabel(which) : 'Die Plattform';
     if (res.status === 404) return { error: MISSING_FUNCTION, setup: true };
+    // Team-Recht fehlt bzw. kein Zugriff mehr auf die Firma (Konten pro Firma)
+    const denied = accessErrorText(code);
+    if (denied) return { error: denied };
     if (code === 'not_configured') {
       const keys =
         which === 'instagram'
@@ -83,5 +94,10 @@ export const finishConnect = (platform: ConnectedPlatform, code: string, state: 
   invoke<FinishReply>({ action: 'finish', platform, code, state }, platform);
 export const syncAccounts = (platform?: ConnectedPlatform) =>
   invoke<SyncReply>({ action: 'sync', ...(platform ? { platform } : {}) }, platform);
+/**
+ * revoked (neuere Server-Funktion): true = Zugang bei TikTok zurückgezogen, false = nicht (Instagram,
+ * dasselbe Konto noch in einer anderen Firma, …). Die Meldung nach dem Trennen behauptet das ohnehin nicht.
+ */
+export type DisconnectReply = { ok: true; company?: string; revoked?: boolean };
 export const disconnectAccount = (platform: ConnectedPlatform) =>
-  invoke<{ ok: true }>({ action: 'disconnect', platform }, platform);
+  invoke<DisconnectReply>({ action: 'disconnect', platform }, platform);

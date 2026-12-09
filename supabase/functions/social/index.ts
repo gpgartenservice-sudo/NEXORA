@@ -7,6 +7,24 @@
  *   entschlüsseln kann sie nur diese Funktion (Schlüssel aus dem App-Secret der Plattform).
  * - "sync" holt Profilzahlen und die neuesten Videos/Posts und speichert sie mit den
  *   Rechten des angemeldeten Nutzers (Row Level Security bleibt aktiv).
+ * - Verbindungen gehören der FIRMA (Spalte user_id = Firmen-ID, Skript 20261222090000_konten_pro_firma.sql):
+ *   je Firma ein TikTok- und ein Instagram-Konto. Die offene Firma kommt mit der Kopfzeile
+ *   x-lunaxora-company und wird bei jeder Datenbank-Anfrage mitgeschickt; die Datenbank prüft sie
+ *   (nexora_workspace). Beim Abschluss der Anmeldung gilt die Firma aus dem signierten Status,
+ *   nicht die gerade offene.
+ * - Verbinden, Aktualisieren und Trennen nur mit dem Team-Recht Social Media „bearbeiten“
+ *   (Inhaber und Mitgründer immer) – sonst 403 role_forbidden, bevor TikTok/Instagram etwas merkt.
+ *   Nennt die Kopfzeile eine Firma, auf die man keinen Zugriff (mehr) hat, antworten start, sync und
+ *   disconnect mit 403 company_forbidden – statt still in der Standard-Firma zu arbeiten.
+ * - Nur der Schreibschutz der Datenbank (role_forbidden:…, Code PT403) wird 403 role_forbidden;
+ *   andere Ablehnungen (z. B. Row Level Security 42501) bleiben db_error.
+ * - "disconnect" meldet revoked: true nur, wenn TikTok das Zurückziehen des Zugangs bestätigt hat;
+ *   false, wenn nicht zurückgezogen wurde (Instagram, dasselbe Konto noch in einer anderen Firma,
+ *   Zugang nicht lesbar, nichts verbunden) oder TikTok abgelehnt bzw. nicht geantwortet hat.
+ * - Die Tokens sind an die Firma gebunden (AAD „<Firmen-ID>:<Plattform>“). Bestehende Verbindungen
+ *   liegen in der Hauptfirma (Firmen-ID = Nutzer-ID) und bleiben dadurch unverändert lesbar.
+ * - Läuft auch noch mit der alten Datenbank (vor dem Skript): Hauptfirma wie bisher; fehlt die
+ *   Funktion social_account_shared, wird beim Trennen wie bisher bei TikTok zurückgezogen.
  *
  * Einrichtung: siehe supabase/README.md (Abschnitt "TikTok & Instagram verbinden").
  * Geheimnisse (Supabase -> Edge Functions -> Secrets):
@@ -56,6 +74,26 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+/** Kein Recht „bearbeiten“ für Social Media in dieser Firma */
+const forbidden = () => json(403, { error: 'role_forbidden', area: 'social' });
+
+/**
+ * Offene Firma der App (mehrere Firmen pro Konto, Skript 20261127090000_mehrere_firmen.sql)
+ * an die Datenbank weiterreichen – sonst sieht die Datenbank nur die Standard-Firma.
+ */
+const COMPANY_HEADER = 'x-lunaxora-company';
+const COMPANY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function companyHeader(req: Request): Record<string, string> {
+  const id = req.headers.get(COMPANY_HEADER)?.trim();
+  return id && COMPANY_ID.test(id) ? { [COMPANY_HEADER]: id } : {};
+}
+
+/**
+ * Schreibschutz der Datenbank (Trigger nexora_guard_write: „role_forbidden:<Bereich>“, Code PT403)?
+ * Nur das wird 403 role_forbidden. Andere Ablehnungen – Row Level Security (42501, z. B. Zeile einer
+ * anderen Firma) oder PT403 mit anderer Meldung – sind kein fehlendes Team-Recht und bleiben db_error.
+ */
+const roleDenied = (code: string, message: string) => message.startsWith('role_forbidden') || (code === 'PT403' && !message);
 
 /** Fehler, die als verständliche Meldung an die App gehen */
 class Failure extends Error {
@@ -96,7 +134,8 @@ async function derive(secret: string, purpose: 'state' | 'tokens'): Promise<Cryp
     : crypto.subtle.deriveKey(params, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-type StatePayload = { u: string; p: Platform; n: string; t: number; r?: string };
+/** u = Nutzer, c = Firma (aus nexora_workspace beim Start), p = Plattform, n = Zufall, t = Zeit, r = Rückleitung */
+type StatePayload = { u: string; c: string; p: Platform; n: string; t: number; r?: string };
 
 export async function signState(payload: StatePayload, secret: string): Promise<string> {
   const body = b64u(enc.encode(JSON.stringify(payload)));
@@ -119,6 +158,8 @@ export async function readState(
   }
   if (!payload || !PLATFORMS.includes(payload.p) || typeof payload.u !== 'string' || typeof payload.t !== 'number')
     return null;
+  // ohne Firma (Status von vor den Verbindungen pro Firma, höchstens 15 Minuten alt): ungültig
+  if (typeof payload.c !== 'string' || !COMPANY_ID.test(payload.c)) return null;
   const secret = secretFor(payload.p);
   if (!secret) return null;
   let valid = false;
@@ -213,14 +254,30 @@ export function berlinDay(ms: number): string {
 
 const num = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : null;
-const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+/** Höchstens `max` UTF-16-Einheiten, aber nie ein halbes Emoji am Ende (das lehnen Datenbank/APIs ab) */
+const clipUnits = (s: string, max: number): string => {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, Math.max(0, max));
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+};
+const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? clipUnits(v.trim(), max) : null);
 
 // ---------------------------------------------------------------------------
 // Supabase: Nutzer + Datenbank (mit den Rechten des Nutzers)
 // ---------------------------------------------------------------------------
-type Db = (path: string, init?: { method?: string; body?: unknown; prefer?: string }) => Promise<unknown>;
+type DbInit = { method?: string; body?: unknown; prefer?: string };
+type Db = (path: string, init?: DbInit) => Promise<unknown>;
+/** Antwort einer Datenbank-Funktion (rpc) – Fehler werden zurückgegeben, nicht geworfen */
+type RpcResult = { ok: boolean; status: number; code: string; data: unknown };
+type User = {
+  id: string;
+  db: Db;
+  rpc: (name: string, args?: Record<string, unknown>) => Promise<RpcResult>;
+  /** dieselbe Anmeldung, aber fest für diese Firma (Kopfzeile x-lunaxora-company statt der aus der Anfrage) */
+  inCompany: (company: string) => User;
+};
 
-async function currentUser(req: Request, deps: Deps): Promise<{ id: string; db: Db } | null> {
+async function currentUser(req: Request, deps: Deps): Promise<User | null> {
   const auth = req.headers.get('Authorization');
   const apikey = req.headers.get('apikey');
   const base = deps.env('SUPABASE_URL');
@@ -229,37 +286,100 @@ async function currentUser(req: Request, deps: Deps): Promise<{ id: string; db: 
   if (!res.ok) return null;
   const user = await res.json().catch(() => null);
   if (!user?.id) return null;
-  const db: Db = async (path, init = {}) => {
-    const r = await deps.fetch(`${base}/rest/v1/${path}`, {
-      method: init.method ?? 'GET',
-      headers: {
-        Authorization: auth,
-        apikey,
-        'Content-Type': 'application/json',
-        ...(init.prefer ? { Prefer: init.prefer } : {}),
-      },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    });
-    const raw = await r.text();
-    if (!r.ok) {
+
+  const make = (company: Record<string, string>): User => {
+    // jede Anfrage an die Datenbank trägt die Firma mit (rest/v1 und rpc)
+    const send = async (path: string, init: DbInit) => {
+      const r = await deps.fetch(`${base}/rest/v1/${path}`, {
+        method: init.method ?? 'GET',
+        headers: {
+          Authorization: auth,
+          apikey,
+          'Content-Type': 'application/json',
+          ...company,
+          ...(init.prefer ? { Prefer: init.prefer } : {}),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+      const raw = await r.text();
       let code = '';
-      try {
-        code = JSON.parse(raw)?.code ?? '';
-      } catch {
-        // keine JSON-Antwort
+      let message = '';
+      if (!r.ok) {
+        try {
+          const err = JSON.parse(raw);
+          code = typeof err?.code === 'string' ? err.code : '';
+          message = typeof err?.message === 'string' ? err.message : '';
+        } catch {
+          // keine JSON-Antwort
+        }
       }
-      if (['PGRST205', '42P01', 'PGRST106'].includes(code)) throw new Failure(500, 'missing_tables');
-      throw new Failure(500, 'db_error', `${r.status} ${raw.slice(0, 200)}`);
-    }
-    return raw ? JSON.parse(raw) : null;
+      return { ok: r.ok, status: r.status, raw, code, message };
+    };
+    const db: Db = async (path, init = {}) => {
+      const r = await send(path, init);
+      if (!r.ok) {
+        // Schreibschutz der Datenbank (Trigger nexora_guard_write): kein Recht „bearbeiten“
+        if (roleDenied(r.code, r.message)) throw new Failure(403, 'role_forbidden');
+        if (['PGRST205', '42P01', 'PGRST106'].includes(r.code)) throw new Failure(500, 'missing_tables');
+        throw new Failure(500, 'db_error', `${r.status} ${r.raw.slice(0, 200)}`);
+      }
+      return r.raw ? JSON.parse(r.raw) : null;
+    };
+    const rpc: User['rpc'] = async (name, args = {}) => {
+      const r = await send(`rpc/${name}`, { method: 'POST', body: args }).catch(() => null);
+      if (!r) return { ok: false, status: 0, code: '', data: null };
+      let data: unknown = null;
+      if (r.ok && r.raw) {
+        try {
+          data = JSON.parse(r.raw);
+        } catch {
+          return { ok: false, status: r.status, code: 'invalid_json', data: null };
+        }
+      }
+      return { ok: r.ok, status: r.status, code: r.code, data };
+    };
+    return { id: user.id, db, rpc, inCompany: (id) => make({ [COMPANY_HEADER]: id }) };
   };
-  return { id: user.id, db };
+  return make(companyHeader(req));
+}
+
+/** Für welche Firma? (Kopfzeile x-lunaxora-company, geprüft in der Datenbank – ohne gültige Kopfzeile: Standard-Firma) */
+async function workspaceOf(user: User): Promise<string> {
+  const r = await user.rpc('nexora_workspace');
+  if (!r.ok || typeof r.data !== 'string' || !COMPANY_ID.test(r.data)) {
+    console.error('nexora_workspace', r.status, r.code);
+    throw new Failure(502, 'workspace_error');
+  }
+  return r.data.toLowerCase();
+}
+
+/** Recht im Team: Social Media „bearbeiten“ (Verbinden, Aktualisieren, Trennen) */
+async function mayWrite(user: User): Promise<boolean> {
+  const r = await user.rpc('nexora_may', { p_area: 'social', p_level: 'write' });
+  if (r.ok) return r.data === true;
+  // 404 = Team-Skript fehlt (dann gibt es auch keine Rollen)
+  if (r.status === 404) return true;
+  console.error('nexora_may', r.status, r.code);
+  throw new Failure(502, 'role_check_error');
+}
+
+/**
+ * Ist dasselbe Konto (Plattform + Konto-ID) noch in einer anderen Firma verbunden? Dann den Zugang
+ * bei TikTok nicht zurückziehen – sonst wäre er auch dort weg. Fehlt die Funktion (Skript
+ * 20261222090000_konten_pro_firma.sql noch nicht ausgeführt) oder klappt die Abfrage nicht: wie bisher
+ * zurückziehen.
+ */
+async function accountShared(user: User, id: string): Promise<boolean> {
+  const r = await user.rpc('social_account_shared', { p_account: id });
+  return r.ok && r.data === true;
 }
 
 const ACCOUNT_COLUMNS =
   'id,platform,external_id,username,display_name,avatar_url,profile_url,followers,following,likes,media_count,status,last_error,last_synced_at,created_at,updated_at';
+/** Spalten für Konten, deren Tokens gebraucht werden (user_id = Firma, Teil des AAD) */
+const TOKEN_COLUMNS = 'id,user_id,platform,token_data';
 
-type AccountRow = { id: string; platform: Platform; token_data: string | null } & Record<string, unknown>;
+type AccountRow = { id: string; user_id: string; platform: Platform; token_data: string | null } & Record<string, unknown>;
 
 // ---------------------------------------------------------------------------
 // Plattformen
@@ -321,7 +441,7 @@ async function tiktokToken(deps: Deps, cfg: Config, params: Record<string, strin
   const body = await readJson(res);
   if (!res.ok || typeof body.access_token !== 'string') {
     const reason = String(body.error_description ?? body.error ?? res.status);
-    throw new PlatformError(params.grant_type === 'refresh_token', `TikTok: ${reason}`.slice(0, 300));
+    throw new PlatformError(params.grant_type === 'refresh_token', clipUnits(`TikTok: ${reason}`, 300));
   }
   return {
     openId: typeof body.open_id === 'string' ? body.open_id : undefined,
@@ -346,11 +466,28 @@ async function tiktokApi(deps: Deps, token: string, path: string, body?: unknown
     const reconnect = res.status === 401 || error.code === 'access_token_invalid' || error.code === 'scope_not_authorized';
     throw new PlatformError(
       reconnect,
-      `TikTok: ${error.code ?? res.status} ${error.message ?? ''}`.trim().slice(0, 300),
+      clipUnits(`TikTok: ${error.code ?? res.status} ${error.message ?? ''}`.trim(), 300),
       error.code,
     );
   }
   return (data.data ?? {}) as Record<string, unknown>;
+}
+
+/**
+ * Zugang bei TikTok zurückziehen (best effort). true nur, wenn TikTok es bestätigt hat (2xx ohne
+ * Fehler – TikTok meldet Fehler teils mit Status 200 im Feld error); sonst false, nie ein Abbruch.
+ */
+async function tiktokRevoke(deps: Deps, cfg: Config, token: string): Promise<boolean> {
+  const res = await deps
+    .fetch(`${TIKTOK_API}/v2/oauth/revoke/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_key: cfg.id, client_secret: cfg.secret, token }),
+    })
+    .catch(() => null);
+  if (!res?.ok) return false;
+  const error = (await readJson(res)).error;
+  return !error || (typeof error === 'object' && (error as { code?: unknown }).code === 'ok');
 }
 
 async function tiktokProfile(deps: Deps, token: string): Promise<Profile> {
@@ -420,7 +557,7 @@ async function igApi(deps: Deps, path: string, params: Record<string, string>): 
   const error = body.error as { message?: string; code?: number; type?: string } | undefined;
   if (!res.ok || error) {
     const reconnect = res.status === 401 || error?.code === 190;
-    throw new PlatformError(reconnect, `Instagram: ${error?.message ?? res.status}`.slice(0, 300));
+    throw new PlatformError(reconnect, clipUnits(`Instagram: ${error?.message ?? res.status}`, 300));
   }
   return body;
 }
@@ -442,7 +579,7 @@ async function instagramToken(deps: Deps, cfg: Config, code: string, now: number
   const entry = (Array.isArray(body.data) ? body.data[0] : body) as Record<string, unknown> | undefined;
   if (!res.ok || typeof entry?.access_token !== 'string') {
     const reason = body.error_message ?? (body.error as { message?: string })?.message ?? res.status;
-    throw new PlatformError(false, `Instagram: ${reason}`.slice(0, 300));
+    throw new PlatformError(false, clipUnits(`Instagram: ${reason}`, 300));
   }
   // kurzlebig (1 Stunde) -> langlebig (60 Tage)
   const long = await igApi(deps, '/access_token', {
@@ -544,6 +681,13 @@ async function instagramMedia(deps: Deps, token: string): Promise<Video[]> {
 // ---------------------------------------------------------------------------
 // Ablauf
 // ---------------------------------------------------------------------------
+/**
+ * Anmeldeseite der Plattform. Jede Firma verbindet ihr eigenes Konto – deshalb darf die Plattform
+ * nie still das zuletzt angemeldete Konto nehmen, man soll es jedes Mal selbst aussuchen können:
+ * - TikTok: disable_auto_auth=1 („always displays the authorization page“, Login Kit for Web).
+ * - Instagram: force_reauth=true – Anmeldung mit Zugangsdaten, auch wenn man bei Instagram schon
+ *   angemeldet ist (Business Login; ersetzt das veraltete force_authentication).
+ */
 function authorizeUrl(platform: Platform, cfg: Config, state: string, env: Deps['env']): string {
   if (platform === 'tiktok') {
     const q = new URLSearchParams({
@@ -552,12 +696,13 @@ function authorizeUrl(platform: Platform, cfg: Config, state: string, env: Deps[
       scope: cfg.scopes,
       redirect_uri: redirectUri(env),
       state,
+      disable_auto_auth: '1',
     });
     return `https://www.tiktok.com/v2/auth/authorize/?${q}`;
   }
   const q = new URLSearchParams({
-    enable_fb_login: '0',
-    force_authentication: '1',
+    force_reauth: 'true',
+    enable_fb_login: 'false',
     client_id: cfg.id,
     redirect_uri: redirectUri(env),
     response_type: 'code',
@@ -567,18 +712,29 @@ function authorizeUrl(platform: Platform, cfg: Config, state: string, env: Deps[
   return `https://www.instagram.com/oauth/authorize?${q}`;
 }
 
-const aadFor = (userId: string, platform: Platform) => `${userId}:${platform}`;
+/**
+ * Zusatzdaten der Verschlüsselung: immer die FIRMA der Zeile (user_id), nie die Nutzer-ID.
+ * Format unverändert – alte Verbindungen (Firma = Hauptfirma = Nutzer-ID) bleiben lesbar.
+ */
+const aadFor = (companyId: string, platform: Platform) => `${companyId}:${platform}`;
+
+/** Firma einer Konto-Zeile (für das AAD) – ohne user_id lieber abbrechen als falsch ver-/entschlüsseln */
+function companyOf(account: AccountRow): string {
+  if (typeof account.user_id !== 'string' || !account.user_id) throw new Failure(500, 'db_error', 'Konto ohne Firma');
+  return account.user_id;
+}
 
 /** Profil + Videos holen und speichern (Tokens vorher verlängern, falls nötig) */
 async function syncAccount(
   deps: Deps,
-  user: { id: string; db: Db },
+  user: User,
   account: AccountRow,
   cfg: Config,
   now: number,
   given?: Tokens,
 ): Promise<{ account: Record<string, unknown>; videos: number; error?: string }> {
-  const aad = aadFor(user.id, account.platform);
+  const company = companyOf(account);
+  const aad = aadFor(company, account.platform);
   const patchAccount = async (patch: Record<string, unknown>) => {
     const rows = (await user.db(`social_accounts?id=eq.${account.id}&select=${ACCOUNT_COLUMNS}`, {
       method: 'PATCH',
@@ -588,7 +744,7 @@ async function syncAccount(
     return rows?.[0] ?? { ...account, ...patch, token_data: undefined };
   };
   const fail = async (reconnect: boolean, message: string) => ({
-    account: await patchAccount({ status: reconnect ? 'reconnect' : 'ok', last_error: message.slice(0, 500) }),
+    account: await patchAccount({ status: reconnect ? 'reconnect' : 'ok', last_error: clipUnits(message, 500) }),
     videos: 0,
     error: message,
   });
@@ -641,6 +797,7 @@ async function syncAccount(
     await user.db('social_account_stats?on_conflict=account_id,day', {
       method: 'POST',
       body: {
+        user_id: company,
         account_id: account.id,
         day: berlinDay(now),
         followers: profile.followers,
@@ -657,6 +814,7 @@ async function syncAccount(
         // post_id/auto_link bleiben unberührt (nicht in den Daten)
         body: videos.map((v) => ({
           ...v,
+          user_id: company,
           account_id: account.id,
           platform: account.platform,
           synced_at: new Date(now).toISOString(),
@@ -711,6 +869,22 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
   if (!body || typeof body !== 'object') return json(400, { error: 'invalid_body' });
   const platform = PLATFORMS.includes(body.platform as Platform) ? (body.platform as Platform) : null;
 
+  /** Firma aus der Kopfzeile der App (leer = Standard-Firma) */
+  const wanted = companyHeader(req)[COMPANY_HEADER]?.toLowerCase();
+
+  /**
+   * Offene Firma der App – und dort das Recht Social Media „bearbeiten“ (vor TikTok/Instagram und vor
+   * den Tabellen). Kein Zugriff mehr auf die Firma der Kopfzeile (nexora_workspace nähme still die
+   * Standard-Firma): ablehnen, statt in einer anderen Firma zu verbinden, abzugleichen oder zu trennen.
+   * Die Kontolöschung (Funktion "account") schickt nur eigene Firmen – die sind immer zugänglich.
+   */
+  const manage = async (): Promise<string> => {
+    const company = await workspaceOf(user);
+    if (wanted && wanted !== company) throw new Failure(403, 'company_forbidden');
+    if (!(await mayWrite(user))) throw new Failure(403, 'role_forbidden');
+    return company;
+  };
+
   try {
     switch (body.action) {
       case 'status':
@@ -721,16 +895,26 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
         });
 
       case 'start': {
+        // erst Firma und Recht prüfen – ohne „bearbeiten“ geht es gar nicht erst zu TikTok/Instagram
+        const company = await manage();
         if (!platform) return json(400, { error: 'unknown_platform' });
         const cfg = config(platform, deps.env);
         if (!cfg) return json(400, { error: 'not_configured', platform });
         const returnTo = typeof body.return_to === 'string' ? body.return_to : undefined;
         if (returnTo && !allowedReturn(returnTo, deps.env)) return json(400, { error: 'return_not_allowed' });
+        // die Firma steht im signierten Status – der Abschluss gilt für sie, auch wenn die App inzwischen wechselt
         const state = await signState(
-          { u: user.id, p: platform, n: b64u(crypto.getRandomValues(new Uint8Array(12))), t: now, ...(returnTo ? { r: returnTo } : {}) },
+          {
+            u: user.id,
+            c: company,
+            p: platform,
+            n: b64u(crypto.getRandomValues(new Uint8Array(12))),
+            t: now,
+            ...(returnTo ? { r: returnTo } : {}),
+          },
           cfg.secret,
         );
-        return json(200, { url: authorizeUrl(platform, cfg, state, deps.env), state, redirect_uri: redirectUri(deps.env) });
+        return json(200, { url: authorizeUrl(platform, cfg, state, deps.env), state, redirect_uri: redirectUri(deps.env), company });
       }
 
       case 'finish': {
@@ -740,6 +924,14 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
         const code = typeof body.code === 'string' ? body.code.trim() : '';
         const payload = typeof body.state === 'string' ? await readState(body.state, secretFor, now) : null;
         if (!code || !payload || payload.u !== user.id || payload.p !== platform) return json(400, { error: 'invalid_state' });
+
+        // Firma aus dem Status (nicht aus der Anfrage). Die Datenbank fällt bei fehlendem Zugriff still auf die
+        // Standard-Firma zurück – darum muss nexora_workspace genau diese Firma liefern.
+        const company = payload.c.toLowerCase();
+        const scoped = user.inCompany(company);
+        if ((await workspaceOf(scoped)) !== company) return json(403, { error: 'company_forbidden' });
+        // Recht vor dem Einlösen des Codes prüfen
+        if (!(await mayWrite(scoped))) return forbidden();
 
         let tokens: Tokens;
         try {
@@ -760,16 +952,18 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
         }
         if (!profile.external_id) return json(502, { error: 'platform_error', platform, detail: 'Kein Profil erhalten' });
 
-        const rows = (await user.db(`social_accounts?on_conflict=user_id,platform&select=${ACCOUNT_COLUMNS},token_data`, {
+        // user_id = Firma ausdrücklich mitschicken (alte Datenbank: Standardwert wäre die Nutzer-ID)
+        const rows = (await scoped.db(`social_accounts?on_conflict=user_id,platform&select=${ACCOUNT_COLUMNS},user_id,token_data`, {
           method: 'POST',
           body: {
+            user_id: company,
             platform,
             external_id: profile.external_id,
             username: profile.username,
             display_name: profile.display_name,
             avatar_url: profile.avatar_url,
             profile_url: profile.profile_url,
-            token_data: await sealTokens(tokens, cfg.secret, aadFor(user.id, platform)),
+            token_data: await sealTokens(tokens, cfg.secret, aadFor(company, platform)),
             token_expires_at: new Date(tokens.expires_at).toISOString(),
             status: 'ok',
             last_error: null,
@@ -778,14 +972,17 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
         })) as AccountRow[];
         const account = rows?.[0];
         if (!account) return json(500, { error: 'db_error', detail: 'Konto nicht gespeichert' });
+        if (String(account.user_id).toLowerCase() !== company)
+          return json(500, { error: 'db_error', detail: 'Konto in einer anderen Firma gespeichert' });
         // gleich die ersten Zahlen holen
-        const synced = await syncAccount(deps, user, account, cfg, now, tokens);
-        return json(200, { account: synced.account, videos: synced.videos, warning: synced.error });
+        const synced = await syncAccount(deps, scoped, account, cfg, now, tokens);
+        return json(200, { account: synced.account, videos: synced.videos, warning: synced.error, company });
       }
 
       case 'sync': {
+        const company = await manage();
         const filter = platform ? `&platform=eq.${platform}` : '';
-        const accounts = (await user.db(`social_accounts?select=id,platform,token_data${filter}`)) as AccountRow[];
+        const accounts = (await user.db(`social_accounts?select=${TOKEN_COLUMNS}&user_id=eq.${company}${filter}`)) as AccountRow[];
         const results = [];
         for (const account of accounts ?? []) {
           const cfg = config(account.platform, deps.env);
@@ -796,35 +993,35 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
           const r = await syncAccount(deps, user, account, cfg, now);
           results.push({ platform: account.platform, account: r.account, videos: r.videos, error: r.error });
         }
-        return json(200, { results });
+        return json(200, { results, company });
       }
 
       case 'disconnect': {
         if (!platform) return json(400, { error: 'unknown_platform' });
-        const rows = (await user.db(`social_accounts?select=id,platform,token_data&platform=eq.${platform}`)) as AccountRow[];
+        // Firma und Recht vor allem anderen – ohne „bearbeiten“ wird weder bei TikTok zurückgezogen noch gelöscht
+        const company = await manage();
+        const rows = (await user.db(
+          `social_accounts?select=${TOKEN_COLUMNS}&platform=eq.${platform}&user_id=eq.${company}`,
+        )) as AccountRow[];
         const account = rows?.[0];
+        if (!account) return json(200, { ok: true, company, revoked: false });
         const cfg = config(platform, deps.env);
-        // TikTok: Zugang auch dort zurückziehen (best effort)
-        if (account && cfg && platform === 'tiktok') {
-          const tokens = await openTokens(account.token_data, cfg.secret, aadFor(user.id, platform));
-          if (tokens) {
-            await deps
-              .fetch(`${TIKTOK_API}/v2/oauth/revoke/`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: new URLSearchParams({ client_key: cfg.id, client_secret: cfg.secret, token: tokens.access_token }),
-              })
-              .catch(() => null);
-          }
+        // revoked: true nur, wenn TikTok das Zurückziehen bestätigt hat (die App sagt sonst nicht „zurückgezogen“)
+        let revoked = false;
+        // TikTok: Zugang auch dort zurückziehen (best effort) – außer dasselbe Konto ist noch in einer anderen Firma verbunden
+        if (cfg && platform === 'tiktok' && !(await accountShared(user, account.id))) {
+          const tokens = await openTokens(account.token_data, cfg.secret, aadFor(companyOf(account), platform));
+          if (tokens) revoked = await tiktokRevoke(deps, cfg, tokens.access_token);
         }
-        await user.db(`social_accounts?platform=eq.${platform}`, { method: 'DELETE', prefer: 'return=minimal' });
-        return json(200, { ok: true });
+        await user.db(`social_accounts?id=eq.${account.id}&user_id=eq.${company}`, { method: 'DELETE', prefer: 'return=minimal' });
+        return json(200, { ok: true, company, revoked });
       }
 
       default:
         return json(400, { error: 'unknown_action' });
     }
   } catch (e) {
+    if (e instanceof Failure && e.code === 'role_forbidden') return forbidden();
     if (e instanceof Failure) return json(e.status, { error: e.code, detail: e.detail });
     console.error('social', e);
     return json(500, { error: 'unexpected', detail: String((e as Error)?.message ?? e).slice(0, 200) });

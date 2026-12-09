@@ -4,6 +4,8 @@
  * Video als neuen Post übernehmen, Follower-Verlauf.
  */
 import { toDate, toMs } from '../../lib/dates';
+import { charCount, clipChars } from '../../lib/text';
+import { roleErrorText } from '../team/roles';
 
 import { stepsFor, type Platform, type PostFormat } from './social-logic';
 
@@ -272,7 +274,8 @@ export function captionTitle(
           .trim(),
       )
       .find((l) => l.length > 0) ?? '';
-  if (line) return line.length > 80 ? `${line.slice(0, 77).trimEnd()} …` : line;
+  // ganze Zeichen zählen – slice() könnte ein Emoji halbieren, das lehnt die Datenbank ab
+  if (line) return charCount(line) > 80 ? `${clipChars(line, 77).trimEnd()} …` : line;
   const date =
     toDate(publishedAt)?.toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' }) ?? null;
   return `${connectedLabel(platform)}-${platform === 'tiktok' ? 'Video' : 'Post'}${date ? ` vom ${date}` : ''}`;
@@ -372,4 +375,80 @@ export function syncAge(iso: string | null, now: number): string {
 /** Sollten die Zahlen neu geholt werden? (ältester Stand älter als `hours`) */
 export function needsSync(accounts: SocialAccount[], now: number, hours = 6): boolean {
   return accounts.some((a) => a.status === 'ok' && !(now - toMs(a.last_synced_at) <= hours * 60 * 60 * 1000));
+}
+
+// ---------------------------------------------------------------------------
+// Konten pro Firma (Skript 20261222090000_konten_pro_firma.sql): Jede Firma hat ihre eigenen
+// verbundenen Konten. Ansehen = Team-Recht „Social Media“ lesen, alles andere = bearbeiten.
+// ---------------------------------------------------------------------------
+
+/** Hinweis für Teammitglieder, die die Zahlen nur ansehen dürfen */
+export const SOCIAL_READ_ONLY =
+  'Du kannst die Zahlen ansehen. Verbinden und aktualisieren darf, wer bei Social Media „bearbeiten“ hat.';
+export const COMPANY_FORBIDDEN =
+  'Du hast keinen Zugriff mehr auf diese Firma. Wechsle die Firma und versuch es nochmal.';
+
+/** Verbinden, Aktualisieren, Zuordnen … ohne das Recht „Social Media bearbeiten“ */
+export function socialWriteDenied(): string {
+  return roleErrorText('role_forbidden:social') ?? 'Dafür fehlt dir in deiner Rolle im Team das Recht.';
+}
+
+/** Fehlercode der Server-Funktion (403 role_forbidden / company_forbidden) → Text, sonst null */
+export function accessErrorText(code: string | null | undefined): string | null {
+  if (code === 'company_forbidden') return COMPANY_FORBIDDEN;
+  if (code && code.startsWith('role_forbidden')) return socialWriteDenied();
+  return null;
+}
+
+/** Hat der Server das Konto in einer anderen Firma gespeichert als der gerade offenen? */
+export function connectedElsewhere(company: string | null | undefined, open: string): boolean {
+  return !!company && company !== open;
+}
+
+/**
+ * Hinweis unter „Mit TikTok verbinden“, wo das Anmeldefenster die Anmeldung des Browsers teilt
+ * (Android: Custom Tab im Standard-Browser; Webseite). iPhone (privates Fenster) und Mac-App
+ * (frisches Fenster) brauchen ihn nicht. TikTok zeigt dank disable_auto_auth=1 zwar immer die
+ * Anmeldeseite, ein Kontowechsel dort ist aber nicht zugesichert. Instagram verlangt ohnehin die
+ * Anmeldung (force_reauth) – dort kein Hinweis.
+ */
+export function switchAccountHint(platform: ConnectedPlatform, sharedBrowserLogin: boolean): string | null {
+  if (!sharedBrowserLogin || platform !== 'tiktok') return null;
+  return 'Kommt bei TikTok das falsche Konto? Im Browser des Handys (z. B. Chrome oder Samsung Internet) bei TikTok abmelden und noch einmal verbinden.';
+}
+
+/** Einleitung über den Konto-Karten: wem die Verbindung gehört (Firmenname, falls bekannt) */
+export function accountsIntro(companyName: string | null | undefined, canManage: boolean): string {
+  const name = companyName?.trim();
+  if (!canManage)
+    return `Hier siehst du die TikTok-Zahlen ${name ? `der Firma „${name}“` : 'dieser Firma'} – Follower, Aufrufe und Likes kommen automatisch.`;
+  return `Verbinde TikTok – Follower, Aufrufe und Likes kommen dann automatisch. Die Verbindung gehört ${name ? `zur Firma „${name}“` : 'zu dieser Firma'}. Lunaxora liest nur und postet nichts. Instagram folgt.`;
+}
+
+/**
+ * Vor dem Verbinden frisch nachgesehen: Hat inzwischen jemand anderes (anderes Gerät, Teammitglied)
+ * diese Plattform für die Firma verbunden – oder zeigte die Ansicht noch einen alten Stand (z. B. von
+ * vor dem Recht „ansehen“)? Dann nicht über die Anmeldung still ersetzen, sondern das Konto zeigen.
+ * shown = was die Ansicht gezeigt hat, fresh = Stand der Datenbank. Liefert das schon verbundene Konto
+ * oder null (verbinden ist in Ordnung). „Neu verbinden“ (Zugang abgelaufen, so auch angezeigt) bleibt erlaubt.
+ */
+export function connectedMeanwhile(
+  shown: SocialAccount[],
+  fresh: SocialAccount[],
+  platform: ConnectedPlatform,
+): SocialAccount | null {
+  const now = fresh.find((a) => a.platform === platform);
+  if (!now) return null;
+  const before = shown.find((a) => a.platform === platform);
+  if (now.status === 'reconnect' && before?.status === 'reconnect') return null;
+  return now;
+}
+
+/** Meldung dazu: wer schon verbunden ist und wie man wechselt */
+export function connectedMeanwhileText(account: SocialAccount): string {
+  const label = connectedLabel(account.platform);
+  const who = account.username ? `@${account.username}` : (account.display_name ?? '');
+  if (account.status === 'reconnect')
+    return `${label} ist für diese Firma schon verbunden${who ? ` (${who})` : ''}, der Zugang ist aber abgelaufen. Mit „Neu verbinden“ erneuerst du ihn.`;
+  return `${label} ist für diese Firma schon verbunden${who ? `: ${who}` : ''}. Willst du ein anderes Konto verbinden, trenne zuerst das bisherige.`;
 }

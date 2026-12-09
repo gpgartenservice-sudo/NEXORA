@@ -26,6 +26,7 @@ import { chatFor, matchMember, teamDarf, type TeamKnown } from './nexy-team';
 import { confirmationNeeded, stripMarkers } from './safety-logic';
 import { cleanNote, NOTE_KIND_LABEL, NOTE_MAX, parseNoteKind, type NoteKind } from '../crm/notes-logic';
 import { toDate, toMs } from '../../lib/dates';
+import { clipUnits, clipWithEllipsis } from '../../lib/text';
 
 export const EXPENSE_CATEGORY_KEYS = [
   'material',
@@ -538,7 +539,8 @@ const str = (v: unknown, max = 500): string | null => {
   if (typeof v !== 'string') return null;
   // Markierungen fremder Texte aus <daten> (safety-logic) gehören nicht in Namen oder Antworten
   const t = stripMarkers(v).trim().replace(/\s+\n/g, '\n');
-  return t ? t.slice(0, max) : null;
+  // ohne halbes Emoji am Ende (das lehnt die Datenbank ab)
+  return t ? clipUnits(t, max) : null;
 };
 /** Zahl – auch als deutscher Text ("1.500,50", "3.000", "2,5 €") */
 const num = (v: unknown): number | null => {
@@ -1738,7 +1740,7 @@ export function proposalLabel(p: Proposal): string {
             ? `To-do „${p.todo.title}“ an ${p.data.assignee.name} geben`
             : `To-do „${p.todo.title}“ ändern`;
     case 'team_message':
-      return `Nachricht an ${p.data.label}: „${p.data.text.length > 60 ? `${p.data.text.slice(0, 59)}…` : p.data.text}“`;
+      return `Nachricht an ${p.data.label}: „${clipWithEllipsis(p.data.text, 60)}“`;
     case 'team_member': {
       if (p.data.remove) return `${p.data.name} aus dem Team entfernen`;
       const parts = [

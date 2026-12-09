@@ -22,6 +22,7 @@ import {
 } from '../team/staff-logic';
 
 import { teamText } from './safety-logic';
+import { clipWithEllipsis } from '../../lib/text';
 
 export type TeamPerson = {
   id: string;
@@ -107,7 +108,7 @@ export function chatFor(
   return { key: `direkt:${m.id}`, label: m.name };
 }
 
-const short = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const short = (s: string, max: number) => clipWithEllipsis(s, max);
 
 /** Team-Block für <daten> + Kurzzeichen der Anträge (U1 …) */
 export function nexyTeam(input: {
@@ -224,7 +225,8 @@ export function limitNexyContext<T extends Record<string, unknown>>(context: T, 
   if (hidden.has('auftraege')) drop('auftraege');
   if (hidden.has('termine')) drop('termine');
   if (hidden.has('aufgaben')) drop('aufgaben', 'aufgaben_offen_gesamt', 'ziele');
-  if (hidden.has('social')) drop('social', 'posts');
+  // Werbung (Google Ads) gehört zum Recht „Social Media“
+  if (hidden.has('social')) drop('social', 'posts', 'werbung');
   if (hidden.has('firma') && out.firma && typeof out.firma === 'object') {
     const f = out.firma as Record<string, unknown>;
     out.firma = { name: f.name ?? null };

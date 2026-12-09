@@ -36,7 +36,7 @@ export const AREAS: { key: Area; label: string; hint: string; toggle?: boolean }
   { key: 'dokumente', label: 'Angebote & Rechnungen', hint: 'PDFs, Mahnungen, Versand' },
   { key: 'finanzen', label: 'Finanzen & Steuern', hint: 'Einnahmen, Ausgaben, Belege' },
   { key: 'lager', label: 'Lagerbestand', hint: 'Geräte und Material' },
-  { key: 'social', label: 'Social Media', hint: 'Beiträge und Zahlen' },
+  { key: 'social', label: 'Social Media', hint: 'Beiträge, Zahlen und Werbung (Google Ads)' },
   { key: 'firma', label: 'Firma', hint: 'Firmendaten und Logo' },
   { key: 'luna', label: 'Luna', hint: 'Die Assistentin benutzen', toggle: true },
   { key: 'fahrplan', label: 'Fahrplan', hint: 'Gründer-Checklisten', toggle: true },

@@ -102,8 +102,9 @@ function Workspace() {
               <FinanceProvider userId={ws}>
                 <InventoryProvider userId={ws}>
                 <SocialProvider userId={ws}>
-                  <SocialConnectProvider userId={user?.id ?? ''}>
-                  <AdsProvider userId={user?.id ?? ''}>
+                  {/* Verbundene Konten (TikTok, Google Ads) gehören der offenen Firma */}
+                  <SocialConnectProvider userId={ws}>
+                  <AdsProvider userId={ws}>
                     <AppointmentsProvider userId={ws}>
                       <GoalsProvider userId={ws}>
                         <NexyProvider key={user?.id ?? ''}>

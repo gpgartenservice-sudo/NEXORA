@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
 
-import type { AdsAccount } from './ads-logic';
+import { adsAccessError, type AdsAccount, type AdsCompanyStatus } from './ads-logic';
 
 /**
  * Server-Funktion "ads" (Google Ads verbinden, Bereich Werbung).
@@ -11,10 +11,15 @@ import type { AdsAccount } from './ads-logic';
  */
 export type Reply<T> = { data?: T; error?: string; setup?: boolean };
 
-/** configured = Geheimnisse da; available = dieses Konto darf verbinden (sonst „Kommt bald“) */
-export type AdsSetup = { configured: boolean; available: boolean; redirect_uri: string };
+/**
+ * configured = Geheimnisse da; available = dieses Konto darf verbinden (sonst „Kommt bald“).
+ * canManage/company (neuere Server-Funktion): darf man in der offenen Firma verwalten, und welche
+ * Firma hat die Server-Funktion gesehen?
+ */
+export type AdsSetup = { configured: boolean; available: boolean; redirect_uri: string } & AdsCompanyStatus;
 export type StartReply = { url: string; state: string; redirect_uri: string };
-export type ConnectReply = { account: AdsAccount | null; campaigns?: number; warning?: string; choose?: boolean };
+/** company (neuere Server-Funktion): Firma, in der gespeichert wurde (die, in der das Verbinden begann) */
+export type ConnectReply = { account: AdsAccount | null; campaigns?: number; warning?: string; choose?: boolean; company?: string };
 export type SyncReply = { account: AdsAccount | null; campaigns?: number; days?: number; error?: string };
 
 const MISSING_FUNCTION =
@@ -36,6 +41,9 @@ async function invoke<T>(body: Record<string, unknown>): Promise<Reply<T>> {
       // keine JSON-Antwort
     }
     if (res.status === 404 && !code) return { error: MISSING_FUNCTION, setup: true };
+    // Recht „Social Media bearbeiten“ fehlt oder die offene Firma ist nicht (mehr) erreichbar
+    const access = adsAccessError(code);
+    if (access) return { error: access };
     if (code === 'not_configured')
       return {
         error: 'Google Ads ist noch nicht eingerichtet: In Supabase fehlen die Geheimnisse GOOGLE_ADS_CLIENT_ID und GOOGLE_ADS_CLIENT_SECRET.',
@@ -74,4 +82,6 @@ export const startAds = (returnTo?: string) => invoke<StartReply>({ action: 'sta
 export const finishAds = (code: string, state: string) => invoke<ConnectReply>({ action: 'finish', code, state });
 export const chooseAds = (customerId: string) => invoke<ConnectReply>({ action: 'choose', customer_id: customerId });
 export const syncAds = () => invoke<SyncReply>({ action: 'sync' });
-export const disconnectAds = () => invoke<{ ok: true }>({ action: 'disconnect' });
+/** revoked (neuere Server-Funktion): true = bei Google zurückgezogen, false = nicht (fehlt bei älteren) */
+export type DisconnectReply = { ok: true; revoked?: boolean };
+export const disconnectAds = () => invoke<DisconnectReply>({ action: 'disconnect' });

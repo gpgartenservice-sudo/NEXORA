@@ -117,6 +117,8 @@ export function OnboardingFlow() {
   const [teamName, setTeamName] = useState<string | null>(null);
   // Beitritt hat geklappt, nur das Speichern nicht: beim nächsten Versuch nicht noch einmal beitreten
   const joined = useRef<string | null>(null);
+  // Firma des Teams, dem man gerade beigetreten ist (für team_answers, auch wenn die App sie noch nicht geöffnet hat)
+  const joinedCompany = useRef<string | undefined>(undefined);
 
   // --- Übergang zwischen den Schritten: alter Inhalt gleitet raus, neuer blendet ein
   const leave = useSharedValue(0);
@@ -265,10 +267,12 @@ export function OnboardingFlow() {
         return;
       }
       joined.current = r.ownerName ?? '';
+      joinedCompany.current = r.companyId;
       // die Firma des Teams öffnen (mehrere Firmen pro Konto)
       await companies.reload(r.companyId);
     }
-    const answers = await teamAnswers();
+    // ausdrücklich diese Firma fragen – reload kann zurückkehren, bevor sie offen ist
+    const answers = await teamAnswers(joinedCompany.current);
     const { error } = await save({
       display_name: name.trim(),
       business_name: answers?.business_name ?? null,
@@ -445,13 +449,13 @@ export function OnboardingFlow() {
                             if (teamError) setTeamError(undefined);
                           }}
                           error={teamError}
-                          placeholder="z. B. 7K2P9QXA"
+                          placeholder="z. B. 7K2P9QXAM4HT"
                           autoFocus
                           autoCapitalize="characters"
                           autoCorrect={false}
                           returnKeyType="go"
                           onSubmitEditing={() => teamCode.trim().length >= 6 && void joinTeam()}
-                          maxLength={12}
+                          maxLength={20}
                         />
                         <Button
                           label="Team beitreten"

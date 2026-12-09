@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Check, RefreshCw, Sparkles, Target } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/layout/screen';
@@ -14,15 +14,19 @@ import { ProBadge } from '@/components/ui/pro-badge';
 import { Segmented } from '@/components/ui/segmented';
 import { Colors, Radius, Spacing, accentAlpha } from '@/constants/theme';
 import { useNexy } from '@/features/assistant/nexy-provider';
+import { useCompanyName } from '@/features/companies/company-provider';
 import { StatRow, StatTile } from '@/features/crm/ui';
 import { useProGate } from '@/features/plan/plan-provider';
 import { syncAge } from '@/features/social/connect-logic';
+import { useAccess } from '@/features/team/team-provider';
 import { useHover } from '@/hooks/use-hover';
 
 import { AdsChart } from './ads-chart';
 import {
   ADS_BROWSER_WAIT,
+  ADS_COMPANY_FORBIDDEN,
   ADS_CONNECT_ON_PHONE,
+  ADS_READ_ONLY,
   ADS_RECONNECT_ON_PHONE,
   RANGES,
   adsCanConnect,
@@ -49,10 +53,20 @@ import { useAds } from './ads-provider';
 const ANALYZE_PROMPT =
   'Analysiere meine Google-Ads-Zahlen der letzten 30 Tage: Welche Kampagnen lohnen sich, wo geht Geld ohne Ergebnis weg – und was sollte ich als Nächstes ändern? Bitte nur auswerten, nichts anlegen oder ändern.';
 
-/** Bereich Werbung: Google Ads verbinden, Werbekonto wählen, Ausgaben und Ergebnisse der Kampagnen. */
+/** Name der offenen Firma in Anführungszeichen („Gartenservice“) – ohne Namen null */
+function useCompanyLabel(): string | null {
+  const name = useCompanyName();
+  return name ? `„${name}“` : null;
+}
+
+/**
+ * Bereich Werbung: Google Ads verbinden, Werbekonto wählen, Ausgaben und Ergebnisse der Kampagnen.
+ * Die Verbindung gehört zur offenen Firma. Ohne Social Media „bearbeiten“ nur ansehen.
+ */
 export function AdsScreen() {
   const ads = useAds();
-  const { finishReturn, autoSync, loadSetup, loading, account } = ads;
+  const { finishReturn, autoSync, loadSetup, reload, loading, account, canManage } = ads;
+  const company = useCompanyLabel();
   const { send, thinking } = useNexy();
   const params = useLocalSearchParams<AdsReturnParams>();
   const returning = !!(params.ads_state || params.ads_error);
@@ -68,15 +82,20 @@ export function AdsScreen() {
     });
   }, [returning, params, finishReturn]);
 
-  // Ist Google Ads eingerichtet (und für dieses Konto schon freigegeben)?
-  useEffect(() => {
-    void loadSetup();
-  }, [loadSetup]);
+  // Bei jedem Öffnen der Seite: Ist Google Ads eingerichtet (und für dieses Konto freigegeben), darf man
+  // hier verwalten – und der Stand der Firma neu (ein Teammitglied kann inzwischen verbunden oder getrennt
+  // haben; sonst zeigte „Mit Google verbinden“ einen alten Stand). Eine gestörte Abfrage bleibt so nicht hängen.
+  useFocusEffect(
+    useCallback(() => {
+      void loadSetup();
+      void reload();
+    }, [loadSetup, reload]),
+  );
 
-  // Zahlen auffrischen, wenn sie älter als ein paar Stunden sind
+  // Zahlen auffrischen, wenn sie älter als ein paar Stunden sind (nur wer verwalten darf)
   useEffect(() => {
-    if (!loading) autoSync();
-  }, [loading, autoSync]);
+    if (!loading && canManage) autoSync();
+  }, [loading, canManage, autoSync]);
 
   const analyze = () => {
     void send(ANALYZE_PROMPT);
@@ -88,7 +107,7 @@ export function AdsScreen() {
     <Screen maxWidth={1180}>
       <PageHeader
         title="Werbung"
-        subtitle="Deine Google-Ads-Kampagnen im Blick. Lunaxora liest nur und ändert nichts an deinen Anzeigen."
+        subtitle={`Die Google-Ads-Kampagnen ${company ? `von ${company}` : 'dieser Firma'} im Blick. Lunaxora liest nur und ändert nichts an den Anzeigen.`}
         action={
           connected ? (
             <View style={styles.actions}>
@@ -143,30 +162,62 @@ function AdsIcon({ size = 40 }: { size?: number }) {
   );
 }
 
+/** Statt der Knöpfe: eine ruhige Zeile, warum man hier nur ansehen kann */
+function ReadOnlyLine() {
+  const { readOnly } = useAds();
+  if (!readOnly) return null;
+  return readOnly === 'company' ? (
+    <Text style={styles.phoneHint}>{ADS_COMPANY_FORBIDDEN}</Text>
+  ) : (
+    <Text style={styles.hint}>{ADS_READ_ONLY}</Text>
+  );
+}
+
 /** Noch nicht verbunden */
 function ConnectCard() {
   const ads = useAds();
   const gate = useProGate();
+  const { inTeam } = useAccess();
+  const company = useCompanyLabel();
   const mode = connectMode();
   const configured = ads.setup?.configured;
   const soon = !!ads.setup && ads.setup.configured && !ads.setup.available;
   const busy = ads.busy === 'connect';
 
+  const head = (
+    <View style={styles.cardHead}>
+      <AdsIcon />
+      <View style={styles.flex}>
+        <View style={styles.badgeRow}>
+          <Text style={styles.cardTitle}>Google Ads</Text>
+          <ProBadge />
+        </View>
+        <Text style={styles.cardSub}>{soon ? 'Kommt bald' : 'Nicht verbunden'}</Text>
+      </View>
+    </View>
+  );
+
+  // Nur ansehen: kein Verbinden, nur der Stand
+  if (!ads.canManage) {
+    return (
+      <Card style={styles.card}>
+        {head}
+        <Text style={styles.about}>Für {company ?? 'diese Firma'} ist noch kein Google-Ads-Konto verbunden.</Text>
+        <ReadOnlyLine />
+      </Card>
+    );
+  }
+
   return (
     <Card style={styles.card}>
-      <View style={styles.cardHead}>
-        <AdsIcon />
-        <View style={styles.flex}>
-          <View style={styles.badgeRow}>
-            <Text style={styles.cardTitle}>Google Ads</Text>
-            <ProBadge />
-          </View>
-          <Text style={styles.cardSub}>{soon ? 'Kommt bald' : 'Nicht verbunden'}</Text>
-        </View>
-      </View>
+      {head}
       <Text style={styles.about}>
-        Verbinde dein Google-Ads-Konto: Ausgaben, Klicks, Impressionen und Conversions deiner Kampagnen kommen dann automatisch –
-        mit Verlauf pro Tag und den Zahlen jeder Kampagne.
+        Verbinde das Google-Ads-Konto {company ? `von ${company}` : 'dieser Firma'}: Ausgaben, Klicks, Impressionen und Conversions der
+        Kampagnen kommen dann automatisch – mit Verlauf pro Tag und den Zahlen jeder Kampagne.
+      </Text>
+      <Text style={styles.hint}>
+        Die Verbindung gilt nur für {company ?? 'diese Firma'} – jede Firma verbindet ihr eigenes Werbekonto.
+        {inTeam ? ' Im Team sieht die Zahlen, wer bei Social Media „ansehen“ oder „bearbeiten“ hat.' : ''}
       </Text>
       {configured === false && (
         <Text style={styles.hint}>
@@ -218,7 +269,25 @@ function ConnectCard() {
 /** Werbekonto auswählen (nach der Anmeldung oder „Konto wechseln“) */
 function ChooseCard({ account, onDone }: { account: AdsAccount; onDone?: () => void }) {
   const ads = useAds();
+  const company = useCompanyLabel();
   const choices = account.choices ?? [];
+
+  // Nur ansehen: auswählen darf, wer Social Media bearbeiten darf
+  if (!ads.canManage) {
+    return (
+      <Card style={styles.card}>
+        <View style={styles.cardHead}>
+          <AdsIcon />
+          <View style={styles.flex}>
+            <Text style={styles.cardTitle}>Google Ads</Text>
+            <Text style={styles.cardSub}>Noch kein Werbekonto gewählt</Text>
+          </View>
+        </View>
+        <ReadOnlyLine />
+      </Card>
+    );
+  }
+
   return (
     <Card style={styles.card}>
       <View style={styles.cardHead}>
@@ -230,7 +299,9 @@ function ChooseCard({ account, onDone }: { account: AdsAccount; onDone?: () => v
           </Text>
         </View>
       </View>
-      <Text style={styles.about}>Lunaxora zeigt die Zahlen von einem Werbekonto. Wechseln kannst du jederzeit.</Text>
+      <Text style={styles.about}>
+        Lunaxora zeigt für {company ?? 'diese Firma'} die Zahlen von einem Werbekonto. Wechseln kannst du jederzeit.
+      </Text>
       <View style={styles.choices}>
         {choices.map((c) => (
           <ChoiceRow
@@ -293,13 +364,15 @@ function ChoiceRow({ choice, current, disabled, onPress }: { choice: AdsChoice; 
 /** Verbundenes Werbekonto: Stand, Aktualisieren, Konto wechseln, Trennen */
 function AccountCard({ account }: { account: AdsAccount }) {
   const ads = useAds();
+  const company = useCompanyLabel();
+  const manage = ads.canManage;
   const [confirm, setConfirm] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [now] = useState(() => Date.now());
   const reconnect = account.status === 'reconnect';
   const mode = connectMode();
 
-  if (switching) return <ChooseCard account={account} onDone={() => setSwitching(false)} />;
+  if (switching && manage) return <ChooseCard account={account} onDone={() => setSwitching(false)} />;
 
   return (
     <Card style={styles.card}>
@@ -322,9 +395,11 @@ function AccountCard({ account }: { account: AdsAccount }) {
 
       {reconnect ? (
         <>
-          <Text style={styles.errorText}>{account.last_error ?? 'Der Zugang ist abgelaufen. Bitte verbinde Google Ads neu.'}</Text>
-          {mode === 'phone' && <Text style={styles.phoneHint}>{ADS_RECONNECT_ON_PHONE}</Text>}
-          {mode === 'browser' && ads.busy === 'connect' && <Text style={styles.phoneHint}>{ADS_BROWSER_WAIT}</Text>}
+          <Text style={styles.errorText}>
+            {account.last_error ?? (manage ? 'Der Zugang ist abgelaufen. Bitte verbinde Google Ads neu.' : 'Der Zugang ist abgelaufen.')}
+          </Text>
+          {manage && mode === 'phone' && <Text style={styles.phoneHint}>{ADS_RECONNECT_ON_PHONE}</Text>}
+          {manage && mode === 'browser' && ads.busy === 'connect' && <Text style={styles.phoneHint}>{ADS_BROWSER_WAIT}</Text>}
         </>
       ) : (
         !!account.last_error && <Text style={styles.errorText}>Letzter Abgleich: {account.last_error}</Text>
@@ -334,11 +409,13 @@ function AccountCard({ account }: { account: AdsAccount }) {
         erst nach Stunden oder Tagen.
       </Text>
 
-      {confirm ? (
+      {!manage ? (
+        <ReadOnlyLine />
+      ) : confirm ? (
         <View style={styles.confirm}>
           <Text style={styles.confirmText}>
-            Google Ads trennen? Die Zahlen verschwinden aus Lunaxora und der Zugang wird bei Google zurückgezogen. An deinen Anzeigen
-            ändert sich nichts.
+            Google Ads für {company ?? 'diese Firma'} trennen? Die Zahlen verschwinden aus Lunaxora und der Zugang wird bei Google
+            zurückgezogen. An den Anzeigen ändert sich nichts.
           </Text>
           <View style={styles.buttons}>
             <Button label="Abbrechen" variant="secondary" onPress={() => setConfirm(false)} style={styles.button} />
@@ -396,7 +473,7 @@ function AccountCard({ account }: { account: AdsAccount }) {
 
 /** Zahlen im gewählten Zeitraum: Kacheln, Ausgaben pro Tag, Kampagnen */
 function Overview({ account }: { account: AdsAccount }) {
-  const { campaigns, stats, busy } = useAds();
+  const { campaigns, stats, busy, canManage } = useAds();
   const [range, setRange] = useState<AdsRange>('30');
   const today = todayIn(account.time_zone);
   const from = rangeStart(today, Number(range));
@@ -410,7 +487,11 @@ function Overview({ account }: { account: AdsAccount }) {
     return (
       <Card style={styles.card}>
         <Text style={styles.about}>
-          {busy === 'sync' || busy === 'choose' ? 'Die Zahlen werden gerade geladen …' : 'Noch keine Zahlen – tippe auf „Aktualisieren“.'}
+          {busy === 'sync' || busy === 'choose'
+            ? 'Die Zahlen werden gerade geladen …'
+            : canManage
+              ? 'Noch keine Zahlen – tippe auf „Aktualisieren“.'
+              : 'Noch keine Zahlen.'}
         </Text>
       </Card>
     );

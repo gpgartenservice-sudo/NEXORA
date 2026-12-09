@@ -61,6 +61,7 @@ import { appInFront } from '@/features/team/team-hub-provider';
 import { useHover } from '@/hooks/use-hover';
 import { supabase } from '@/lib/supabase';
 import { useProfile } from '@/providers/profile-provider';
+import { clipUnits } from '@/lib/text';
 
 import {
   chatSubtitle,
@@ -195,7 +196,7 @@ function TesterChat() {
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const updateText = (v: string) => {
-    const next = v.slice(0, MAX_BODY);
+    const next = clipUnits(v, MAX_BODY);
     draft = next;
     setText(next);
   };

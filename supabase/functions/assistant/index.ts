@@ -596,13 +596,32 @@ async function refundQuota(deps: Deps, kind: QuotaKind, used: Consumed) {
 
 const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 
+/** Höchstens `max` UTF-16-Einheiten, aber nie ein halbes Emoji am Ende (das lehnen Datenbank/APIs ab) */
+const clipUnits = (s: string, max: number): string => {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, Math.max(0, max));
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+};
+
+/**
+ * Einzelne Emoji-Hälften (z. B. von älteren App-Versionen, die Text mitten im Emoji gekürzt haben)
+ * durch „�“ ersetzen – sonst lehnt die KI-Schnittstelle die ganze Anfrage als ungültiges JSON ab.
+ */
+const SURROGATES = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
+function wellFormedDeep(v: unknown): unknown {
+  if (typeof v === 'string') return /[\uD800-\uDFFF]/.test(v) ? v.replace(SURROGATES, (m) => (m.length === 2 ? m : '\uFFFD')) : v;
+  if (Array.isArray(v)) return v.map(wellFormedDeep);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [wellFormedDeep(k) as string, wellFormedDeep(x)]));
+  return v;
+}
+
 /** Bisheriges Gespräch als Text (nur Nutzer/Luna, gekürzt) */
 function historyText(history: unknown): string {
   if (!Array.isArray(history)) return '';
   return history
     .slice(-MAX_HISTORY)
     .filter((h) => h && typeof h.text === 'string' && (h.role === 'user' || h.role === 'nexy'))
-    .map((h) => `${h.role === 'user' ? 'Nutzer' : 'Luna'}: ${String(h.text).slice(0, MAX_HISTORY_ENTRY)}`)
+    .map((h) => `${h.role === 'user' ? 'Nutzer' : 'Luna'}: ${clipUnits(String(h.text), MAX_HISTORY_ENTRY)}`)
     .join('\n');
 }
 
@@ -664,10 +683,10 @@ async function transcribe(body: Body, deps: Deps, meter: Meter): Promise<Respons
   const hints = Array.isArray(body.hints)
     ? body.hints
         .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
-        .map((h) => h.trim().slice(0, 60))
+        .map((h) => clipUnits(h.trim(), 60))
         .slice(0, 20)
     : [];
-  const prompt = `${VOCABULARY}${hints.length ? ` ${hints.join(', ')}.` : ''}`.slice(0, 700);
+  const prompt = clipUnits(`${VOCABULARY}${hints.length ? ` ${hints.join(', ')}.` : ''}`, 700);
 
   const form = new FormData();
   form.append('file', new Blob([bytes as BlobPart], { type: mime }), `sprache.${ext}`);
@@ -779,7 +798,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
 
   let body: Body;
   try {
-    body = await req.json();
+    body = wellFormedDeep(await req.json()) as Body;
   } catch {
     return json(400, { error: 'invalid_body' });
   }
