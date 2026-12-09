@@ -1,0 +1,40 @@
+{
+  "note": "Beat-Längen (s) passend zum Sprechtext von Tom, geschätzt mit ca. 2,5 Wörtern/s. Nach Toms Aufnahme exakt nachziehen.",
+  "beats": [
+    {
+      "id": "logo",
+      "d": 2.9,
+      "vo": "Lunaxora. Die App, die wir gebraucht hätten."
+    },
+    {
+      "id": "luna",
+      "d": 2.8,
+      "vo": "Sag Luna, was ansteht."
+    },
+    {
+      "id": "social",
+      "d": 1.9,
+      "vo": "Posts? Eingeplant."
+    },
+    {
+      "id": "kunden",
+      "d": 1.9,
+      "vo": "Kunden? Sortiert."
+    },
+    {
+      "id": "finanzen",
+      "d": 2.1,
+      "vo": "Belege? Liest Luna aus."
+    },
+    {
+      "id": "fahrplan",
+      "d": 2.0,
+      "vo": "Gründen? Genau für dich."
+    },
+    {
+      "id": "cta",
+      "d": 6.6,
+      "vo": "Jetzt auf die Warteliste: Die ersten zwanzig kriegen drei Monate Pro-Version gratis. Lunaxora punkt de."
+    }
+  ]
+}

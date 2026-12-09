@@ -1,0 +1,166 @@
+{
+  "episode": "hamsterrad",
+  "title": "Du bist ein Hamster.",
+  "lines": [
+    {
+      "id": "b01",
+      "speaker": "narrator",
+      "scene": "dark_open",
+      "gap": 0.08,
+      "text": "Du bist ein Hamster. Kein Mitarbeiter.",
+      "caption": "Du bist ein || **Hamster.** ## kein ~~Mitarbeiter~~"
+    },
+    {
+      "id": "b02",
+      "speaker": "narrator",
+      "scene": "dark_open",
+      "gap": 0.15,
+      "text": "Du rennst. Und nennst es Sicherheit.",
+      "caption": "Du **rennst.** || Und nennst es || ~~Sicherheit~~."
+    },
+    {
+      "id": "b03",
+      "speaker": "narrator",
+      "scene": "phone_lock",
+      "gap": 0.08,
+      "text": "Sechs Uhr zwölf. Dein Chef schreibt schon.",
+      "caption": "**06:12** · Chef: „Kannst du heute früher kommen?“"
+    },
+    {
+      "id": "b04",
+      "speaker": "narrator",
+      "scene": "weekdays",
+      "gap": 0.08,
+      "text": "Montag bis Freitag gehören ihm. Sonntagabend: Bauchweh.",
+      "caption": "MO–FR gehören **ihm.** || Sonntag, 20 Uhr: || ==Bauchweh.=="
+    },
+    {
+      "id": "b05",
+      "speaker": "narrator",
+      "scene": "paycheck",
+      "gap": 0.08,
+      "text": "Gehalt kommt. Miete. Fixkosten. Abos. Weg.",
+      "caption": "Gehalt ➝ Miete · Fixkosten · Abos ➝ **weg.**"
+    },
+    {
+      "id": "b06",
+      "speaker": "narrator",
+      "scene": "life_bar",
+      "gap": 0.08,
+      "text": "Noch fünfundvierzig Jahre bis zur Rente.",
+      "caption": "Noch **45 Jahre** || bis zur ==Rente.=="
+    },
+    {
+      "id": "b07",
+      "speaker": "narrator",
+      "scene": "hamster_wheel",
+      "gap": 0.08,
+      "text": "Das ist kein Leben. Das ist ein Hamsterrad.",
+      "caption": "Das ist kein ~~Leben.~~ || Das ist ein || **Hamsterrad.**"
+    },
+    {
+      "id": "b08",
+      "speaker": "narrator",
+      "scene": "hamster_wheel",
+      "gap": 0.08,
+      "text": "Raus da. Bau dir was Eigenes.",
+      "caption": "Raus da. || **Bau dir was Eigenes.**"
+    },
+    {
+      "id": "b09",
+      "speaker": "narrator",
+      "scene": "business_cards",
+      "gap": 0.08,
+      "text": "Starte ein Business. Oder zwei. Drei. Oder fünf.",
+      "caption": "Starte **1** Business. Oder **2**. **3**. Oder **5**."
+    },
+    {
+      "id": "b10",
+      "speaker": "narrator",
+      "scene": "seesaw",
+      "gap": 0.08,
+      "text": "Ein Job. Eine Kündigung. Und alles wackelt.",
+      "caption": "1 Job. 1 Kündigung. Und **alles wackelt.**"
+    },
+    {
+      "id": "b11",
+      "speaker": "narrator",
+      "scene": "price_tag",
+      "gap": 0.08,
+      "text": "Nein, Bro. Kein überteuerter Kurs bringt dich dahin.",
+      "caption": "**Kein** überteuerter Kurs bringt dich dahin."
+    },
+    {
+      "id": "b12",
+      "speaker": "narrator",
+      "scene": "guru",
+      "gap": 0.08,
+      "text": "Kein Guru baut dein Business für dich.",
+      "caption": "Kein **Guru** baut dein Business für dich."
+    },
+    {
+      "id": "b13",
+      "speaker": "narrator",
+      "scene": "text_only",
+      "gap": 0.2,
+      "text": "Das kann nur einer. Du.",
+      "caption": "Das kann nur einer. ## Du"
+    },
+    {
+      "id": "b14",
+      "speaker": "narrator",
+      "scene": "avatar_question",
+      "gap": 0.08,
+      "text": "Keine Ahnung, wo du anfängst? Wie du durchstartest?",
+      "caption": "Keine Ahnung, wo du anfängst? **Wie du durchstartest?**"
+    },
+    {
+      "id": "b15",
+      "speaker": "narrator",
+      "scene": "brand_reveal",
+      "gap": 0.1,
+      "text": "Genau dafür gibt's Lunaxora.",
+      "caption": "Genau dafür gibt's ## lunaxora"
+    },
+    {
+      "id": "b16",
+      "speaker": "narrator",
+      "scene": "roadmap",
+      "gap": 0.08,
+      "text": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte.",
+      "caption": "Gründer-Fahrplan: **6 Phasen. 26 Schritte.**"
+    },
+    {
+      "id": "b17",
+      "speaker": "narrator",
+      "scene": "app_card",
+      "gap": 0.08,
+      "text": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest.",
+      "caption": "**Luna** schlägt vor. **Du** entscheidest."
+    },
+    {
+      "id": "b18",
+      "speaker": "narrator",
+      "scene": "cta_link",
+      "gap": 0.15,
+      "text": "Tritt jetzt kostenlos der Lunaxora-Warteliste bei. Lunaxora Punkt D E.",
+      "caption": "Jetzt **kostenlos** auf die Warteliste: **lunaxora.de**"
+    },
+    {
+      "id": "b19",
+      "speaker": "narrator",
+      "scene": "big_number",
+      "gap": 0.05,
+      "text": "Die Warteliste kostet dich null Euro.",
+      "caption": "0 € ## kostet dich die || **Warteliste.**"
+    },
+    {
+      "id": "b20",
+      "speaker": "narrator",
+      "scene": "text_only",
+      "gap": 0.6,
+      "text": "Das Hamsterrad kostet dich dein Leben.",
+      "caption": "Das Hamsterrad || kostet dich || **dein Leben.**"
+    }
+  ]
+}

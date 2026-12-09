@@ -1,0 +1,76 @@
+{
+  "episode": "zwei-haeuser-1",
+  "title": "Zwei Häuser · Teil 1 · Der Schuhkarton voller Belege",
+  "lines": [
+    {
+      "id": "n1",
+      "speaker": "narrator",
+      "scene": "split",
+      "gap": 0.05,
+      "caption": "Max hat 37 Belege. Lena hat 0."
+    },
+    {
+      "id": "n3b",
+      "speaker": "narrator",
+      "scene": "max",
+      "gap": 0.05,
+      "caption": "22:47. Max sucht seit 1 Stunde EINEN Tankbeleg."
+    },
+    {
+      "id": "m1",
+      "speaker": "max",
+      "scene": "max",
+      "gap": 0.1,
+      "caption": "Wo ist dieser verdammte Zettel?!"
+    },
+    {
+      "id": "n5b",
+      "speaker": "narrator",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Lena? Macht 1 Foto."
+    },
+    {
+      "id": "l1",
+      "speaker": "lena",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Luna, speicher den Beleg."
+    },
+    {
+      "id": "luna1b",
+      "speaker": "luna",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Tankstelle. 64,20 €. Fahrzeug. Speichern?"
+    },
+    {
+      "id": "l2",
+      "speaker": "lena",
+      "scene": "lena",
+      "gap": 0.05,
+      "caption": "Ja."
+    },
+    {
+      "id": "n6",
+      "speaker": "narrator",
+      "scene": "done",
+      "gap": 0.35,
+      "caption": "Fertig. 3 Sekunden."
+    },
+    {
+      "id": "n7",
+      "speaker": "narrator",
+      "scene": "twist",
+      "gap": 0.2,
+      "caption": "Max findet den Beleg übrigens im März. In der Waschmaschine."
+    },
+    {
+      "id": "n8b",
+      "speaker": "narrator",
+      "scene": "end",
+      "gap": 1.1,
+      "caption": "Teil 2: Der Kunde, der nicht zahlt."
+    }
+  ]
+}

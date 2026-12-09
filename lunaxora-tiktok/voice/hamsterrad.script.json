@@ -1,0 +1,148 @@
+{
+  "title": "Du bist ein Hamster.",
+  "angle": "Die Woche im Hamsterrad aus Du-Sicht: Wecker und Chef-Nachricht, Montag bis Freitag gehören ihm, Bauchweh am Sonntag, das Gehalt ist sofort weg, noch Jahrzehnte bis zur Rente. Das Rad dreht schneller und zerbricht dann. Die Wende: Bau dir was Eigenes, ein, zwei, drei oder fünf Businesses. Ein einzelner Job ist ein Risiko, weil eine Kündigung reicht und alles wackelt. Kein überteuerter Kurs und kein Guru bringt dich dahin, das kann nur einer: du. Wer nicht weiß, wo er anfangen oder wie er durchstarten soll, bekommt mit Lunaxora den Gründer-Fahrplan und Luna, die vorschlägt, während du entscheidest. Danach kommt der CTA zur kostenlosen Warteliste. Der Schluss ist ein harter Kontrast: Die Warteliste kostet 0 €, das Hamsterrad kostet dich dein Leben. Danach schneidet das Video hart zurück auf 'Du bist ein Hamster.', damit es loopt.",
+  "beats": [
+    {
+      "vo": "Du bist ein Hamster. Kein Mitarbeiter.",
+      "onscreen": "Du bist ein **Hamster.** ~~Mitarbeiter~~",
+      "visual": "dark_open",
+      "visualDetail": "Frame 0 ist der Hook, ohne Fade-in: 'Du bist ein Hamster.' steht schon voll da, weiß auf körnigem schwarzem Kino-Grain mit Vignette, 'Hamster.' fett und doppelt so groß. Dazu ein kurzer Bild-Shake auf dem ersten Frame. Bei 'Kein Mitarbeiter' blendet darunter klein 'Mitarbeiter' mit Motion-Blur ein und wird sofort von einem harten weißen Strich durchgestrichen.",
+      "seconds": 2.4
+    },
+    {
+      "vo": "Du rennst. Und nennst es Sicherheit.",
+      "onscreen": "Du rennst. Und nennst es ~~Sicherheit~~.",
+      "visual": "dark_open",
+      "visualDetail": "Gleiche körnige Schwarz-Weiß-Welt. Die Wörter erscheinen einzeln im Takt der Stimme mit Mikro-Zoom, ein leises Ticken setzt ein. 'Sicherheit' erscheint und wird sofort von einer weißen Linie durchgestrichen. Danach ein Whip-Pan nach rechts in die helle, hellgraue Apple-Welt.",
+      "seconds": 2.4
+    },
+    {
+      "vo": "Sechs Uhr zwölf. Dein Chef schreibt schon.",
+      "onscreen": "**06:12** · Chef: „Kannst du heute früher kommen?“",
+      "visual": "phone_lock",
+      "visualDetail": "Heller, hellgrauer Clean-Look. Ein Soft-3D-iPhone-Sperrbildschirm zeigt groß '06:12' und darunter 'Montag'. Eine Push-Benachrichtigung gleitet von oben herein, Absender 'Chef', Text 'Kannst du heute früher kommen?'. Das Phone vibriert kurz.",
+      "seconds": 2.7
+    },
+    {
+      "vo": "Montag bis Freitag gehören ihm. Sonntagabend: Bauchweh.",
+      "onscreen": "MO–FR gehören **ihm.** Sonntag, 20 Uhr: **Bauchweh.**",
+      "visual": "weekdays",
+      "visualDetail": "Wochentag-Picker MO DI MI DO FR als Pills, immer nur eine ist aktiv. Das Highlight springt schnell von MO bis FR, und jede Pill bekommt danach ein kleines graues Schloss-Icon. Zum Schluss poppt rechts blass die Pill 'SO · 20:00' auf. Sie wird aktiv und wackelt nervös, während 'Bauchweh.' groß darüber erscheint.",
+      "seconds": 2.8
+    },
+    {
+      "vo": "Gehalt kommt. Miete. Fixkosten. Abos. Weg.",
+      "onscreen": "Gehalt ➝ Miete · Fixkosten · Abos ➝ **weg.**",
+      "visual": "paycheck",
+      "visualDetail": "Gehaltskarte mit Label 'Gehalt' und dem Betrag '2.400 €', darunter klein grau 'Beispiel'. Im Takt der Stimme fliegen die Zeilen 'Miete', 'Fixkosten' und 'Abos' herein und saugen den Balken leer. Der Betrag zählt schnell auf '0 €' herunter, und bei 'Weg.' wird die Karte grau.",
+      "seconds": 2.6
+    },
+    {
+      "vo": "Noch fünfundvierzig Jahre bis zur Rente.",
+      "onscreen": "Start mit 22 → Rente mit 67: noch **45 Jahre.**",
+      "visual": "life_bar",
+      "visualDetail": "Lebens-Fortschrittsbalken, links das Label 'Start: 22', rechts 'Rente: 67'. Ganz links steht ein winziger Füllstand, darüber groß 'noch 45 Jahre'. Der Balken lädt quälend langsam, und daneben dreht sich ein Lade-Spinner wie bei einem hängenden Download.",
+      "seconds": 2.8
+    },
+    {
+      "vo": "Das ist kein Leben. Das ist ein Hamsterrad.",
+      "onscreen": "~~Leben~~ **Hamsterrad.**",
+      "visual": "hamster_wheel",
+      "visualDetail": "Minimalistisches Soft-3D-Hamsterrad, darin rennt eine kleine Figur. Ein Kalenderblatt tickt schnell 'Monat 1', 'Monat 2', 'Monat 3'. Die Speed-Lines nehmen zu, das Rad dreht immer schneller und die Figur kommt nicht vom Fleck. Oben wird 'Leben' durchgestrichen und durch fettes 'Hamsterrad.' ersetzt.",
+      "seconds": 2.8
+    },
+    {
+      "vo": "Raus da. Bau dir was Eigenes.",
+      "onscreen": "Raus da. **Bau dir was Eigenes.**",
+      "visual": "hamster_wheel",
+      "visualDetail": "Dasselbe Rad bremst abrupt. Die Figur springt heraus, landet und steht auf. Das Rad zerfällt in Soft-3D-Teile, die wegfliegen. Ein kurzer grüner Akzent-Blitz, dann ein Whip-Übergang.",
+      "seconds": 2.3
+    },
+    {
+      "vo": "Starte ein Business. Oder zwei. Drei. Oder fünf.",
+      "onscreen": "Starte **1** Business. Oder **2**. **3**. Oder **5**.",
+      "visual": "business_cards",
+      "visualDetail": "Oben rechts steht ein großer Zähler. Im Takt der Stimme landen Business-Karten auf einem Stapel. Bei '1' kommt 'Fotografie', bei '2' 'Online-Shop', bei '3' 'Nachhilfe'. Dann flippt der Zähler an der 4 vorbei direkt auf '5', und zwei Karten landen gleichzeitig: 'Social-Media-Service' und 'Webdesign'. So liegen am Ende genau 5 Karten. Jede Karte trägt nur ein neutrales Outline-Tag 'Start' mit kleinem grünem Punkt, keine Erfolgs-Haken. Ganz klein grau 'Beispiele'.",
+      "seconds": 3.1
+    },
+    {
+      "vo": "Ein Job. Eine Kündigung. Und alles wackelt.",
+      "onscreen": "1 Job. 1 Kündigung. Und **alles wackelt.**",
+      "visual": "seesaw",
+      "visualDetail": "Eine Wippe, die auf einem einzigen großen grauen Block 'Job' balanciert. Bei 'Kündigung' zieht ein Cursor den Block weg, die Wippe kracht runter und alles wackelt. Am Ende fallen drei kleinere grüne Blöcke 'Business 1', 'Business 2' und 'Business 3' verteilt auf das Brett, und die Wippe kommt ruhig ins Gleichgewicht. Sie zeigt mehrere Standbeine und keinen Gewinner-Ausschlag.",
+      "seconds": 2.8
+    },
+    {
+      "vo": "Nein, Bro. Kein überteuerter Kurs bringt dich dahin.",
+      "onscreen": "**Kein** überteuerter Kurs bringt dich dahin.",
+      "visual": "price_tag",
+      "visualDetail": "Verkaufskarte eines generischen 'Erfolgs-Kurs' mit Preis '1.997 €', rotem Badge 'Nur heute!', tickendem Countdown und durchgestrichenem Fake-Altpreis. Bei 'Kein' zieht ein dicker Strich quer über Preis und Karte, dann kippt die Karte weg. Keine echte Marke und kein echter Anbieter.",
+      "seconds": 3.2
+    },
+    {
+      "vo": "Kein Guru baut dein Business für dich.",
+      "onscreen": "Kein **Guru** baut dein Business für dich.",
+      "visual": "guru",
+      "visualDetail": "Anonyme Avatar-Karte, nur eine gesichtslose graue Silhouette, mit dem Label 'Guru' und einem glänzenden, pulsierenden Button 'Kurs kaufen'. Ein Mauszeiger schwebt darüber, klickt nicht und zieht ruhig weg. Der Button wird grau. Niemals eine echte Person, Marke oder Gesichtsähnlichkeit zeigen.",
+      "seconds": 2.6
+    },
+    {
+      "vo": "Das kann nur einer. Du.",
+      "onscreen": "Das kann nur einer. **Du.**",
+      "visual": "text_only",
+      "visualDetail": "Die Musik setzt kurz aus. Auf weißem Grund steht klein 'Das kann nur einer.', danach füllt 'Du' riesig und fett den Screen. Der Punkt dahinter ist grün und poppt als Letztes auf.",
+      "seconds": 2.2
+    },
+    {
+      "vo": "Keine Ahnung, wo du anfängst? Wie du durchstartest?",
+      "onscreen": "Keine Ahnung, wo du anfängst? **Wie du durchstartest?**",
+      "visual": "avatar_question",
+      "visualDetail": "Soft-3D-Avatar mit drei Fragezeichen über dem Kopf. Im Takt der Stimme poppen Sprechblasen auf und stapeln sich chaotisch um ihn: 'Gewerbe anmelden?', 'Kleinunternehmer ja/nein?', 'Erste Preise?', 'Geschäftskonto?'.",
+      "seconds": 3
+    },
+    {
+      "vo": "Genau dafür gibt's Lunaxora.",
+      "onscreen": "Genau dafür gibt's **lunaxora.**",
+      "visual": "brand_reveal",
+      "visualDetail": "Die Sprechblasen werden in einen einzigen Punkt eingesaugt. Der Punkt färbt sich grün, und davor schreibt sich das Wortzeichen 'lunaxora' in Kleinbuchstaben, Buchstabe für Buchstabe mit Motion-Blur. Sauberer heller Hintergrund, weicher Glow.",
+      "seconds": 1.8
+    },
+    {
+      "vo": "Dein Gründer-Fahrplan: sechs Phasen, sechsundzwanzig Schritte.",
+      "onscreen": "Gründer-Fahrplan: **6 Phasen. 26 Schritte.**",
+      "visual": "roadmap",
+      "visualDetail": "Lunaxora-Gründer-Fahrplan als vertikale Timeline mit 6 Phasen-Punkten, oben das statische Label '26 Schritte · 6 Phasen'. Darunter gleiten einzelne Beispielschritte als Zeilen herein, klein grau als 'Auszug' markiert: 'Geschäftsidee prüfen', 'Gewerbe anmelden', 'Kleinunternehmer ja/nein', 'Geschäftskonto', 'Erste Preise', 'Erstes Angebot'. Jede Zeile bekommt einen grünen Haken, und ein dünner Fortschrittsbalken wächst ein Stück mit.",
+      "seconds": 3.2
+    },
+    {
+      "vo": "Luna, deine KI-Assistentin, schlägt vor. Du entscheidest.",
+      "onscreen": "**Luna** schlägt vor. **Du** entscheidest.",
+      "visual": "app_card",
+      "visualDetail": "Lunaxora-App-Karte mit dem Avatar-Chip 'Luna' und der Frage 'Passt die Kleinunternehmerregelung zu dir? Lass uns das prüfen.'. Darunter stehen die Optionen 'Ja, prüfen' (grün), 'Erklär's mir' und 'Später'. Ein Cursor tippt auf 'Ja, prüfen', und die Option leuchtet mit grünem Haken auf. Klein darunter die Chips 'Rechnungen · Belege · Termine · Finanzen'.",
+      "seconds": 3.2
+    },
+    {
+      "vo": "Tritt jetzt kostenlos der Lunaxora-Warteliste bei. Lunaxora Punkt D E.",
+      "onscreen": "Jetzt **kostenlos** auf die Warteliste: **lunaxora.de**",
+      "visual": "cta_link",
+      "visualDetail": "Große Link-Pill 'lunaxora.de' mit grünem Punkt in der Mitte. Ein Mauszeiger fährt hin und klickt, die Pill federt ein. Darunter erscheint das Badge 'Warteliste · kostenlos' mit grünem Häkchen und klein 'Start: 1. Februar 2027'.",
+      "seconds": 3.8
+    },
+    {
+      "vo": "Die Warteliste kostet dich null Euro.",
+      "onscreen": "**0 €** kostet dich die Warteliste.",
+      "visual": "big_number",
+      "visualDetail": "Riesige '0 €' mit grünem Punkt links, rechts daneben 'kostet dich die Warteliste.'. Die Pill 'lunaxora.de' bleibt klein am unteren Rand stehen, damit der CTA sichtbar bleibt.",
+      "seconds": 2.3
+    },
+    {
+      "vo": "Das Hamsterrad kostet dich dein Leben.",
+      "onscreen": "Das Hamsterrad kostet dich **dein Leben.**",
+      "visual": "text_only",
+      "visualDetail": "Schlusszeile in großer, fetter Typo, Wort für Wort mit Motion-Blur, 'dein Leben.' kommt als Letztes. Darunter klein 'lunaxora.' mit grünem Punkt, 'lunaxora.de' und der Slogan 'Mehr Feierabend. Weniger Büro.'. Hartes Ende ohne Fade, damit das Video nahtlos in den Hook 'Du bist ein Hamster.' zurückloopt.",
+      "seconds": 2.4
+    }
+  ],
+  "caption": "Du bist ein Hamster. Kein Mitarbeiter. Kein überteuerter Kurs und kein Guru holt dich da raus, das kannst nur du. Keine Ahnung, wo du anfangen sollst? Trag dich jetzt kostenlos in die Warteliste auf lunaxora.de ein. #hamsterrad #selbstständig #gründen #businessstarten #nebengewerbe #gründer #unternehmer #9to5 #lunaxora #fyp",
+  "rationale": "Der Final-Draft bleibt in Struktur, Bogen und Motiven erhalten. Geändert ist nur, was die Prüfung bemängelt hat.\n\nHook: Die Reihenfolge ist jetzt 'Du bist ein Hamster. Kein Mitarbeiter.' Damit fällt das provokanteste Wort nach etwa 1 s, und Frame 0 zeigt den fertigen Hook. Der Loop wird dadurch sogar sauberer: '...dein Leben.' führt zu 'Du bist ein Hamster.'\n\nPflichtpunkte in Reihenfolge:\n1. Hamsterrad: Beat 1 bis 8.\n2. Ein, zwei, drei oder fünf Businesses: Beat 9 und 10.\n3. Kein überteuerter Kurs, nur du: Beat 11 bis 13.\n4. Keine Ahnung, wo anfangen oder wie durchstarten, dafür gibt's Lunaxora: Beat 14 und 15. 'Durchstarten' ist ergänzt.\n5. CTA zur kostenlosen Warteliste auf lunaxora.de: Beat 18.\n\nEhrlichkeit: Es gibt nur belegte Produktfakten, nämlich 6 Phasen, 26 Schritte, Luna schlägt vor und du entscheidest, die Warteliste ist kostenlos, Start am 1.2.2027. Das unbelegte 'bis zum ersten Angebot' als Endpunkt ist gestrichen. Zahlen sind als Beispiel oder als Allgemeinwissen markiert (22 → 67). Es gibt keine Einkommens- und keine Erfolgsversprechen. Der Guru und der Kurs sind anonym.\n\nTiming: Es sind 131 VO-Wörter, das ergibt bei 2,6 Wörtern pro Sekunde etwa 50 s plus Staccato-Pausen. Gesamt sind es 54,4 s in 20 Beats, und alle 1,8 bis 3,8 s kommt ein neues Visual."
+}
