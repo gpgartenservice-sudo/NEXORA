@@ -89,3 +89,20 @@ test('Monatsübersicht: Einnahmen − Ausgaben = Gewinn, Summe', () => {
   ]);
   assert.deepEqual(sumUp(rows), { income: 1800, expenses: 200, profit: 1600 });
 });
+
+test('Finanzen-Diagramm: Fenster bleibt stehen, solange der gewählte Monat darin liegt', async () => {
+  const { chartWindowEnd, monthsBetween } = await import('../../src/features/finance/finance-logic.ts');
+  assert.equal(monthsBetween('2026-10', '2026-12'), 2);
+  assert.equal(monthsBetween('2025-12', '2026-01'), 1);
+  const now = '2026-12';
+  // Klick auf einen Monat im Fenster: nichts verschiebt sich
+  assert.equal(chartWindowEnd('2026-12', '2026-03', now), '2026-12');
+  assert.equal(chartWindowEnd('2026-12', '2026-01', now), '2026-12');
+  // Jahresansicht -> Klick auf März 2025: Fenster Jan–Dez 2025 bleibt
+  assert.equal(chartWindowEnd('2025-12', '2025-03', now), '2025-12');
+  // einen Monat vor das Fenster geblättert: ganze 12 Monate zurück
+  assert.equal(chartWindowEnd('2026-12', '2025-12', now), '2025-12');
+  assert.equal(chartWindowEnd('2025-12', '2024-11', now), '2024-12');
+  // zurück in den laufenden Zeitraum
+  assert.equal(chartWindowEnd('2024-12', '2026-12', now), '2026-12');
+});

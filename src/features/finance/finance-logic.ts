@@ -68,6 +68,24 @@ export function addMonths(key: MonthKey, n: number): MonthKey {
   return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`;
 }
 
+/** Wie viele Monate liegt `from` vor `to`? ("2026-10" -> "2026-12" = 2) */
+export function monthsBetween(from: MonthKey, to: MonthKey): number {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return ty * 12 + tm - (fy * 12 + fm);
+}
+
+/**
+ * Letzter Monat des 12-Monats-Diagramms in Finanzen. Das Fenster bleibt stehen, solange der
+ * gewählte Monat darin liegt – ein Klick auf einen Monat verschiebt also keine Säulen.
+ * Liegt er außerhalb, springt es in ganzen 12er-Schritten ab dem laufenden Monat.
+ */
+export function chartWindowEnd(previousEnd: MonthKey, anchor: MonthKey, current: MonthKey): MonthKey {
+  if (anchor <= previousEnd && anchor >= addMonths(previousEnd, -11)) return previousEnd;
+  const back = Math.max(0, monthsBetween(anchor, current));
+  return addMonths(current, -12 * Math.floor(back / 12));
+}
+
 /** Alle Monate von bis (einschließlich) */
 export function monthRange(from: MonthKey, to: MonthKey): MonthKey[] {
   const out: MonthKey[] = [];

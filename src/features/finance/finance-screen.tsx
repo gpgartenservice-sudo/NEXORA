@@ -28,6 +28,7 @@ import {
   addMonths,
   amountIn,
   categoryLabel,
+  chartWindowEnd,
   expenseByMonth,
   fixedCostsPerMonth,
   monthKey,
@@ -66,10 +67,17 @@ export function FinanceScreen() {
     [mode, anchor, year],
   );
   const period = useMemo(() => new Set(periodMonths), [periodMonths]);
-  const chartMonths = useMemo(
-    () => (mode === 'month' ? monthRange(addMonths(anchor, -11), anchor) : periodMonths),
-    [mode, anchor, periodMonths],
-  );
+  // Diagramm: 12 Monate, die stehen bleiben, solange der gewählte Monat darin liegt (keine springenden Säulen)
+  const [chartEnd, setChartEnd] = useState<MonthKey>(current);
+  const wantEnd = mode === 'year' ? `${year}-12` : chartWindowEnd(chartEnd, anchor, current);
+  if (wantEnd !== chartEnd) setChartEnd(wantEnd);
+  const chartMonths = useMemo(() => monthRange(addMonths(wantEnd, -11), wantEnd), [wantEnd]);
+  const chartTitle =
+    mode === 'year'
+      ? `Verlauf ${year}`
+      : wantEnd === current
+        ? 'Die letzten 12 Monate'
+        : `${monthLabel(chartMonths[0])} bis ${monthLabel(wantEnd)}`;
 
   const chartRows = useMemo(() => summarize(orders, expenses, chartMonths), [orders, expenses, chartMonths]);
   const totals = sumUp(summarize(orders, expenses, periodMonths));
@@ -192,7 +200,7 @@ export function FinanceScreen() {
 
       <Reveal delay={240}>
         <Card>
-          <Text style={styles.cardTitle}>{mode === 'month' ? 'Die letzten 12 Monate' : `Verlauf ${year}`}</Text>
+          <Text style={styles.cardTitle}>{chartTitle}</Text>
           <FinanceChart
             rows={chartRows}
             selected={mode === 'month' ? anchor : null}
