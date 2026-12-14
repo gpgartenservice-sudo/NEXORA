@@ -10,7 +10,7 @@ import { usePlan, useProGate } from '@/features/plan/plan-provider';
 import { copyText } from '@/features/social/copy-text';
 import { SUPABASE_URL } from '@/lib/supabase';
 
-import { feedUrls } from './appointment-logic';
+import { calendarCheck, feedUrls } from './appointment-logic';
 import { useAppointments } from './appointments-provider';
 import { ProBadge } from '@/components/ui/pro-badge';
 
@@ -45,25 +45,10 @@ export function CalendarSubscription({ onClose }: { onClose: () => void }) {
       if (!urls) return {};
       try {
         const res = await fetch(urls.https);
-        const body = await res.text();
-        if (res.status === 404 && !body.includes('BEGIN:VCALENDAR')) {
-          return {
-            error:
-              'Die Server-Funktion „calendar“ fehlt noch in Supabase (Anleitung: supabase/README.md, Abschnitt „Termine & Kalender-Abo“).',
-          };
-        }
-        if (res.status === 401)
-          return {
-            error:
-              'Die Server-Funktion „calendar“ verlangt eine Anmeldung. Schalte bei der Funktion „Verify JWT“ aus – Kalender-Apps melden sich nicht an.',
-          };
-        if (!res.ok || !body.includes('BEGIN:VCALENDAR'))
-          return { error: `Der Kalender kam nicht an (${res.status}). ${body.slice(0, 200)}` };
-        const count = (body.match(/BEGIN:VEVENT/g) ?? []).length;
-        return { success: `Funktioniert – ${count} ${count === 1 ? 'Termin' : 'Termine'} im Kalender.` };
+        return calendarCheck(res.status, await res.text(), SUPABASE_URL);
       } catch (e) {
         return {
-          error: `Keine Antwort von der Server-Funktion. Ist „calendar“ in Supabase angelegt und „Verify JWT“ ausgeschaltet?\n\nTechnische Details: ${String(e)}`,
+          error: `Keine Antwort von der Edge Function „calendar“. Ist sie in Supabase unter Edge Functions angelegt und „Verify JWT“ ausgeschaltet?\n\nTechnische Details: ${String(e)}`,
         };
       }
     });

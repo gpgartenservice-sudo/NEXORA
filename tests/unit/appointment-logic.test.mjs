@@ -237,3 +237,19 @@ test('Ungültige oder Postgres-Zeitstempel: kein Absturz, Termine bleiben lesbar
   );
   assert.doesNotThrow(() => openItems(orders, customers, now));
 });
+
+test('Abo testen: fehlende Edge Function und unbekannter Link sind zwei verschiedene Meldungen', async () => {
+  const { calendarCheck, projectRef } = await import('../../src/features/appointments/appointment-logic.ts');
+  const url = 'https://txifgiuxecaphmaucmdf.supabase.co';
+  assert.equal(projectRef(url), 'txifgiuxecaphmaucmdf');
+  // Supabase selbst: Funktion gibt es in diesem Projekt nicht
+  const missing = calendarCheck(404, '{"code":"NOT_FOUND","message":"Requested function was not found"}', url);
+  assert.match(missing.error, /Edge Function „calendar“ fehlt im Supabase-Projekt txifgiuxecaphmaucmdf/);
+  assert.match(missing.error, /calendar_feed/);
+  // die Funktion läuft, kennt aber den Link nicht
+  assert.match(calendarCheck(404, 'Kalender nicht gefunden.', url).error, /neuen Link/);
+  assert.match(calendarCheck(401, '', url).error, /Verify JWT/);
+  assert.match(calendarCheck(500, 'Schlüssel ungültig', url).error, /\(500\)\. Schlüssel ungültig/);
+  const ok = calendarCheck(200, 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VEVENT\nBEGIN:VEVENT\nEND:VEVENT\nEND:VCALENDAR', url);
+  assert.equal(ok.success, 'Funktioniert – 2 Termine im Kalender.');
+});

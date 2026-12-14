@@ -435,6 +435,36 @@ export function feedUrls(supabaseUrl: string, token: string) {
   };
 }
 
+/** Projekt-Kennung aus der Supabase-Adresse ("https://abc.supabase.co" -> "abc") */
+export function projectRef(supabaseUrl: string): string {
+  const m = /^https?:\/\/([^./]+)\.supabase\./i.exec(supabaseUrl.trim());
+  return m ? m[1] : supabaseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+}
+
+/**
+ * „Abo testen“: Antwort der Edge Function „calendar“ deuten. Wichtig: Ein 404 kann zweierlei
+ * heißen – Supabase kennt die Funktion nicht (dann fehlt sie in diesem Projekt; die
+ * Datenbank-Funktion calendar_feed reicht nicht), oder die Funktion läuft, kennt aber den
+ * Abo-Link nicht (dann neuen Link erzeugen).
+ */
+export function calendarCheck(status: number, body: string, supabaseUrl: string): { error?: string; success?: string } {
+  if (status === 200 && body.includes('BEGIN:VCALENDAR')) {
+    const count = (body.match(/BEGIN:VEVENT/g) ?? []).length;
+    return { success: `Funktioniert – ${count} ${count === 1 ? 'Termin' : 'Termine'} im Kalender.` };
+  }
+  if (status === 404 && /Requested function was not found|"NOT_FOUND"/i.test(body)) {
+    return {
+      error: `Die Edge Function „calendar“ fehlt im Supabase-Projekt ${projectRef(supabaseUrl)} (Edge Functions, nicht Database → Functions: die Datenbank-Funktion „calendar_feed“ ist etwas anderes und reicht allein nicht). Anleitung: supabase/README.md, Abschnitt „Termine & Kalender-Abo“.`,
+    };
+  }
+  if (status === 404) return { error: 'Die Funktion „calendar“ läuft, kennt diesen Abo-Link aber nicht. Erzeuge einen neuen Link.' };
+  if (status === 401)
+    return {
+      error: 'Die Edge Function „calendar“ verlangt eine Anmeldung. Schalte bei der Funktion „Verify JWT“ aus – Kalender-Apps melden sich nicht an.',
+    };
+  return { error: `Der Kalender kam nicht an (${status}). ${body.slice(0, 200)}` };
+}
+
 /** Zeitpunkt in lokaler Zeit: "JJJJ-MM-TTTHH:MM" (bzw. nur "JJJJ-MM-TT") – so rechnet Luna */
 export function localStamp(iso: string, dateOnly = false): string {
   const d = new Date(iso);
