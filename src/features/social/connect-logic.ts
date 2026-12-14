@@ -100,6 +100,83 @@ export function normalizeUrl(url: string | null | undefined): string | null {
   }
 }
 
+/**
+ * Woran man dasselbe Video erkennt – auch wenn der Link anders aussieht (anderer Nutzername,
+ * Abfrage-Teil, www): TikTok-Video-ID, Instagram-Kürzel, sonst der bereinigte Link.
+ */
+export function contentKey(url: string | null | undefined): string | null {
+  const link = normalizeUrl(url);
+  if (!link) return null;
+  const tiktok = link.match(/^(?:[a-z]+\.)?tiktok\.com\/(?:@[^/]+\/)?(?:video|photo)\/(\d+)/);
+  if (tiktok) return `tiktok:${tiktok[1]}`;
+  const insta = link.match(/^instagram\.com\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
+  if (insta) return `instagram:${insta[1]}`;
+  return link;
+}
+
+/** Schlüssel eines Videos: aus dem Link, sonst Plattform + ID der Plattform */
+export const videoKey = (v: Pick<SocialVideo, 'url' | 'platform' | 'external_id'>): string =>
+  contentKey(v.url) ?? `${v.platform}:${v.external_id}`;
+
+/** Schlüssel eines Posts (nur über seinen Link) */
+export const postKey = (p: { url: string | null }): string | null => contentKey(p.url);
+
+const syncedMs = (v: SocialVideo) => {
+  const ms = toMs(v.synced_at);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+/**
+ * Dasselbe Video kann mehrfach gespeichert sein (z. B. nach neuem Verbinden: neues Konto, neue
+ * Zeilen). Pro Video bleibt eine Zeile – die zuletzt abgeglichene (aktuelle Zahlen); ihre
+ * Zuordnung zur Idee übernimmt sie von einer Kopie, falls sie selbst noch keine hat.
+ */
+export function dedupeVideos(videos: SocialVideo[]): SocialVideo[] {
+  const groups = new Map<string, SocialVideo[]>();
+  for (const v of videos) {
+    const key = videoKey(v);
+    const list = groups.get(key);
+    if (list) list.push(v);
+    else groups.set(key, [v]);
+  }
+  const out: SocialVideo[] = [];
+  for (const list of groups.values()) {
+    if (list.length === 1) {
+      out.push(list[0]);
+      continue;
+    }
+    const fresh = [...list].sort((a, b) => syncedMs(b) - syncedMs(a))[0];
+    const linked = fresh.post_id ? null : list.find((v) => v.post_id);
+    out.push(linked ? { ...fresh, post_id: linked.post_id, auto_link: true } : fresh);
+  }
+  // Reihenfolge wie geladen (neueste Veröffentlichung zuerst)
+  const order = new Map(videos.map((v, i) => [v.id, i]));
+  return out.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+}
+
+/** Alle gespeicherten Zeilen desselben Videos (für Zuordnen/Lösen – sonst käme die Kopie zurück) */
+export function sameVideoIds(video: SocialVideo, rows: SocialVideo[]): string[] {
+  const key = videoKey(video);
+  return [...new Set([video.id, ...rows.filter((v) => videoKey(v) === key).map((v) => v.id)])];
+}
+
+/**
+ * Zeilen desselben Videos, die noch nicht an „ihrer“ Idee hängen: Hängt eine Kopie an genau
+ * einer Idee, sollen alle Kopien dorthin (in der Datenbank). Von Hand gelöste bleiben gelöst.
+ */
+export function linkRepairs(rows: SocialVideo[]): { ids: string[]; postId: string }[] {
+  const groups = new Map<string, SocialVideo[]>();
+  for (const v of rows) groups.set(videoKey(v), [...(groups.get(videoKey(v)) ?? []), v]);
+  const out: { ids: string[]; postId: string }[] = [];
+  for (const list of groups.values()) {
+    const postIds = [...new Set(list.map((v) => v.post_id).filter((id): id is string => !!id))];
+    if (postIds.length !== 1) continue;
+    const ids = list.filter((v) => !v.post_id && v.auto_link).map((v) => v.id);
+    if (ids.length) out.push({ ids, postId: postIds[0] });
+  }
+  return out;
+}
+
 const STOP = new Set(
   'und oder aber der die das den dem des ein eine einen einem einer eines ich du er sie es wir ihr mit für von vom zum zur auf aus bei bis nach über unter vor im in am an als auch wie was wer wo so noch nur mal mein meine dein deine sein ist sind war hat habe hast nicht kein keine ganz sehr mehr dass dann denn doch schon jetzt heute hier the and for you your this that with from'.split(
     ' ',
@@ -133,15 +210,23 @@ const postWords = (p: LinkablePost) => keywords(`${p.title} ${p.caption ?? ''} $
 
 export type Match = { videoId: string; postId: string; reason: 'url' | 'text' };
 
-/** Welche Plattformen sind je Post schon belegt (durch zugeordnete Videos) */
-function usedPlatforms(videos: SocialVideo[]): Map<string, Set<ConnectedPlatform>> {
-  const used = new Map<string, Set<ConnectedPlatform>>();
+/** Welche Plattformen sind je Post schon belegt – und von welchem Video (Schlüssel) */
+type Used = Map<string, Map<ConnectedPlatform, string>>;
+
+function usedPlatforms(videos: SocialVideo[]): Used {
+  const used: Used = new Map();
   for (const v of videos) {
     if (!v.post_id) continue;
-    if (!used.has(v.post_id)) used.set(v.post_id, new Set());
-    used.get(v.post_id)!.add(v.platform);
+    if (!used.has(v.post_id)) used.set(v.post_id, new Map());
+    used.get(v.post_id)!.set(v.platform, videoKey(v));
   }
   return used;
+}
+
+/** Hat der Post für diese Plattform schon ein ANDERES Video? (eine Kopie desselben Videos zählt nicht) */
+function taken(used: Used, postId: string, video: SocialVideo): boolean {
+  const key = used.get(postId)?.get(video.platform);
+  return key !== undefined && key !== videoKey(video);
 }
 
 function dateOf(p: LinkablePost): number | null {
@@ -152,10 +237,10 @@ function dateOf(p: LinkablePost): number | null {
 
 type Scored = { post: LinkablePost; shared: number; score: number };
 
-function candidates(video: SocialVideo, posts: LinkablePost[], used: Map<string, Set<ConnectedPlatform>>): Scored[] {
+function candidates(video: SocialVideo, posts: LinkablePost[], used: Used): Scored[] {
   const words = keywords(video.caption);
   return posts
-    .filter((p) => !used.get(p.id)?.has(video.platform))
+    .filter((p) => !taken(used, p.id, video))
     .map((post) => ({ post, ...overlap(words, postWords(post)) }))
     .filter((c) => c.shared > 0)
     .sort((a, b) => b.score - a.score || b.shared - a.shared);
@@ -163,7 +248,7 @@ function candidates(video: SocialVideo, posts: LinkablePost[], used: Map<string,
 
 /**
  * Neue Videos automatisch der passenden Idee zuordnen – vorsichtig:
- * 1. gleicher Link, oder
+ * 1. dasselbe Video (TikTok-Video-ID, Instagram-Kürzel oder gleicher Link), oder
  * 2. Text passt deutlich (mind. 2 gemeinsame Wörter, 60 % Übereinstimmung),
  *    Datum der Idee höchstens 14 Tage entfernt und eindeutig der beste Treffer.
  * Je Idee höchstens ein Video pro Plattform. Von Hand gelöste Zuordnungen bleiben gelöst.
@@ -176,14 +261,12 @@ export function matchVideos(videos: SocialVideo[], posts: LinkablePost[]): Match
     .sort((a, b) => (a.published_at ?? '').localeCompare(b.published_at ?? ''));
   const take = (video: SocialVideo, post: LinkablePost, reason: Match['reason']) => {
     matches.push({ videoId: video.id, postId: post.id, reason });
-    if (!used.has(post.id)) used.set(post.id, new Set());
-    used.get(post.id)!.add(video.platform);
+    if (!used.has(post.id)) used.set(post.id, new Map());
+    used.get(post.id)!.set(video.platform, videoKey(video));
   };
   for (const video of open) {
-    const link = normalizeUrl(video.url);
-    const byUrl = link
-      ? posts.find((p) => normalizeUrl(p.url) === link && !used.get(p.id)?.has(video.platform))
-      : undefined;
+    const key = videoKey(video);
+    const byUrl = posts.find((p) => postKey(p) === key && !taken(used, p.id, video));
     if (byUrl) {
       take(video, byUrl, 'url');
       continue;
@@ -232,7 +315,9 @@ const sum = (values: (number | null)[]): number | null => {
  * zusammengezählt). Nur was sich ändert; null = nichts zu tun.
  * Eigene Zahlen werden nur überschrieben, wenn die Plattform einen Wert liefert.
  */
-export function postPatchFromVideos(post: LinkablePost, linked: SocialVideo[]): PostPatch | null {
+export function postPatchFromVideos(post: LinkablePost, rows: SocialVideo[]): PostPatch | null {
+  // dasselbe Video doppelt gespeichert: nur einmal zählen
+  const linked = dedupeVideos(rows);
   if (!linked.length) return null;
   const sorted = [...linked].sort((a, b) => (a.published_at ?? '').localeCompare(b.published_at ?? ''));
   const patch: PostPatch = {};
@@ -315,6 +400,196 @@ export function postFromVideo(video: SocialVideo) {
     saves: clamp(video.saves),
     ...steps,
   };
+}
+
+/** Was beim Übernehmen passiert: Videos, zu denen es schon einen Post gibt, werden nur verknüpft */
+export type ImportPlan = { link: { videoId: string; postId: string }[]; create: SocialVideo[] };
+
+/**
+ * „Übernehmen“ ohne Doppelte: Gibt es zum Video schon einen Post (gleiches Video im Link),
+ * wird es mit diesem verknüpft statt einen zweiten anzulegen. `videos` = ohne Kopien (dedupeVideos).
+ */
+export function planImport(videos: SocialVideo[], posts: LinkablePost[]): ImportPlan {
+  const used = usedPlatforms(videos);
+  const plan: ImportPlan = { link: [], create: [] };
+  const seen = new Set<string>();
+  const open = videos
+    .filter((v) => !v.post_id)
+    .sort((a, b) => (a.published_at ?? '').localeCompare(b.published_at ?? ''));
+  for (const video of open) {
+    const key = videoKey(video);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const existing = posts.find((p) => postKey(p) === key && !taken(used, p.id, video));
+    if (existing) {
+      plan.link.push({ videoId: video.id, postId: existing.id });
+      if (!used.has(existing.id)) used.set(existing.id, new Map());
+      used.get(existing.id)!.set(video.platform, key);
+    } else {
+      plan.create.push(video);
+    }
+  }
+  return plan;
+}
+
+// ---------------------------------------------------------------------------
+// Doppelte Posts (mehrere Posts zum selben Video)
+// ---------------------------------------------------------------------------
+
+/** Was das Zusammenführen von einem Post braucht */
+export type MergeablePost = LinkablePost & {
+  created_at: string;
+  script: string | null;
+  followers: number | null;
+  step_concept: boolean;
+  step_produced: boolean;
+  step_edited: boolean;
+  step_caption: boolean;
+};
+
+/** Nur echte Video-Kennungen machen zwei Posts zu „demselben Video“ – nicht z. B. die eigene Website als Link */
+const isVideoId = (key: string | null): key is string => !!key && /^(?:tiktok|instagram):/.test(key);
+
+/**
+ * Posts, die zum selben Video gehören (dieselbe TikTok-Video-ID bzw. dasselbe Instagram-Kürzel im
+ * Link oder im verknüpften Video), als Gruppen – nur Gruppen mit mehr als einem Post, ältester zuerst.
+ */
+export function samePostGroups<P extends { id: string; url: string | null; created_at: string }>(
+  posts: P[],
+  rows: SocialVideo[],
+): P[][] {
+  const parent = posts.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const byKey = new Map<string, number>();
+  const index = new Map(posts.map((p, i) => [p.id, i]));
+  const keysOf = new Map<number, string[]>();
+  posts.forEach((p, i) => {
+    const k = postKey(p);
+    keysOf.set(i, isVideoId(k) ? [k] : []);
+  });
+  for (const v of rows) {
+    const i = v.post_id ? index.get(v.post_id) : undefined;
+    const k = videoKey(v);
+    if (i !== undefined && isVideoId(k)) keysOf.get(i)!.push(k);
+  }
+  for (const [i, keys] of keysOf) {
+    for (const k of keys) {
+      const j = byKey.get(k);
+      if (j === undefined) byKey.set(k, i);
+      else parent[find(i)] = find(j);
+    }
+  }
+  const groups = new Map<number, P[]>();
+  posts.forEach((p, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), p]));
+  return [...groups.values()]
+    .filter((g) => g.length > 1)
+    .map((g) => [...g].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)));
+}
+
+type MergeText = 'title' | 'script' | 'caption' | 'hashtags';
+type MergeFill = 'script' | 'caption' | 'hashtags' | 'url' | 'planned_for';
+const NUMBERS = ['views', 'likes', 'comments', 'shares', 'saves', 'followers'] as const;
+const STEPS = ['step_concept', 'step_produced', 'step_edited', 'step_caption'] as const;
+const same = (v: string | null | undefined) => (v ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+export type PostMergePatch = Partial<
+  Pick<MergeablePost, MergeFill | 'published_at' | 'platforms' | (typeof NUMBERS)[number] | (typeof STEPS)[number]>
+>;
+export type PostMerge = {
+  /** bleibt (der älteste – meist die eigene Idee) */
+  keep: string;
+  /** wird gelöscht – nur, wenn dabei nichts Eigenes verloren geht */
+  drop: string[];
+  /** Ergänzungen für den bleibenden Post */
+  patch: PostMergePatch;
+  /** Videos, die an einem gelöschten Post hingen und an den bleibenden kommen */
+  relink: string[];
+};
+
+/**
+ * Doppelte Posts zum selben Video zusammenführen – vorsichtig: Der älteste bleibt, leere Felder
+ * füllt er aus den Kopien, Zahlen nimmt er jeweils die höchsten (sie wachsen nur). Eine Kopie wird
+ * nur gelöscht, wenn ihre Texte nichts Eigenes enthalten (leer, gleich oder genau das, was beim
+ * Übernehmen aus dem Video entstanden wäre). Sonst bleibt sie stehen.
+ */
+export function planPostMerge(posts: MergeablePost[], rows: SocialVideo[]): PostMerge[] {
+  const merges: PostMerge[] = [];
+  for (const group of samePostGroups(posts, rows)) {
+    const [keep, ...rest] = group;
+    const ids = new Set(group.map((p) => p.id));
+    // Texte, die beim Übernehmen aus einem dieser Videos entstehen
+    const imported: Record<MergeText, Set<string>> = { title: new Set(), script: new Set(), caption: new Set(), hashtags: new Set() };
+    for (const v of rows) {
+      if (!v.post_id || !ids.has(v.post_id)) continue;
+      const p = postFromVideo(v);
+      imported.title.add(same(p.title));
+      imported.caption.add(same(p.caption));
+      imported.hashtags.add(same(p.hashtags));
+    }
+    const keyOfGroup = new Set(group.map((p) => postKey(p)).filter(Boolean));
+    for (const v of rows) {
+      if (!keyOfGroup.has(videoKey(v))) continue;
+      const p = postFromVideo(v);
+      imported.title.add(same(p.title));
+      imported.caption.add(same(p.caption));
+      imported.hashtags.add(same(p.hashtags));
+    }
+    const merged: MergeablePost = { ...keep };
+    const drop: MergeablePost[] = [];
+    for (const copy of rest) {
+      const own = (['title', 'script', 'caption', 'hashtags'] as const).some((f) => {
+        const v = same(copy[f]);
+        return v !== '' && v !== same(merged[f]) && !imported[f].has(v);
+      });
+      if (own) continue;
+      drop.push(copy);
+      for (const f of ['script', 'caption', 'hashtags', 'url', 'planned_for'] as const) {
+        if (!merged[f] && copy[f]) merged[f] = copy[f];
+      }
+      if (copy.published_at && (!merged.published_at || copy.published_at < merged.published_at)) {
+        merged.published_at = copy.published_at;
+      }
+      merged.platforms = [...new Set([...merged.platforms, ...copy.platforms])];
+      for (const n of NUMBERS) {
+        const a = merged[n];
+        const b = copy[n];
+        if (typeof b === 'number' && (typeof a !== 'number' || b > a)) merged[n] = b;
+      }
+      for (const st of STEPS) merged[st] = merged[st] || copy[st];
+    }
+    if (!drop.length) continue;
+    const patch: PostMergePatch = {};
+    for (const f of ['script', 'caption', 'hashtags', 'url', 'planned_for', 'published_at'] as const) {
+      if (merged[f] !== keep[f]) patch[f] = merged[f];
+    }
+    if (merged.platforms.length !== keep.platforms.length) patch.platforms = merged.platforms;
+    for (const n of NUMBERS) if (merged[n] !== keep[n]) patch[n] = merged[n];
+    for (const st of STEPS) if (merged[st] !== keep[st]) patch[st] = merged[st];
+    const dropIds = new Set(drop.map((p) => p.id));
+    merges.push({
+      keep: keep.id,
+      drop: [...dropIds],
+      patch,
+      relink: rows.filter((v) => v.post_id && dropIds.has(v.post_id)).map((v) => v.id),
+    });
+  }
+  return merges;
+}
+
+/**
+ * Für die Zahlen: Posts zum selben Video nur einmal zählen – es zählt der mit den meisten Aufrufen
+ * (der aktuellste Stand). Hilft auch Lesenden, die nichts zusammenführen dürfen.
+ */
+export function withoutDuplicatePosts<P extends { id: string; url: string | null; created_at: string; views: number | null }>(
+  posts: P[],
+  rows: SocialVideo[],
+): P[] {
+  const hidden = new Set<string>();
+  for (const group of samePostGroups(posts, rows)) {
+    const best = [...group].sort((a, b) => (b.views ?? -1) - (a.views ?? -1))[0];
+    for (const p of group) if (p.id !== best.id) hidden.add(p.id);
+  }
+  return hidden.size ? posts.filter((p) => !hidden.has(p.id)) : posts;
 }
 
 // ---------------------------------------------------------------------------

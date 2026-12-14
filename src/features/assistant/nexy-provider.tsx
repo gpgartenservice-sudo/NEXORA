@@ -25,7 +25,7 @@ import { useCalendarEvents } from '@/features/appointments/use-calendar-events';
 import { useFollowups } from '@/features/dunning/followups-provider';
 import { nexyGoals, nexyTodos } from '@/features/goals/goals-logic';
 import { useGoals } from '@/features/goals/goals-provider';
-import { followerGrowth } from '@/features/social/connect-logic';
+import { followerGrowth, withoutDuplicatePosts } from '@/features/social/connect-logic';
 import { useSocialConnect } from '@/features/social/connect-provider';
 import { adsDigest, todayIn } from '@/features/ads/ads-logic';
 import { useAds } from '@/features/ads/ads-provider';
@@ -325,7 +325,8 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         orders: crm.orders,
         documents: docs.documents,
         expenses: finance.expenses,
-        posts: social.posts,
+        // Posts zum selben Video nur einmal (sonst zählte Luna Aufrufe doppelt)
+        posts: withoutDuplicatePosts(social.posts, connected.videoRows),
         upcoming: events.entries,
         followups,
         todos: { entries: todoCtx.entries, open: todoCtx.open },
@@ -412,6 +413,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
       docs.documents,
       finance.expenses,
       social.posts,
+      connected.videoRows,
       connected.accounts,
       connected.stats,
       ads.account,

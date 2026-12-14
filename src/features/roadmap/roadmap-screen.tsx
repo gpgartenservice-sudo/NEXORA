@@ -13,6 +13,7 @@ import { askGrowthPlan } from '@/features/assistant/assistant-api';
 import { NexyAvatar } from '@/features/assistant/nexy-avatar';
 import { useCrm } from '@/features/crm/crm-provider';
 import { useFinance } from '@/features/finance/finance-provider';
+import { withoutDuplicatePosts } from '@/features/social/connect-logic';
 import { useSocialConnect } from '@/features/social/connect-provider';
 import { useSocial } from '@/features/social/social-provider';
 import { playSound } from '@/features/sound/ui-sound';
@@ -108,7 +109,7 @@ export function RoadmapScreen() {
       customers: crm.customers,
       orders: crm.orders,
       expenses: finance.expenses,
-      posts: social.posts,
+      posts: withoutDuplicatePosts(social.posts, connected.videoRows),
       accounts: connected.accounts.map((a) => ({ platform: a.platform, followers: a.followers })),
     });
     const { plan: raw, error: askError } = await askGrowthPlan(snapshot);

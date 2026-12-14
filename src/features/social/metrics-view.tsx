@@ -9,6 +9,8 @@ import { StatRow, StatTile } from '@/features/crm/ui';
 import { useHover } from '@/hooks/use-hover';
 import { toMs } from '@/lib/dates';
 
+import { withoutDuplicatePosts } from './connect-logic';
+import { useSocialConnect } from './connect-provider';
 import { PlatformBadges } from './post-card';
 import { compactNumber, computePostStatus, engagementRate, PLATFORMS, summarizeMetrics } from './social-logic';
 import type { SocialPost } from './social-provider';
@@ -16,7 +18,10 @@ import type { SocialPost } from './social-provider';
 type Range = '30' | '90' | 'all';
 
 /** Zahlen der veröffentlichten Posts: Aufrufe, Interaktionen, Follower, Top-Posts. */
-export function MetricsView({ posts }: { posts: SocialPost[] }) {
+export function MetricsView({ posts: all }: { posts: SocialPost[] }) {
+  // Posts zum selben TikTok-/Instagram-Video nur einmal zählen
+  const { videoRows } = useSocialConnect();
+  const posts = withoutDuplicatePosts(all, videoRows);
   const [range, setRange] = useState<Range>('30');
   // Zeitpunkt einmal beim Öffnen festhalten (Darstellung bleibt stabil)
   const [now] = useState(() => Date.now());

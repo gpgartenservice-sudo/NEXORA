@@ -48,7 +48,8 @@ const video = (o) => ({
   id: 'v1',
   account_id: 'a1',
   platform: 'tiktok',
-  external_id: '71',
+  // jedes Video hat seine eigene ID bei der Plattform (gleiche ID = dasselbe Video)
+  external_id: o.id && o.id !== 'v1' ? `71-${o.id}` : '71',
   caption: null,
   url: null,
   thumbnail_url: null,

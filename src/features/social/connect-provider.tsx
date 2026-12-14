@@ -10,10 +10,15 @@ import {
   connectedMeanwhile,
   connectedMeanwhileText,
   dayBefore,
+  dedupeVideos,
+  linkRepairs,
   matchVideos,
   needsSync,
+  planImport,
+  planPostMerge,
   postFromVideo,
   postPatchFromVideos,
+  sameVideoIds,
   socialWriteDenied,
   type AccountStat,
   type ConnectedPlatform,
@@ -29,7 +34,10 @@ export type ConnectBusy = { action: 'connect' | 'sync' | 'disconnect'; platform?
 type State = {
   accounts: SocialAccount[];
   stats: AccountStat[];
+  /** Pro Video eine Zeile (Kopien desselben Videos zusammengefasst) */
   videos: SocialVideo[];
+  /** Alle gespeicherten Zeilen, auch Kopien – nur zum Erkennen doppelter Posts */
+  videoRows: SocialVideo[];
   loading: boolean;
   /** Datenbank-Skript für verbundene Konten fehlt */
   tablesMissing: boolean;
@@ -78,6 +86,17 @@ async function fetchAccounts(companyId: string): Promise<SocialAccount[] | null>
   return a.error ? null : ((a.data ?? []) as SocialAccount[]);
 }
 
+/** Nur die Videos der Firma (frischer Stand vor dem Aufräumen) – null bei Fehler */
+async function fetchRows(companyId: string): Promise<SocialVideo[] | null> {
+  const v = await supabase
+    .from('social_videos')
+    .select(VIDEO_COLUMNS)
+    .eq('user_id', companyId)
+    .order('published_at', { ascending: false })
+    .limit(300);
+  return v.error ? null : ((v.data ?? []) as SocialVideo[]);
+}
+
 /** Konten, Follower-Verlauf (120 Tage) und Videos der Firma laden */
 async function fetchAll(companyId: string): Promise<Loaded> {
   const [a, s, v] = await Promise.all([
@@ -122,7 +141,10 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
   const canRead = access.can('social');
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [stats, setStats] = useState<AccountStat[]>([]);
-  const [videos, setVideos] = useState<SocialVideo[]>([]);
+  /** Alle gespeicherten Zeilen – dasselbe Video kann mehrfach dabei sein (z. B. nach neuem Verbinden) */
+  const [rows, setRows] = useState<SocialVideo[]>([]);
+  /** Pro Video eine Zeile – das sehen Ansicht und Zahlen */
+  const videos = useMemo(() => dedupeVideos(rows), [rows]);
   const [loading, setLoading] = useState(true);
   const [tablesMissing, setTablesMissing] = useState(false);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
@@ -137,7 +159,7 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
     setShownFor(userId);
     setAccounts([]);
     setStats([]);
-    setVideos([]);
+    setRows([]);
     setLoading(true);
     setTablesMissing(false);
     setBusy(null);
@@ -157,10 +179,12 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
   const current = useCallback((id: string) => alive.current && company.current === id, []);
 
   // immer der aktuelle Stand für asynchrone Abläufe
-  const live = useRef({ social, accounts, videos, canManage });
+  const live = useRef({ social, accounts, videos, rows, canManage });
   useEffect(() => {
-    live.current = { social, accounts, videos, canManage };
-  }, [social, accounts, videos, canManage]);
+    live.current = { social, accounts, videos, rows, canManage };
+  }, [social, accounts, videos, rows, canManage]);
+  /** Aufräumen/Zuordnen nacheinander – nie zweimal gleichzeitig (sonst doppelte Änderungen) */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   /** Geladene Daten übernehmen; liefert die Videos (null bei Fehler) */
   const apply = useCallback((r: Loaded): SocialVideo[] | null => {
@@ -173,7 +197,7 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
     setTablesMissing(false);
     setAccounts(r.accounts);
     setStats(r.stats);
-    setVideos(r.videos);
+    setRows(r.videos);
     return r.videos;
   }, []);
 
@@ -206,40 +230,93 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
     if (userId) await reload(userId);
   }, [userId, reload]);
 
-  /** Neue Videos den Ideen zuordnen und Zahlen in die Posts übernehmen (nur mit Bearbeiten-Recht) */
+  /**
+   * Aufräumen und zuordnen (nur mit Bearbeiten-Recht), immer nacheinander:
+   * 1. Kopien desselben Videos an die Idee hängen, an der schon eine Kopie hängt
+   * 2. doppelte Posts zum selben Video zusammenführen (nur wenn nichts Eigenes verloren geht)
+   * 3. neue Videos den passenden Ideen zuordnen
+   * 4. Zahlen der Videos in die Posts übernehmen (jedes Video zählt einmal)
+   */
   const applyLinks = useCallback(
-    async (list: SocialVideo[], id: string): Promise<number> => {
-      const { social: s, canManage: may } = live.current;
-      if (!may) return 0;
-      const matches = matchVideos(list, s.posts);
-      let next = list;
-      let linked = 0;
-      for (const m of matches) {
+    (list: SocialVideo[], id: string): Promise<number> => {
+      const run = async (): Promise<number> => {
+        const { social: s, canManage: may } = live.current;
+        if (!may || !current(id)) return 0;
+        // frisch aus der Datenbank: ein vorheriger Durchgang kann inzwischen etwas geändert haben
+        let next = (await fetchRows(id)) ?? list;
+        if (!current(id)) return 0;
+        const setPost = (ids: string[], postId: string | null) => {
+          const set = new Set(ids);
+          next = next.map((v) => (set.has(v.id) ? { ...v, post_id: postId, auto_link: postId !== null || v.auto_link } : v));
+        };
+
+        for (const fix of linkRepairs(next)) {
+          if (!current(id)) return 0;
+          const { error } = await supabase.from('social_videos').update({ post_id: fix.postId }).in('id', fix.ids).eq('user_id', id);
+          if (!error) setPost(fix.ids, fix.postId);
+        }
+
+        let posts = s.posts;
+        for (const merge of planPostMerge(posts, next)) {
+          if (!current(id)) return 0;
+          if (merge.relink.length) {
+            const { error } = await supabase
+              .from('social_videos')
+              .update({ post_id: merge.keep })
+              .in('id', merge.relink)
+              .eq('user_id', id);
+            // Videos nicht umhängen können → Kopie nicht löschen (sonst wären sie lose)
+            if (error) continue;
+            setPost(merge.relink, merge.keep);
+          }
+          if (Object.keys(merge.patch).length) {
+            const r = await s.updatePost(merge.keep, merge.patch);
+            if (r.error) continue;
+            if (r.data) posts = posts.map((p) => (p.id === merge.keep ? r.data! : p));
+          }
+          for (const dropId of merge.drop) {
+            const r = await s.deletePost(dropId);
+            if (!r.error) posts = posts.filter((p) => p.id !== dropId);
+          }
+        }
+
+        let linked = 0;
+        for (const m of matchVideos(dedupeVideos(next), posts)) {
+          if (!current(id)) return linked;
+          const video = next.find((v) => v.id === m.videoId);
+          const ids = video ? sameVideoIds(video, next).filter((vid) => !next.find((v) => v.id === vid)?.post_id) : [m.videoId];
+          const { error } = await supabase.from('social_videos').update({ post_id: m.postId }).in('id', ids).eq('user_id', id);
+          if (error) continue;
+          linked++;
+          setPost(ids, m.postId);
+        }
         if (!current(id)) return linked;
-        const { error } = await supabase
-          .from('social_videos')
-          .update({ post_id: m.postId })
-          .eq('id', m.videoId)
-          .eq('user_id', id);
-        if (error) continue;
-        linked++;
-        next = next.map((v) => (v.id === m.videoId ? { ...v, post_id: m.postId } : v));
-      }
-      if (!current(id)) return linked;
-      setVideos(next);
-      const byPost = new Map<string, SocialVideo[]>();
-      for (const v of next) if (v.post_id) byPost.set(v.post_id, [...(byPost.get(v.post_id) ?? []), v]);
-      for (const [postId, list2] of byPost) {
-        if (!current(id)) break;
-        const post = s.posts.find((p) => p.id === postId);
-        if (!post) continue;
-        const patch = postPatchFromVideos(post, list2);
-        if (patch) await s.updatePost(postId, patch);
-      }
-      return linked;
+        setRows(next);
+        const byPost = new Map<string, SocialVideo[]>();
+        for (const v of next) if (v.post_id) byPost.set(v.post_id, [...(byPost.get(v.post_id) ?? []), v]);
+        for (const [postId, list2] of byPost) {
+          if (!current(id)) break;
+          const post = posts.find((p) => p.id === postId);
+          if (!post) continue;
+          const patch = postPatchFromVideos(post, list2);
+          if (patch) await s.updatePost(postId, patch);
+        }
+        return linked;
+      };
+      const job = queue.current.then(run, run);
+      queue.current = job.catch(() => undefined);
+      return job;
     },
     [current],
   );
+
+  // Einmal pro Firma nach dem Laden aufräumen (doppelte Posts/Kopien) – auch ohne neuen Abgleich
+  const tidied = useRef('');
+  useEffect(() => {
+    if (loading || social.loading || !canManage || !userId || tidied.current === userId) return;
+    tidied.current = userId;
+    void applyLinks(live.current.rows, userId);
+  }, [loading, social.loading, canManage, userId, applyLinks]);
 
   const loadSetup = useCallback(async () => {
     const r = await setupStatus();
@@ -412,20 +489,23 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
 
   const linkVideo = useCallback(
     async (videoId: string, postId: string | null): Promise<string | undefined> => {
-      const { videos: list, social: s, canManage: may } = live.current;
+      const { videos: list, rows: all, social: s, canManage: may } = live.current;
       if (!may) return socialWriteDenied();
       const id = userId;
       const video = list.find((v) => v.id === videoId);
       if (!video) return 'Dieses Video gibt es nicht mehr.';
+      // alle gespeicherten Kopien desselben Videos – sonst hinge eine Kopie noch an der alten Idee
+      const ids = sameVideoIds(video, all);
       const { error } = await supabase
         .from('social_videos')
         .update({ post_id: postId, auto_link: postId !== null })
-        .eq('id', videoId)
+        .in('id', ids)
         .eq('user_id', id);
       if (!current(id)) return undefined;
       if (error) return `Die Zuordnung konnte nicht gespeichert werden.\n\nTechnische Details: ${error.message}`;
-      const next = list.map((v) => (v.id === videoId ? { ...v, post_id: postId, auto_link: postId !== null } : v));
-      setVideos(next);
+      const changed = new Set(ids);
+      const next = all.map((v) => (changed.has(v.id) ? { ...v, post_id: postId, auto_link: postId !== null } : v));
+      setRows(next);
       // Zahlen in die betroffenen Posts (beim Lösen bleiben die bisherigen Zahlen stehen)
       for (const pid of [postId, video.post_id]) {
         if (!pid || !current(id)) continue;
@@ -452,6 +532,12 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
       const id = userId;
       const video = live.current.videos.find((v) => v.id === videoId);
       if (!video) return { error: 'Dieses Video gibt es nicht mehr.' };
+      // Gibt es zu diesem Video schon einen Post? Dann nur verknüpfen – kein zweiter Post
+      const existing = planImport(live.current.videos, live.current.social.posts).link.find((l) => l.videoId === videoId);
+      if (existing) {
+        const error = await linkVideo(videoId, existing.postId);
+        return error ? { error } : { postId: existing.postId };
+      }
       const created = await live.current.social.createPost(postFromVideo(video));
       if (!current(id)) return {};
       if (!created.data) return { error: created.error };
@@ -462,45 +548,54 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
   );
 
   const importAll = useCallback(async (): Promise<{ count: number; error?: string }> => {
-    const { videos: list, social: s, canManage: may } = live.current;
+    const { videos: list, rows: all, social: s, canManage: may } = live.current;
     if (!may) return { count: 0, error: socialWriteDenied() };
     const id = userId;
-    const open = list.filter((v) => !v.post_id).sort((a, b) => (a.published_at ?? '').localeCompare(b.published_at ?? ''));
-    if (!open.length) return { count: 0 };
-    const created = await s.createPosts(open.map(postFromVideo));
+    // Videos, zu denen es schon einen Post gibt, nur verknüpfen – für die übrigen Posts anlegen
+    const plan = planImport(list, s.posts);
+    if (!plan.link.length && !plan.create.length) return { count: 0 };
+    const created = plan.create.length ? await s.createPosts(plan.create.map(postFromVideo)) : { data: [] };
     if (!current(id)) return { count: 0 };
     const posts = created.data ?? [];
     // Posts kommen in derselben Reihenfolge zurück – zur Sicherheit über den Link abgleichen
-    const pairs = open
-      .map((v, i) => {
-        const byUrl = v.url ? posts.find((p) => p.url === v.url) : undefined;
-        return { video: v, post: byUrl ?? posts[i] };
-      })
-      .filter((x): x is { video: SocialVideo; post: (typeof posts)[number] } => !!x.post);
+    const pairs = [
+      ...plan.link.map((l) => ({ video: list.find((v) => v.id === l.videoId)!, postId: l.postId })),
+      ...plan.create
+        .map((v, i) => {
+          const byUrl = v.url ? posts.find((p) => p.url === v.url) : undefined;
+          return { video: v, postId: (byUrl ?? posts[i])?.id };
+        })
+        .filter((x): x is { video: SocialVideo; postId: string } => !!x.postId),
+    ].filter((x) => !!x.video);
     const linked = new Map<string, string>();
     let failed = 0;
     for (let i = 0; i < pairs.length; i += 10) {
       if (!current(id)) return { count: 0 };
       const batch = pairs.slice(i, i + 10);
       const results = await Promise.all(
-        batch.map(({ video, post }) =>
-          supabase
+        batch.map(({ video, postId }) => {
+          const ids = sameVideoIds(video, all);
+          return supabase
             .from('social_videos')
-            .update({ post_id: post.id, auto_link: true })
-            .eq('id', video.id)
-            .eq('user_id', id),
-        ),
+            .update({ post_id: postId, auto_link: true })
+            .in('id', ids)
+            .eq('user_id', id)
+            .then((r) => ({ ...r, ids, postId }));
+        }),
       );
-      results.forEach((r, j) => (r.error ? failed++ : linked.set(batch[j].video.id, batch[j].post.id)));
+      for (const r of results) {
+        if (r.error) failed++;
+        else for (const vid of r.ids) linked.set(vid, r.postId);
+      }
     }
     if (!current(id)) return { count: 0 };
-    setVideos((shown) =>
+    setRows((shown) =>
       shown.map((v) => (linked.has(v.id) ? { ...v, post_id: linked.get(v.id)!, auto_link: true } : v)),
     );
     const error =
       created.error ??
       (failed ? `${failed} ${failed === 1 ? 'Video konnte' : 'Videos konnten'} nicht verknüpft werden – versuch es gleich noch einmal.` : undefined);
-    return { count: posts.length, error };
+    return { count: posts.length + plan.link.length, error };
   }, [userId, current]);
 
   const value = useMemo<State>(
@@ -508,6 +603,7 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
       accounts,
       stats,
       videos,
+      videoRows: rows,
       loading,
       tablesMissing,
       setup,
@@ -531,6 +627,7 @@ export function SocialConnectProvider({ userId, children }: { userId: string; ch
       accounts,
       stats,
       videos,
+      rows,
       loading,
       tablesMissing,
       setup,
