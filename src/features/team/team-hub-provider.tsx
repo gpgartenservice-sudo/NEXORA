@@ -82,6 +82,9 @@ export function appInFront(): boolean {
 const CHATS_EVERY = 30_000;
 const ABSENCES_EVERY = 60_000;
 
+/** Jede Live-Verbindung bekommt ein eigenes Thema – ein neues Einhängen erwischt nie die alte, die gerade geht */
+let chatChannelSeq = 0;
+
 export const CHAT_LABEL = { alle: 'Alle im Team', leitung: 'Leitung' } as const;
 
 function parseSummaries(raw: unknown): ChatSummary[] {
@@ -210,7 +213,7 @@ export function TeamHubProvider({ children }: { children: ReactNode }) {
     if (!active) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const channel = supabase
-      .channel(`team-chat-${ws}`)
+      .channel(`team-chat-${ws}-${++chatChannelSeq}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'team_messages', filter: `company_id=eq.${ws}` },
