@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { TextField } from '@/components/auth/text-field';
 import { Screen } from '@/components/layout/screen';
@@ -14,7 +14,8 @@ import { Colors, Spacing } from '@/constants/theme';
 import { profilePrefillAllowed } from '@/features/companies/company-logic';
 import { useCompanies } from '@/features/companies/company-provider';
 import { validReviewUrl } from '@/features/dunning/dunning-logic';
-import { LEGAL_FORMS, isCorporation } from '@/features/onboarding/options';
+import { LegalFormInput } from '@/features/onboarding/legal-form-input';
+import { legalFormInfo } from '@/features/onboarding/options';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { validateEmail } from '@/lib/validation';
 import { useAuth } from '@/providers/auth-provider';
@@ -103,10 +104,10 @@ function toValues(draft: Draft): Omit<Seller, 'logo_id'> {
     privacy_url: clean(draft.privacy_url),
     legal_form: draft.legal_form,
     // nur speichern, was zur Rechtsform gehört
-    partners: draft.legal_form === 'gbr' ? clean(draft.partners) : null,
-    managing_director: isCorporation(draft.legal_form) ? clean(draft.managing_director) : null,
-    register_court: isCorporation(draft.legal_form) ? clean(draft.register_court) : null,
-    register_number: isCorporation(draft.legal_form) ? clean(draft.register_number) : null,
+    partners: legalFormInfo(draft.legal_form).partners ? clean(draft.partners) : null,
+    managing_director: legalFormInfo(draft.legal_form).managers ? clean(draft.managing_director) : null,
+    register_court: legalFormInfo(draft.legal_form).register ? clean(draft.register_court) : null,
+    register_number: legalFormInfo(draft.legal_form).register ? clean(draft.register_number) : null,
   };
 }
 
@@ -201,7 +202,8 @@ function CompanyForm() {
   const missingInvoice = missingSellerFields(preview, 'invoice');
   const nameHint = legalNameHint(preview);
   const footer = legalFooterLines(preview);
-  const team = draft.legal_form === 'gbr' || isCorporation(draft.legal_form);
+  const legal = legalFormInfo(draft.legal_form);
+  const team = legal.tax !== 'personal' && legal.tax !== 'none';
 
   return (
     <>
@@ -221,14 +223,7 @@ function CompanyForm() {
           <Card>
             <Text style={styles.cardTitle}>Absender</Text>
             {field('company_name', 'Firmenname', {
-              placeholder:
-                draft.legal_form === 'ug'
-                  ? 'z. B. Lena Design UG (haftungsbeschränkt)'
-                  : draft.legal_form === 'gmbh'
-                    ? 'z. B. Lena Design GmbH'
-                    : draft.legal_form === 'gbr'
-                      ? 'z. B. Lena & Tom Design GbR'
-                      : 'z. B. Lena Design Studio',
+              placeholder: legal.nameSuffix?.example ?? 'z. B. Lena Design Studio',
             })}
             {!!nameHint && <Text style={styles.warn}>{nameHint}</Text>}
             {field('owner_name', team ? 'Ansprechpartner/in' : 'Inhaber/in', { placeholder: 'Vor- und Nachname', autoCapitalize: 'words' })}
@@ -249,43 +244,33 @@ function CompanyForm() {
       <Reveal delay={250}>
         <Card>
           <Text style={styles.cardTitle}>Rechtsform</Text>
-          <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Rechtsform">
-            {LEGAL_FORMS.map((f) => {
-              const active = draft.legal_form === f.key;
-              return (
-                <Pressable
-                  key={f.key}
-                  onPress={() => set('legal_form', f.key)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: active }}
-                  style={[styles.chip, active && styles.chipActive]}>
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {f.emoji} {f.title}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {draft.legal_form === 'gbr' && (
+          <LegalFormInput value={draft.legal_form} onChange={(key) => set('legal_form', key)} />
+          {legal.partners && (
             <>
-              {field('partners', 'Gesellschafter/innen', { placeholder: 'z. B. Lena Schmidt, Tom Becker', autoCapitalize: 'words' })}
+              {field('partners', legal.partners.label, { placeholder: 'z. B. Lena Schmidt, Tom Becker', autoCapitalize: 'words' })}
               <Text style={styles.hint}>
                 Alle Namen, kommagetrennt – stehen unten auf Angeboten und Rechnungen. Zu mehreren? Mit Business teilt ihr ein Konto (Profil → Team).
               </Text>
             </>
           )}
-          {isCorporation(draft.legal_form) && (
-            <>
-              {field('managing_director', 'Geschäftsführer/in', { placeholder: 'Vor- und Nachname (bei mehreren kommagetrennt)', autoCapitalize: 'words' })}
-              <View style={styles.row}>
-                <View style={styles.flex}>{field('register_court', 'Registergericht', { placeholder: 'z. B. Amtsgericht Köln' })}</View>
-                <View style={styles.flex}>{field('register_number', 'Handelsregister-Nr.', { placeholder: 'z. B. HRB 12345', autoCapitalize: 'characters' })}</View>
+          {legal.managers && field('managing_director', legal.managers.label, { placeholder: legal.managers.placeholder, autoCapitalize: 'words' })}
+          {legal.register && (
+            <View style={styles.row}>
+              <View style={styles.flex}>{field('register_court', 'Registergericht', { placeholder: 'z. B. Amtsgericht Köln' })}</View>
+              <View style={styles.flex}>
+                {field('register_number', `${legal.register.name}-Nr.`, { placeholder: `z. B. ${legal.register.example.replace(/^z\. B\. /, '')}`, autoCapitalize: 'characters' })}
               </View>
-              <Text style={styles.hint}>
-                Pflicht auf allen Geschäftsbriefen einer {draft.legal_form === 'ug' ? 'UG' : 'GmbH'} (§ 35a GmbHG): Rechtsform,
-                Sitz, Registergericht, Registernummer und alle Geschäftsführer.
-              </Text>
-            </>
+            </View>
+          )}
+          {(legal.register?.required || legal.managers?.required) && (
+            <Text style={styles.hint}>
+              {legal.key === 'ug' || legal.key === 'gmbh'
+                ? `Pflicht auf allen Geschäftsbriefen einer ${legal.short} (§ 35a GmbHG): Rechtsform, Sitz, Registergericht, Registernummer und alle Geschäftsführer.`
+                : `Pflicht auf allen Geschäftsbriefen (${legal.short}): Rechtsform, Sitz, Registergericht und Registernummer${legal.managers?.required ? ` sowie ${legal.managers.label}` : ''}.`}
+            </Text>
+          )}
+          {legal.key === 'foreign' && (
+            <Text style={styles.hint}>Für ausländische Gesellschaften gelten eigene Pflichtangaben – am besten mit der Steuerberatung abstimmen.</Text>
           )}
           {(draft.legal_form === 'none' || !draft.legal_form) && (
             <Text style={styles.hint}>Noch nicht angemeldet? Der Fahrplan zeigt dir, wie es geht.</Text>
@@ -388,17 +373,5 @@ const styles = StyleSheet.create({
   zip: { width: 130 },
   hint: { color: Colors.textFaint, fontSize: 13, lineHeight: 18 },
   warn: { color: '#F5B94A', fontSize: 13, lineHeight: 18 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  chipActive: { backgroundColor: Colors.accent, borderColor: Colors.accent },
-  chipText: { color: Colors.text, fontSize: 13.5, fontWeight: '600' },
-  chipTextActive: { color: Colors.onAccent },
   disclaimer: { color: Colors.textFaint, fontSize: 12.5, textAlign: 'center' },
 });

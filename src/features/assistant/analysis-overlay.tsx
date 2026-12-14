@@ -32,6 +32,13 @@ import { NexyAvatar } from './nexy-avatar';
 /** Stand der Analyse: läuft, fertig (Antwort da) oder fehlgeschlagen (Fehler steht im Chat) */
 export type AnalysisPhase = 'running' | 'done' | 'failed';
 
+export type AnalysisTexts = { done: string; failed: string; hide: string };
+const CHAT_TEXTS: AnalysisTexts = {
+  done: 'HIER IST DEIN ERGEBNIS',
+  failed: 'MEHR DAZU IM CHAT',
+  hide: 'Ausblenden – Luna rechnet im Chat weiter',
+};
+
 /**
  * Ablauf: Luna wird zum Lichtpunkt und zündet einmal rundherum alle Bereiche (intro) → der Punkt
  * blitzt von Bereich zu Bereich (scan) → zurück zur Mitte (return) → Luna ist wieder da (done/failed).
@@ -116,7 +123,16 @@ function pickNext(current: number, previous: number, count: number): number {
  * Antwort da ist. Zum Schluss fliegt der Punkt zur Mitte, Lichtstrahlen schießen zu allen Bereichen,
  * Luna ist wieder da: „Analyse fertig“. „Ausblenden“ schließt vorher – Luna rechnet im Chat weiter.
  */
-export function AnalysisOverlay({ phase, onClose }: { phase: AnalysisPhase; onClose: () => void }) {
+export function AnalysisOverlay({
+  phase,
+  onClose,
+  texts = CHAT_TEXTS,
+}: {
+  phase: AnalysisPhase;
+  onClose: () => void;
+  /** Texte für einen anderen Ort als den Chat (z. B. Wachstums-Fahrplan) */
+  texts?: AnalysisTexts;
+}) {
   const areas = useAnalyzedAreas();
   const entries = useEntryCount();
   const count = Math.max(areas.length, 1);
@@ -335,9 +351,9 @@ export function AnalysisOverlay({ phase, onClose }: { phase: AnalysisPhase; onCl
   const title = step === 'done' ? 'Analyse fertig' : step === 'failed' ? 'Das hat nicht geklappt' : 'Luna analysiert dein Unternehmen';
   const status =
     step === 'done'
-      ? 'HIER IST DEIN ERGEBNIS'
+      ? texts.done
       : step === 'failed'
-        ? 'MEHR DAZU IM CHAT'
+        ? texts.failed
         : step === 'intro' || !area
           ? '› BEREICHE WERDEN VERBUNDEN'
           : `› ${area.label.toUpperCase()}`;
@@ -417,7 +433,7 @@ export function AnalysisOverlay({ phase, onClose }: { phase: AnalysisPhase; onCl
 
         {!ended && (
           <Pressable onPress={close} accessibilityRole="button" hitSlop={10} style={styles.hide}>
-            <Text style={styles.hideText}>Ausblenden – Luna rechnet im Chat weiter</Text>
+            <Text style={styles.hideText}>{texts.hide}</Text>
           </Pressable>
         )}
       </Animated.View>

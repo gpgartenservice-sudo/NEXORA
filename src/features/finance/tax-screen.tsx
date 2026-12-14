@@ -16,6 +16,7 @@ import { useCrm } from '@/features/crm/crm-provider';
 import { formatEuro } from '@/features/crm/order-logic';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { pdfSupported } from '@/features/documents/save-pdf';
+import { legalFormInfo } from '@/features/onboarding/options';
 import { usePlan, useProGate } from '@/features/plan/plan-provider';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useHover } from '@/hooks/use-hover';
@@ -83,6 +84,7 @@ export function TaxScreen() {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const t = useTaxYear(year);
+  const legal = legalFormInfo(t.seller.legal_form);
   const { logoFor, logo } = useDocuments();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(null);
@@ -176,17 +178,25 @@ export function TaxScreen() {
         back={{ label: 'Finanzen', onPress: back }}
         help={<TutorialButton id="steuern" />}
       />
-      {(t.seller.legal_form === 'ug' || t.seller.legal_form === 'gmbh') && (
+      {legal.tax === 'corporate' && (
         <Notice>
-          Bei einer {t.seller.legal_form === 'ug' ? 'UG' : 'GmbH'} zahlt die Firma selbst Steuern: rund 15 %
-          Körperschaftsteuer plus Soli und die Gewerbesteuer deiner Gemeinde – zusammen meist etwa 30 % vom Gewinn. Was du
-          dir auszahlst (Gehalt, Gewinnausschüttung), versteuerst du zusätzlich privat. Stell den Steuer-Topf unten
-          entsprechend ein und plane den Jahresabschluss mit deiner Steuerberatung.
+          Bei einer {legal.short} zahlt die Firma selbst Steuern: rund 15 % Körperschaftsteuer plus Soli und die
+          Gewerbesteuer deiner Gemeinde – zusammen meist etwa 30 % vom Gewinn. Was du dir auszahlst (Gehalt,
+          Gewinnausschüttung), versteuerst du zusätzlich privat. Stell den Steuer-Topf unten entsprechend ein und plane den
+          Jahresabschluss mit deiner Steuerberatung.
         </Notice>
       )}
-      {t.seller.legal_form === 'gbr' && (
+      {legal.tax === 'partnership' && (
         <Notice>
-          GbR: Jeder versteuert seinen Gewinnanteil selbst. Die GbR gibt eine Feststellungs- und bei Gewerbe eine Gewerbesteuererklärung ab. Der Steuer-Topf gilt fürs ganze Business.
+          {legal.short}: Jeder versteuert seinen Gewinnanteil selbst. Die Gesellschaft gibt eine Feststellungs- und bei
+          Gewerbe eine Gewerbesteuererklärung ab. Der Steuer-Topf gilt fürs ganze Business.
+        </Notice>
+      )}
+      {legal.tax === 'nonprofit' && (
+        <Notice>
+          Ist deine Organisation ({legal.short}) als gemeinnützig anerkannt, ist sie weitgehend von Körperschaft- und Gewerbesteuer befreit –
+          Einnahmen aus einem wirtschaftlichen Geschäftsbetrieb können trotzdem steuerpflichtig sein. Klär die Einzelheiten mit
+          deiner Steuerberatung.
         </Notice>
       )}
       <Reveal delay={120}>

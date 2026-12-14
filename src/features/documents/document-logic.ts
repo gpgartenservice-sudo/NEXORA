@@ -1,11 +1,13 @@
 /**
  * Beträge und Pflichtangaben für Angebote und Rechnungen.
  *
- * Bewusst ohne Imports, damit die Funktionen einzeln getestet werden können
- * (tests/unit/document-logic.test.mjs).
+ * Nur ein Import (die Rechtsformen, auch ohne Imports), damit die Funktionen einzeln
+ * getestet werden können (tests/unit/document-logic.test.mjs).
  *
  * Hinweise nach bestem Wissen (Stand 2026) – ersetzt keine Steuerberatung.
  */
+
+import { legalFormInfo, type LegalForm } from '../onboarding/options';
 
 export type DocumentKind = 'offer' | 'invoice';
 
@@ -44,7 +46,7 @@ export type Seller = {
   register_number?: string | null;
 };
 
-export type SellerLegalForm = 'none' | 'sole' | 'freelance' | 'gbr' | 'ug' | 'gmbh';
+export type SellerLegalForm = LegalForm;
 
 export const LEGAL_KEYS = ['legal_form', 'partners', 'managing_director', 'register_court', 'register_number'] as const;
 
@@ -310,46 +312,41 @@ export function missingSellerFields(s: Seller, kind: DocumentKind): string[] {
     if (!s.tax_number?.trim() && !s.vat_id?.trim()) missing.push('Steuernummer oder USt-IdNr.');
     if (!s.iban?.trim()) missing.push('IBAN für die Überweisung');
   }
-  // UG/GmbH: Pflichtangaben auf allen Geschäftsbriefen (§ 35a GmbHG)
-  if (s.legal_form === 'ug' || s.legal_form === 'gmbh') {
-    if (!s.register_court?.trim() || !s.register_number?.trim()) missing.push('Registergericht und HRB-Nummer');
-    if (!s.managing_director?.trim()) missing.push('Geschäftsführer/in');
-  }
+  // Pflichtangaben auf allen Geschäftsbriefen, z. B. UG/GmbH (§ 35a GmbHG), e.K., OHG/KG, AG, eG
+  const info = legalFormInfo(s.legal_form);
+  if (info.register?.required && (!s.register_court?.trim() || !s.register_number?.trim()))
+    missing.push(info.register.example.startsWith('HRB') ? 'Registergericht und HRB-Nummer' : `Registergericht und Nummer (${info.register.name})`);
+  if (info.managers?.required && !s.managing_director?.trim()) missing.push(info.managers.label);
   return missing;
 }
 
 /** Zusatzzeilen für die Fußzeile je nach Rechtsform (Pflicht- bzw. empfohlene Angaben). */
 export function legalFooterLines(s: Seller): string[] {
   const t = (v?: string | null) => v?.trim() ?? '';
-  switch (s.legal_form) {
-    case 'gbr':
-      return t(s.partners) ? [`Gesellschafter: ${t(s.partners)}`] : [];
-    case 'ug':
-    case 'gmbh': {
-      const lines: string[] = [];
-      if (t(s.city)) lines.push(`Sitz: ${t(s.city)}`);
-      const reg = [t(s.register_court) && `Registergericht ${t(s.register_court)}`, t(s.register_number)].filter(Boolean).join(', ');
-      if (reg) lines.push(reg);
-      if (t(s.managing_director)) lines.push(`Geschäftsführung: ${t(s.managing_director)}`);
-      return lines;
-    }
-    default:
-      // Einzelunternehmen/Freiberufler mit Fantasienamen: Vor- und Nachname gehört dazu
-      return t(s.company_name) && t(s.owner_name) && t(s.company_name) !== t(s.owner_name) ? [`Inhaber/in: ${t(s.owner_name)}`] : [];
+  const info = legalFormInfo(s.legal_form);
+  const lines: string[] = [];
+  // Einzelunternehmen/Freiberufler/e.K. mit Fantasienamen: Vor- und Nachname gehört dazu
+  if (info.tax === 'personal' || info.tax === 'none') {
+    if (t(s.company_name) && t(s.owner_name) && t(s.company_name) !== t(s.owner_name)) lines.push(`Inhaber/in: ${t(s.owner_name)}`);
   }
+  if (info.partners && t(s.partners)) lines.push(`${info.partners.footer}: ${t(s.partners)}`);
+  if (info.register) {
+    const reg = [t(s.register_court) && `Registergericht ${t(s.register_court)}`, t(s.register_number)].filter(Boolean).join(', ');
+    if (t(s.city) && (reg || info.managers)) lines.push(`Sitz: ${t(s.city)}`);
+    if (reg) lines.push(reg);
+  } else if (info.managers && t(s.city)) {
+    lines.push(`Sitz: ${t(s.city)}`);
+  }
+  if (info.managers && t(s.managing_director)) lines.push(`${info.managers.footer}: ${t(s.managing_director)}`);
+  return lines;
 }
 
 /** Hinweis, wenn der Firmenname nicht zur Rechtsform passt (z. B. UG ohne Zusatz). */
 export function legalNameHint(s: Pick<Seller, 'legal_form' | 'company_name'>): string | null {
   const name = s.company_name?.trim() ?? '';
   if (!name) return null;
-  if (s.legal_form === 'ug' && !/UG\s*\(haftungsbeschränkt\)|Unternehmergesellschaft\s*\(haftungsbeschränkt\)/i.test(name))
-    return 'Bei einer UG muss „UG (haftungsbeschränkt)“ im Firmennamen stehen.';
-  if (s.legal_form === 'gmbh' && !/GmbH|Gesellschaft mit beschränkter Haftung/i.test(name))
-    return 'Bei einer GmbH muss „GmbH“ im Firmennamen stehen.';
-  if (s.legal_form === 'gbr' && !/GbR|Gesellschaft bürgerlichen Rechts/i.test(name))
-    return 'Tipp: Schreib „GbR“ hinter euren Namen, damit Kunden die Rechtsform erkennen.';
-  return null;
+  const suffix = legalFormInfo(s.legal_form).nameSuffix;
+  return suffix && !suffix.test.test(name) ? suffix.hint : null;
 }
 
 /** Fehlende Angaben zum Kunden (Rechnung: Name und Anschrift sind Pflicht). */

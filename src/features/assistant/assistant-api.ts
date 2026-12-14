@@ -261,3 +261,44 @@ export async function readReceipt(file: string, mime: string): Promise<ReceiptRe
     return { error: 'Keine Verbindung zu Luna. Prüfe deine Internetverbindung.' };
   return { error: `Luna hat nicht geantwortet.\n\nTechnische Details: ${String(error.message ?? error)}` };
 }
+
+export type GrowthResult = { plan?: unknown; error?: string; notSetUp?: boolean; quota?: boolean };
+
+/**
+ * Wachstums-Fahrplan von Luna (Server-Funktion, Modus "growth"): schickt zusammengezählte Zahlen
+ * zur Firma (growthSnapshot) und bekommt Analyse + Phasen zurück. Zählt wie eine Luna-Nachricht.
+ */
+export async function askGrowthPlan(context: object): Promise<GrowthResult> {
+  const { data, error } = await supabase.functions.invoke('assistant', {
+    body: { mode: 'growth', today: todayIso(), context },
+  });
+  if (!error) return { plan: data?.plan ?? null };
+
+  const http = await httpFailure(error);
+  if (http) {
+    if (http.status === 404) return { error: SETUP, notSetUp: true };
+    if (http.code === 'missing_api_key')
+      return { error: 'Luna ist fast eingerichtet: In Supabase fehlt noch das Geheimnis ANTHROPIC_API_KEY.', notSetUp: true };
+    if (http.code === 'invalid_api_key')
+      return { error: 'Der API-Schlüssel für Claude ist ungültig. Bitte prüfe ANTHROPIC_API_KEY in Supabase.', notSetUp: true };
+    // Die alte Server-Funktion kennt den Wachstums-Fahrplan noch nicht und vermisst den Text
+    if (http.code === 'empty_text')
+      return {
+        error:
+          'In Supabase läuft noch eine ältere Version der Server-Funktion „assistant“ – ohne Wachstums-Fahrplan. Bitte den neuen Code einspielen (supabase/README.md, Abschnitt 34).',
+        notSetUp: true,
+      };
+    if (http.status === 401) return { error: 'Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.' };
+    if (http.status === 429) return { error: 'Gerade sind es zu viele Anfragen. Versuch es in einer Minute noch einmal.' };
+    if (http.code === 'role_forbidden')
+      return { error: 'In deiner Rolle im Team ist Luna ausgeschaltet. Das kann die Leitung unter Profil → Team ändern.' };
+    if (http.code === 'quota_exceeded') {
+      const text = quotaExceededText('nexy', http.plan, http.limit);
+      showPlanWall({ quota: 'nexy', text });
+      return { error: text, quota: true };
+    }
+    return { error: `Luna konnte gerade keinen Fahrplan erstellen. Versuch es noch einmal.\n\nTechnische Details: ${technical(http)}` };
+  }
+  if (error instanceof FunctionsFetchError) return { error: 'Keine Verbindung zu Luna. Prüfe deine Internetverbindung.' };
+  return { error: `Luna hat nicht geantwortet.\n\nTechnische Details: ${String(error.message ?? error)}` };
+}

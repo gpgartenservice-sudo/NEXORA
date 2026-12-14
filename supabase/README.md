@@ -63,6 +63,8 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261219090000_push_mitteilungen.sql` | Echte Push-Mitteilungen direkt an Apple (APNs) und Google (FCM), ohne Expo: Geräte mit Schaltern, Warteschlange `push_outbox`, Push für Team-Chat und Angebote (löst den Expo-Push für Angebote aus `20261125090000_push_angebote.sql` ab, alte Expo-Kennzeichen werden ignoriert); danach Funktion `push` deployen (Abschnitt 31) |
 | `20261220090000_tester_chat.sql` | Tester-Chat für alle Tester + LUNAXORA-Team: Nachrichten, Moderation, Push, nach dem Start nur lesen, 30 Tage danach gelöscht; braucht das Skript davor, danach Admins eintragen (Abschnitt 32) |
 | `20261222090000_konten_pro_firma.sql` | Verbindungen je Firma: TikTok, Instagram und Google Ads gehören der Firma statt der Person (`user_id` = Firmen-ID), Team-Recht **Social Media** (Ansehen / Bearbeiten) gilt auch für Werbung; bestehende Verbindungen bleiben in der ersten Firma. **Erst** die Funktionen `social`, `ads` und `account` neu einspielen, **dann** das Skript (Abschnitt 5, „Verbindungen je Firma“) |
+| `20261223090000_mehrere_teams.sql` | In mehreren Teams sein (Abschnitt 33) |
+| `20261224090000_rechtsformen_wachstum.sql` | Alle Rechtsformen (e.K., OHG, KG, GmbH & Co. KG, PartG, AG, eG, e.V. …) und der Wachstums-Fahrplan von Luna (Tabelle `growth_plans`); dazu die Funktion `assistant` neu einspielen (Abschnitt 34) |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
@@ -1248,6 +1250,18 @@ Jeder kann unter **Profil → Firmen** einem (weiteren) Team beitreten – mit d
 - **Geräte-Grenze:** gilt nach dem Abo der offenen Firma. Ist dieses Gerät dort gesperrt, bietet die Sperrseite „Zu … wechseln“ für die anderen Firmen an.
 
 **Testen:** Konto 1 lädt ein, Konto 2 (mit eigenen Kunden) tritt unter Profil → Firmen bei → die App öffnet das Team, Firmen zeigt beide (das Team als „Gerade offen“, die eigene als „Deine Firma“). Einen neuen Code derselben Firma eingeben → „Du bist schon in diesem Team.“ (der Code bleibt offen). Ein Konto ganz ohne Einträge sieht auf der Beitrittsseite die Warnung, dass seine Firma ausgeblendet wird. Konto 1 entfernt Konto 2, während Konto 2 das Team offen hat → spätestens nach einer Minute wechselt Konto 2 in eine Firma, zu der es gehört (nie in ein anderes Team).
+
+## 34. Alle Rechtsformen und der Wachstums-Fahrplan (seit 14. Dezember 2026)
+
+**Rechtsform:** Im Onboarding und unter **Firma** ist die Rechtsform jetzt ein Eingabefeld – beim Tippen klappt eine Liste mit allen Rechtsformen in Deutschland auf (Einzelunternehmen, Freiberufler, e.K., GbR, eGbR, OHG, KG, GmbH & Co. KG, UG & Co. KG, PartG, PartG mbB, UG, GmbH, gGmbH, AG, KGaA, SE, eG, e.V., Stiftung, ausländische Rechtsform). Je nach Rechtsform fragt die Firma-Seite nach Gesellschaftern, Vertretung (Geschäftsführung, Vorstand, Komplementärin) und Register; Pflichtangaben stehen in der Fußzeile der PDFs, der Steuer-Hinweis passt sich an.
+
+**Wachstums-Fahrplan:** Wer den Gründer-Fahrplan komplett abhakt, sieht „Du bist bereit, jetzt richtig durchzuziehen“. Mit **Starten** verschwindet der alte Fahrplan, Luna analysiert die Firma (Kunden, Aufträge, Einnahmen/Ausgaben der letzten 6 Monate, Social Media – nur zusammengezählte Zahlen und Leistungs-Titel, keine Kundennamen oder Kontaktdaten) und erstellt einen eigenen Fahrplan mit 4 Phasen. Das zählt wie **eine** Luna-Nachricht. Gespeichert in `growth_plans` (einer pro Person, wie der Gründer-Fahrplan).
+
+**Einspielen (Reihenfolge egal):**
+1. Skript `20261224090000_rechtsformen_wachstum.sql` im SQL Editor des **App-Projekts** ausführen (darf mehrfach laufen). Ohne Skript lassen sich die neuen Rechtsformen nicht speichern und der Wachstums-Fahrplan nicht sichern.
+2. Funktion `assistant` neu einspielen (Modus `growth`), keine neuen Secrets. Eine alte Funktion antwortet mit `empty_text` – die App sagt dann, dass die Funktion neu eingespielt werden muss.
+
+**Testen:** Firma → Rechtsform „ohg“ tippen → „Offene Handelsgesellschaft (OHG)“ wählen → Gesellschafter, Registergericht und Handelsregister-Nr. erscheinen, speichern klappt. Fahrplan: letzten offenen Schritt abhaken → Animation → Starten → Luna analysiert → neuer Fahrplan mit Analyse, Stärken und Hebeln; Schritte abhaken, App neu öffnen → Haken sind noch da.
 
 ## Sicherheit
 

@@ -39,7 +39,7 @@ import {
   INDUSTRIES,
   industryLabel,
   isTeamForm,
-  LEGAL_FORMS,
+  legalFormInfo,
   legalFormLabel,
   MAX_GOALS,
   STAGES,
@@ -49,6 +49,7 @@ import {
   type LegalForm,
   type Stage,
 } from './options';
+import { LegalFormInput } from './legal-form-input';
 import { PlanStep, type ChosenPlan } from './plan-step';
 import { PurchaseDone, PurchaseDoneBurst } from './purchase-done';
 import { SuccessBurst } from './success-burst';
@@ -321,7 +322,7 @@ export function OnboardingFlow() {
     <SafeAreaView style={styles.root}>
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={[styles.column, (step === 'industry' || step === 'legal') && twoColumns && styles.columnWide]}>
+          <View style={[styles.column, step === 'industry' && twoColumns && styles.columnWide]}>
             {step !== 'done' && step !== 'purchased' && (
               <View style={styles.topBar}>
                 <StepProgress steps={shortFlow ? QUESTION_COUNT - 1 : QUESTION_COUNT} current={stepIndex} />
@@ -518,23 +519,16 @@ export function OnboardingFlow() {
                 <StepLayout
                   title="Welche Rechtsform hat dein Business?"
                   subtitle="Wichtig für Steuern und Rechnungen. Änderbar unter Firma.">
-                  <View style={[styles.options, twoColumns && styles.grid]}>
-                    {LEGAL_FORMS.map((f, i) => (
-                      <Reveal key={f.key} delay={360 + i * 55} style={twoColumns ? styles.gridItem : undefined}>
-                        <OptionCard
-                          compact={twoColumns}
-                          emoji={f.emoji}
-                          title={f.title}
-                          description={twoColumns ? undefined : f.description}
-                          selected={legal === f.key}
-                          onPress={() => {
-                            setLegal(f.key);
-                            autoAdvance();
-                          }}
-                        />
-                      </Reveal>
-                    ))}
-                  </View>
+                  <Reveal delay={360}>
+                    <LegalFormInput
+                      value={legal}
+                      autoOpen={!legal}
+                      onChange={(key) => {
+                        setLegal(key);
+                        autoAdvance();
+                      }}
+                    />
+                  </Reveal>
                 </StepLayout>
               )}
 
@@ -627,7 +621,7 @@ export function OnboardingFlow() {
                     {[
                       stage && `${STAGES.find((s) => s.key === stage)?.emoji} ${stageLabel(stage)}`,
                       industry && `${INDUSTRIES.find((s) => s.key === industry)?.emoji} ${industryLabel(industry, industryOther)}`,
-                      legal && `${LEGAL_FORMS.find((s) => s.key === legal)?.emoji} ${legalFormLabel(legal)}`,
+                      legal && `${legalFormInfo(legal).emoji} ${legalFormLabel(legal)}`,
                       ...goals.map((g) => `${GOALS.find((x) => x.key === g)?.emoji} ${GOALS.find((x) => x.key === g)?.title}`),
                     ]
                       .filter(Boolean)
@@ -748,14 +742,26 @@ const INDUSTRY_REPLY: Record<Industry, string> = {
   other: 'Spannend! Was machst du genau?',
 };
 
-const LEGAL_REPLY: Record<LegalForm, string> = {
+const LEGAL_REPLY: Partial<Record<LegalForm, string>> = {
   sole: 'Einzelunternehmen – du bist der Chef! 👑',
   freelance: 'Freiberufler – kein Gewerbe nötig, praktisch! ✍️',
   gbr: 'Zu mehreren? Mit Business arbeitet ihr bis zu fünft im selben Konto. 🤝',
   ug: 'Eine UG – ich achte auf die Pflichtangaben auf deinen Rechnungen. 🏢',
   gmbh: 'Eine GmbH – ganz offiziell! Ich denk an die Pflichtangaben. 🏛️',
   none: 'Kein Problem – im Fahrplan zeig ich dir, wie die Anmeldung geht. 🌱',
+  ev: 'Ein Verein – schön, dass du was für andere machst! 🫶',
+  foreign: 'Eine ausländische Firma – spannend! Die Pflichtangaben klärst du am besten mit der Steuerberatung. 🌍',
 };
+
+/** Was Luna zur gewählten Rechtsform sagt (seltene Formen: passend zur Gruppe) */
+function legalReply(key: LegalForm): string {
+  const own = LEGAL_REPLY[key];
+  if (own) return own;
+  const info = legalFormInfo(key);
+  if (info.team) return `${info.short} – zu mehreren seid ihr mit Business im selben Konto. ${info.emoji}`;
+  if (info.register?.required) return `${info.short} – ich achte auf die Pflichtangaben auf deinen Rechnungen. ${info.emoji}`;
+  return `${info.short} – alles klar, merk ich mir! ${info.emoji}`;
+}
 
 /** Was Luna im Onboarding sagt – passend zu Schritt und Eingaben */
 function lunaLine(step: Step, f: LunaFacts): { text: string; mood: 'idle' | 'happy' | 'listening' | 'thinking' } {
@@ -775,15 +781,15 @@ function lunaLine(step: Step, f: LunaFacts): { text: string; mood: 'idle' | 'hap
       if (f.industry === 'other' && f.industryOther.length >= 2) return { text: `${f.industryOther} – cool, merk ich mir! 📝`, mood: 'happy' };
       return f.industry ? { text: INDUSTRY_REPLY[f.industry], mood: f.industry === 'other' ? 'thinking' : 'happy' } : { text: 'In welcher Branche bist du unterwegs?', mood: 'listening' };
     case 'legal':
-      return f.legal ? { text: LEGAL_REPLY[f.legal], mood: 'happy' } : { text: 'Noch kurz zur Rechtsform – keine Sorge, das kannst du später ändern.', mood: 'thinking' };
+      return f.legal ? { text: legalReply(f.legal), mood: 'happy' } : { text: 'Noch kurz zur Rechtsform – keine Sorge, das kannst du später ändern.', mood: 'thinking' };
     case 'goals':
       if (f.goals.length === 0) return { text: 'Was ist dir am wichtigsten? Such dir bis zu drei Sachen aus.', mood: 'listening' };
       if (f.goals.length === 1) return { text: 'Gute Wahl! Noch was?', mood: 'happy' };
       if (f.goals.length === 2) return { text: 'Zwei Ziele – da bin ich voll dabei!', mood: 'happy' };
       return { text: 'Drei Ziele – ambitioniert! Ich mag das. 🔥', mood: 'happy' };
     case 'plan':
-      return f.legal === 'gbr'
-        ? { text: 'Für euch als GbR passt Business – da arbeitet ihr zu fünft im selben Konto.', mood: 'happy' }
+      return isTeamForm(f.legal)
+        ? { text: `Für euch als ${legalFormInfo(f.legal).short} passt Business – da arbeitet ihr zu fünft im selben Konto.`, mood: 'happy' }
         : { text: 'Fast geschafft! Such dir dein Abo aus – du kannst jederzeit wechseln.', mood: 'happy' };
     default:
       return { text: `Ich freu mich auf dich, ${f.name || 'du'}! 💚`, mood: 'happy' };
