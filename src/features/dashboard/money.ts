@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
 
 import {
+  addMonths,
   expenseByMonth,
   monthKey,
+  monthRange,
   orderExpenseByMonth,
   orderIncomeByMonth,
   summarize,
   type ExpenseFacts,
+  type MonthKey,
   type OrderMoney,
 } from '../finance/finance-logic';
 
@@ -44,6 +47,49 @@ export function totalNumbers(orders: OrderMoney[], expenses: ExpenseFacts[], tod
   for (const e of expenses) for (const [k, v] of expenseByMonth(e, today)) if (k <= until) spent += v;
   const r2 = (n: number) => Math.round(n * 100) / 100;
   return { income: r2(income), expenses: r2(spent), profit: r2(income - spent) };
+}
+
+/** Gewinn eines Monats (für das kleine Diagramm unter dem Gewinn) */
+export type MonthProfit = { month: MonthKey; profit: number };
+
+/** Grund zur Freude: bester Monat bisher, oder mehr Gewinn als im Vormonat (percent null = Vormonat ohne Gewinn) */
+export type ProfitMood = { kind: 'record' } | { kind: 'up'; percent: number | null } | null;
+
+export type ProfitTrend = { months: MonthProfit[]; mood: ProfitMood };
+
+/**
+ * Gewinn der letzten `count` Monate bis einschließlich laufendem Monat – ohne die leeren
+ * Monate vor der ersten Einnahme/Ausgabe. Dazu die Stimmung: Rekord zählt über alle Monate
+ * seit Beginn (erst ab dem dritten Monat, sonst wäre schon der zweite ein „Rekord“).
+ * Nur Gutes: Liegt der Monat unter dem Vormonat oder im Minus, gibt es keine Stimmung.
+ */
+export function profitTrend(orders: OrderMoney[], expenses: ExpenseFacts[], today = new Date(), count = 6): ProfitTrend {
+  const last = monthKey(today);
+  // erster Monat mit einer Einnahme oder Ausgabe
+  const keys: MonthKey[] = [];
+  for (const o of orders) keys.push(...orderIncomeByMonth(o, today).keys(), ...orderExpenseByMonth(o).keys());
+  for (const e of expenses) keys.push(...expenseByMonth(e, today).keys());
+  const first = keys.filter((k) => k <= last).sort()[0];
+  if (!first) return { months: [], mood: null };
+
+  const all = summarize(orders, expenses, monthRange(first, last), today).map((r) => ({ month: r.month, profit: r.profit }));
+  const from = addMonths(last, -(count - 1));
+  const months = all.filter((m) => m.month >= from);
+
+  const current = all[all.length - 1];
+  const before = all.slice(0, -1);
+  const previous = before[before.length - 1];
+  let mood: ProfitMood = null;
+  if (current.profit > 0 && previous) {
+    if (before.length >= 2 && current.profit > Math.max(...before.map((m) => m.profit))) mood = { kind: 'record' };
+    else if (current.profit > previous.profit) {
+      mood = {
+        kind: 'up',
+        percent: previous.profit > 0 ? Math.round(((current.profit - previous.profit) / previous.profit) * 100) : null,
+      };
+    }
+  }
+  return { months, mood };
 }
 
 /** Startseite: Zeitraum der Geld-Karte */

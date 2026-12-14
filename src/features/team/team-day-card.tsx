@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
-import { ArrowRight, CalendarClock, CheckCircle2, MessagesSquare, UserCheck } from 'lucide-react-native';
+import { CalendarClock, CalendarOff, CheckCircle2, MessagesSquare, UserCheck } from 'lucide-react-native';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
@@ -49,11 +49,27 @@ const byTime = (a: MyJob, b: MyJob) =>
 
 type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
+/** Dein Tag im Team – für die kleine Kachel und die Hinweise darunter */
+export type TeamDay = {
+  /** z. B. „Heute 08:00–16:00“, „Heute: Urlaub“ */
+  headline: string;
+  /** Ort, Teamleiter, Notiz – oder ohne Einsatz: der nächste */
+  sub: string;
+  /** Heute weder Einsatz noch Urlaub/Krank */
+  free: boolean;
+  /** Teamleiter mit Auftrag heute: zum Abhaken in den Plan */
+  leadOrder: boolean;
+  /** Wer außer dir heute fehlt */
+  others: TeamAbsence[];
+};
+
+const toPlan = () => router.navigate({ pathname: '/team', params: { tab: 'plan' } });
+
 /**
- * Startseite im Team: deine Schicht heute (oder die nächste), wer heute fehlt,
- * neue Nachrichten und – für die Leitung – offene Anträge.
+ * Startseite im Team: deine Schicht heute (oder die nächste) und wer heute fehlt.
+ * Null, solange man in keinem Team ist oder noch lädt.
  */
-export function TeamDayCard() {
+export function useTeamDay(): TeamDay | null {
   const access = useAccess();
   const { team } = useTeam();
   const hub = useTeamHub();
@@ -148,43 +164,76 @@ export function TeamDayCard() {
     .filter(Boolean)
     .join(' · ');
 
+  return { headline, sub, free: !meAway && !todays.length, leadOrder, others };
+}
+
+/**
+ * Kleine Kachel neben dem Geld: dein Einsatz heute in kleiner Schrift –
+ * ohne Einsatz ein großes, durchgestrichenes Kalender-Symbol.
+ */
+export function TeamDayStatus({ day, style }: { day: TeamDay; style?: StyleProp<ViewStyle> }) {
   return (
-    <Card>
-      <Pressable onPress={() => router.navigate({ pathname: '/team', params: { tab: 'plan' } })} accessibilityRole="link" style={styles.head}>
-        <Text style={styles.eyebrow}>DEIN TAG IM TEAM</Text>
-        <ArrowRight size={14} color={Colors.textMuted} />
-      </Pressable>
-      <Text style={styles.title}>{headline}</Text>
-      {!!sub && <Text style={styles.sub}>{sub}</Text>}
-      <View style={styles.chips}>
-        {leadOrder && (
-          <Chip
-            icon={CheckCircle2}
-            label="Auftrag abhaken"
-            onPress={() => router.navigate({ pathname: '/team', params: { tab: 'plan' } })}
-            strong
-          />
-        )}
-        {hub.unread > 0 && (
-          <Chip icon={MessagesSquare} label={`${hub.unread} ${hub.unread === 1 ? 'neue Nachricht' : 'neue Nachrichten'}`} onPress={() => router.navigate('/team')} strong />
-        )}
-        {access.hr && hub.openRequests > 0 && (
-          <Chip
-            icon={UserCheck}
-            label={`${hub.openRequests} ${hub.openRequests === 1 ? 'Antrag wartet' : 'Anträge warten'}`}
-            onPress={() => router.navigate({ pathname: '/team', params: { tab: 'urlaub' } })}
-            strong
-          />
-        )}
-        {others.length > 0 && (
-          <Chip
-            icon={CalendarClock}
-            label={`Heute weg: ${others.map((a) => `${hub.nameOf(a.member_id)}${access.hr ? ` (${KIND_LABEL[a.kind]})` : ''}`).join(', ')}`}
-            onPress={() => router.navigate({ pathname: '/team', params: { tab: 'plan' } })}
-          />
-        )}
-      </View>
+    <Card style={style} onPress={toPlan} accessibilityLabel={[day.headline, day.sub].filter(Boolean).join('. ')}>
+      <Text style={styles.eyebrow}>DEIN TAG</Text>
+      {day.free ? (
+        <View style={styles.free}>
+          <CalendarOff size={44} color={Colors.textMuted} strokeWidth={1.6} />
+          <View style={styles.freeText}>
+            <Text style={styles.title}>Kein Einsatz</Text>
+            {!!day.sub && (
+              <Text style={styles.sub} numberOfLines={3}>
+                {day.sub}
+              </Text>
+            )}
+          </View>
+        </View>
+      ) : (
+        <View style={styles.job}>
+          <Text style={styles.title}>{day.headline}</Text>
+          {!!day.sub && (
+            <Text style={styles.sub} numberOfLines={3}>
+              {day.sub}
+            </Text>
+          )}
+        </View>
+      )}
     </Card>
+  );
+}
+
+/** Gibt es Hinweise unter der Zeile? (Auftrag abhaken, Nachrichten, Anträge, wer fehlt) */
+export function useHasTeamDayChips(day: TeamDay | null): boolean {
+  const hub = useTeamHub();
+  const access = useAccess();
+  return !!day && (day.leadOrder || hub.unread > 0 || (access.hr && hub.openRequests > 0) || day.others.length > 0);
+}
+
+/** Hinweise zum Tag: Auftrag abhaken, neue Nachrichten, offene Anträge (Leitung), wer heute fehlt */
+export function TeamDayChips({ day }: { day: TeamDay }) {
+  const hub = useTeamHub();
+  const access = useAccess();
+  return (
+    <View style={styles.chips}>
+      {day.leadOrder && <Chip icon={CheckCircle2} label="Auftrag abhaken" onPress={toPlan} strong />}
+      {hub.unread > 0 && (
+        <Chip icon={MessagesSquare} label={`${hub.unread} ${hub.unread === 1 ? 'neue Nachricht' : 'neue Nachrichten'}`} onPress={() => router.navigate('/team')} strong />
+      )}
+      {access.hr && hub.openRequests > 0 && (
+        <Chip
+          icon={UserCheck}
+          label={`${hub.openRequests} ${hub.openRequests === 1 ? 'Antrag wartet' : 'Anträge warten'}`}
+          onPress={() => router.navigate({ pathname: '/team', params: { tab: 'urlaub' } })}
+          strong
+        />
+      )}
+      {day.others.length > 0 && (
+        <Chip
+          icon={CalendarClock}
+          label={`Heute weg: ${day.others.map((a) => `${hub.nameOf(a.member_id)}${access.hr ? ` (${KIND_LABEL[a.kind]})` : ''}`).join(', ')}`}
+          onPress={toPlan}
+        />
+      )}
+    </View>
   );
 }
 
@@ -201,10 +250,13 @@ function Chip({ icon: Icon, label, onPress, strong }: { icon: Icon; label: strin
 }
 
 const styles = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   eyebrow: { color: Colors.textFaint, fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2 },
-  title: { color: Colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
-  sub: { color: Colors.textMuted, fontSize: 14 },
+  // Ohne Einsatz: Symbol und Text nebeneinander, in schmaler Kachel untereinander
+  free: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', gap: Spacing.md },
+  freeText: { flexShrink: 1, minWidth: 110, gap: 2 },
+  job: { flex: 1, justifyContent: 'center', gap: 2 },
+  title: { color: Colors.text, fontSize: 15, fontWeight: '700' },
+  sub: { color: Colors.textMuted, fontSize: 12.5, lineHeight: 17 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   chip: {
     flexDirection: 'row',

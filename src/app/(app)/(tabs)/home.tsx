@@ -10,13 +10,13 @@ import { UpcomingAppointments } from '@/features/appointments/upcoming-card';
 import { useCompanyName } from '@/features/companies/company-provider';
 import { formatToday, greeting, impulseOfTheDay } from '@/features/dashboard/content';
 import { FocusCard } from '@/features/dashboard/focus-card';
-import { MoneyCard } from '@/features/dashboard/money-card';
+import { MoneyCard, useHasMoney } from '@/features/dashboard/money-card';
 import { TodayCard } from '@/features/goals/today-card';
 import { useSidebarWidth } from '@/features/navigation/sidebar-state';
 import { nextSteps, stepsFor } from '@/features/roadmap/content';
 import { useRoadmap } from '@/features/roadmap/roadmap-provider';
 import { StepCheck } from '@/features/roadmap/step-check';
-import { TeamDayCard } from '@/features/team/team-day-card';
+import { TeamDayChips, TeamDayStatus, useHasTeamDayChips, useTeamDay } from '@/features/team/team-day-card';
 import { useAccess } from '@/features/team/team-provider';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useProfile } from '@/providers/profile-provider';
@@ -38,6 +38,11 @@ export default function DashboardScreen() {
   useAreaTutorial('home');
   // Im Team: nur Karten zu Bereichen, die die Rolle sehen darf
   const access = useAccess();
+  // Eine Zeile: dein Einsatz heute (klein) neben Gewinn, Einnahmen und Ausgaben
+  const day = useTeamDay();
+  const dayChips = useHasTeamDayChips(day);
+  const hasMoney = useHasMoney();
+  const showMoney = access.can('finanzen') && hasMoney;
 
   return (
     <Screen>
@@ -62,18 +67,30 @@ export default function DashboardScreen() {
         )}
       </View>
 
-      {/* Im Team: Schicht heute, wer fehlt, neue Nachrichten, offene Anträge */}
-      <Reveal delay={220}>
-        <TeamDayCard />
-      </Reveal>
+      {/* Eine Zeile: im Team dein Einsatz heute (klein) – daneben Gewinn groß, Einnahmen und
+          Ausgaben klein (ab den ersten Zahlen, zählen beim Öffnen hoch). Am iPhone untereinander. */}
+      {(day || showMoney) && (
+        <View style={styles.topRow}>
+          {day && (
+            <Reveal delay={220} style={styles.dayCol}>
+              <TeamDayStatus day={day} style={styles.fill} />
+            </Reveal>
+          )}
+          {showMoney && (
+            <TourTarget id="home.money" style={styles.moneyCol}>
+              <Reveal delay={240} style={styles.fill}>
+                <MoneyCard style={styles.fill} />
+              </Reveal>
+            </TourTarget>
+          )}
+        </View>
+      )}
 
-      {/* Gewinn, Einnahmen, Ausgaben – ganz oben, ab den ersten Zahlen (zählen beim Öffnen hoch) */}
-      {access.can('finanzen') && (
-        <TourTarget id="home.money">
-          <Reveal delay={240}>
-            <MoneyCard />
-          </Reveal>
-        </TourTarget>
+      {/* Im Team: Auftrag abhaken, neue Nachrichten, offene Anträge, wer heute fehlt */}
+      {day && dayChips && (
+        <Reveal delay={260}>
+          <TeamDayChips day={day} />
+        </Reveal>
       )}
 
       {/* Termine heute & morgen (nur wenn es welche gibt) */}
@@ -156,6 +173,9 @@ const styles = StyleSheet.create({
   dateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
   title: { color: Colors.text, fontSize: 34, fontWeight: '700', letterSpacing: -0.7, lineHeight: 42 },
   subtitle: { color: Colors.textMuted, fontSize: 16 },
+  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: Spacing.lg },
+  dayCol: { flexGrow: 1, flexShrink: 1, flexBasis: 190 },
+  moneyCol: { flexGrow: 3, flexShrink: 1, flexBasis: 440 },
   grid: { gap: Spacing.lg },
   gridRow: { flexDirection: 'row', alignItems: 'stretch' },
   colWide: { flex: 1.6 },
