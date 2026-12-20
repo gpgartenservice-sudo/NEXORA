@@ -48,6 +48,7 @@ import { supabase } from '@/lib/supabase';
 import { validateEmail } from '@/lib/validation';
 import { useAuth } from '@/providers/auth-provider';
 
+import { allowedAnalysisAreas, analysisHistoryText, normalizeAnalysis, type BusinessAnalysis } from './analysis-logic';
 import { askAssistant, type HistoryEntry } from './assistant-api';
 import {
   buildProposals,
@@ -137,6 +138,14 @@ export type NexyMessage = {
   quota?: boolean;
   /** per Sprache gesagt */
   voice?: boolean;
+  /** Unternehmens-Analyse: Punkte je Bereich (Mindmap) */
+  analysis?: BusinessAnalysis;
+};
+
+export type SendOptions = {
+  voice?: boolean;
+  /** Knopf „Unternehmen analysieren“: Luna bewertet jeden Bereich (Mindmap) */
+  analysis?: boolean;
 };
 
 type State = {
@@ -144,7 +153,7 @@ type State = {
   thinking: boolean;
   executing: string | null;
   /** Nachricht an Luna; liefert Lunas Antwort (null bei leerem Text) */
-  send: (text: string, options?: { voice?: boolean }) => Promise<NexyMessage | null>;
+  send: (text: string, options?: SendOptions) => Promise<NexyMessage | null>;
   updateProposal: (messageId: string, proposalId: string, change: (p: Proposal) => Proposal) => void;
   /** `live`: Luna zeigt dabei in der App, wie sie alles einträgt */
   execute: (messageId: string, live?: LivePlayer) => Promise<ExecuteOutcome>;
@@ -171,6 +180,8 @@ function historyOf(messages: NexyMessage[]): HistoryEntry[] {
   return messages
     .filter((m) => !m.error)
     .map((m) => {
+      if (m.role === 'nexy' && m.analysis)
+        return { role: m.role, text: `${m.text}\n[Bewertung in der Mindmap: ${analysisHistoryText(m.analysis)}]` };
       if (m.role === 'user' || !m.proposals?.length) return { role: m.role, text: m.text };
       const labels = m.proposals.map(proposalLabel).join('; ');
       const what =
@@ -263,7 +274,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback(
-    async (raw: string, options?: { voice?: boolean }): Promise<NexyMessage | null> => {
+    async (raw: string, options?: SendOptions): Promise<NexyMessage | null> => {
       const text = raw.trim();
       if (!text) return null;
       const before = latest.current;
@@ -357,7 +368,16 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         teamInfo ? { ...full, team: teamInfo.context } : full,
         hiddenAreas((area) => access.can(area)),
       );
-      const { data, error, notSetUp, quota } = await askAssistant(text, historyOf(before).slice(-16), context);
+      // Analyse: nur Bereiche, die der Nutzer sehen darf (Mitarbeiter ohne Finanzen bekommen dafür keine Punkte)
+      // (weniger als 2 Bereiche: keine Mindmap – dann wie bisher nur Lunas Text)
+      const allowed = options?.analysis ? allowedAnalysisAreas((area) => access.can(area)) : [];
+      const analysisAreas = allowed.length >= 2 ? allowed : null;
+      const { data, error, notSetUp, quota } = await askAssistant(
+        text,
+        historyOf(before).slice(-16),
+        context,
+        analysisAreas ? { areas: analysisAreas } : undefined,
+      );
       setThinking(false);
       void plan.refresh(); // Verbrauch aktualisieren
       if (error || !data) {
@@ -402,6 +422,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         proposals,
         quickReplies: quickReplies(data),
         status: proposals.length ? 'open' : undefined,
+        analysis: (analysisAreas && normalizeAnalysis(data.analysis, analysisAreas)) || undefined,
       };
       setMessages((list) => [...list, reply]);
       return reply;
