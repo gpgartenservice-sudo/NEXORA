@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Notice } from '@/components/ui/notice';
 import { PageHeader } from '@/components/ui/page-header';
 import { Segmented } from '@/components/ui/segmented';
+import { TextLink } from '@/components/ui/text-link';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { useCrm } from '@/features/crm/crm-provider';
 import { formatEuro } from '@/features/crm/order-logic';
@@ -18,6 +19,7 @@ import { formatDay, todayIso } from '@/features/documents/document-logic';
 import { invoiceState, useDocuments } from '@/features/documents/documents-provider';
 import { dunningState, dunningSummary } from '@/features/dunning/dunning-logic';
 import { useFollowups } from '@/features/dunning/followups-provider';
+import { useAccess } from '@/features/team/team-provider';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useHover } from '@/hooks/use-hover';
 
@@ -36,6 +38,7 @@ import {
   monthRange,
   orderExpenseByMonth,
   orderIncomeByMonth,
+  profitExpenses,
   summarize,
   sumUp,
   type MonthKey,
@@ -51,10 +54,19 @@ const REPEAT_LABEL = { once: '', monthly: 'monatlich', yearly: 'jährlich' } as 
 /** Bereich Finanzen: Einnahmen, Ausgaben, Gewinn, offene Rechnungen. */
 export function FinanceScreen() {
   const { orders, customerById, error: crmError } = useCrm();
-  const { documents, setPaid } = useDocuments();
+  const { documents, setPaid, seller } = useDocuments();
+  // Bezahlt markieren schreibt in die Rechnungen (Team-Bereich „Angebote & Rechnungen“)
+  const canMarkPaid = useAccess().can('dokumente', 'write');
+  /** Rückmeldung zum „Bezahlt“-Knopf: Fehler oder Erfolg mit Rückgängig */
+  const [paidNote, setPaidNote] = useState<
+    { tone: 'error'; text: string } | { tone: 'success'; text: string; undo: { id: string; number: string } } | null
+  >(null);
+  const [paidBusy, setPaidBusy] = useState<string | null>(null);
   const { followups } = useFollowups();
   const [today] = useState(() => todayIso());
-  const { expenses, error } = useFinance();
+  const { expenses: allExpenses, error } = useFinance();
+  // Gewinn netto gegen netto: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+  const expenses = useMemo(() => profitExpenses(allExpenses, seller.small_business), [allExpenses, seller.small_business]);
   const current = monthKey(new Date());
   const [mode, setMode] = useState<Mode>('month');
   const [bankInfo, setBankInfo] = useState(false);
@@ -106,6 +118,18 @@ export function FinanceScreen() {
     .sort((a, b) => (a.due_on ?? '').localeCompare(b.due_on ?? ''));
   const openSum = openInvoices.reduce((s, d) => s + d.total, 0);
   const overdue = openInvoices.filter((d) => invoiceState(d) === 'overdue').length;
+
+  /** Rechnung bezahlt (oder wieder offen) – Fehler zeigen statt sie zu verschlucken */
+  const markPaid = async (id: string, number: string, paid: boolean) => {
+    setPaidBusy(id);
+    setPaidNote(null);
+    // Bricht die Anfrage ab (z. B. offline): Meldung zeigen, Knopf nicht dauerhaft gesperrt lassen
+    const { error: err } = await setPaid(id, paid)
+      .catch(() => ({ error: 'Das hat nicht geklappt.' }))
+      .finally(() => setPaidBusy(null));
+    if (err) setPaidNote({ tone: 'error', text: `${number}: ${err}` });
+    else if (paid) setPaidNote({ tone: 'success', text: `${number} ist als bezahlt markiert.`, undo: { id, number } });
+  };
 
   return (
     <Screen maxWidth={1000}>
@@ -224,6 +248,22 @@ export function FinanceScreen() {
                 </View>
               )}
             </View>
+            {paidNote && (
+              <Notice
+                tone={paidNote.tone}
+                action={
+                  paidNote.tone === 'success' ? (
+                    <TextLink
+                      label="Rückgängig"
+                      emphasis
+                      disabled={paidBusy !== null}
+                      onPress={() => void markPaid(paidNote.undo.id, paidNote.undo.number, false)}
+                    />
+                  ) : undefined
+                }>
+                {paidNote.text}
+              </Notice>
+            )}
             {openInvoices.length === 0 ? (
               <Text style={styles.empty}>Alles bezahlt – keine offenen Rechnungen.</Text>
             ) : (
@@ -257,13 +297,17 @@ export function FinanceScreen() {
                             <Text style={[styles.paidText, styles.dunText]}>Mahnen</Text>
                           </Pressable>
                         )}
-                        <Pressable
-                          onPress={() => setPaid(d.id, true)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${d.number} als bezahlt markieren`}
-                          style={styles.paidBtn}>
-                          <Text style={styles.paidText}>Bezahlt</Text>
-                        </Pressable>
+                        {canMarkPaid && (
+                          <Pressable
+                            onPress={() => void markPaid(d.id, d.number, true)}
+                            disabled={paidBusy !== null}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${d.number} als bezahlt markieren`}
+                            accessibilityState={{ disabled: paidBusy !== null, busy: paidBusy === d.id }}
+                            style={[styles.paidBtn, paidBusy === d.id && styles.paidBusy]}>
+                            <Text style={styles.paidText}>Bezahlt</Text>
+                          </Pressable>
+                        )}
                       </View>
                     }
                   />
@@ -280,6 +324,9 @@ export function FinanceScreen() {
             </View>
             {fixed > 0 && (
               <Text style={styles.hint}>Laufende Fixkosten: {formatEuro(fixed)} pro Monat</Text>
+            )}
+            {!seller.small_business && expenseRows.length > 0 && (
+              <Text style={styles.hint}>Beträge ohne die eingetragene Vorsteuer – die holst du dir über die Umsatzsteuer zurück.</Text>
             )}
             {expenseRows.length === 0 ? (
               <Text style={styles.empty}>Keine Ausgaben in diesem Zeitraum.</Text>
@@ -483,6 +530,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   paidText: { color: Colors.text, fontSize: 12.5, fontWeight: '600' },
+  paidBusy: { opacity: 0.5 },
   rowActions: { flexDirection: 'row', gap: 6 },
   dunBtn: { borderColor: 'rgba(255,107,107,0.45)', backgroundColor: 'rgba(255,107,107,0.08)' },
   dunText: { color: Colors.danger },

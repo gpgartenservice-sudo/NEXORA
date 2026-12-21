@@ -7,7 +7,8 @@
  *   monatliche Aufträge Monat für Monat.
  * - Ausgaben = Ausgaben bei Aufträgen (z. B. Material) + allgemeine
  *   Ausgaben (einmalig, monatlich oder jährlich).
- * - Gewinn = Einnahmen − Ausgaben.
+ * - Gewinn = Einnahmen − Ausgaben. Einnahmen zählen netto (Auftragspreis ohne USt) –
+ *   bei Regelbesteuerung darum auch die Ausgaben ohne Vorsteuer (siehe profitExpenses).
  *
  * Vereinfachte Übersicht – ersetzt keine Buchhaltung.
  */
@@ -41,6 +42,8 @@ export type ExpenseFacts = {
   spent_on: string;
   repeat: ExpenseRepeat;
   ends_on: string | null;
+  /** enthaltene Umsatzsteuer (Vorsteuer), nur bei Regelbesteuerung eingetragen */
+  vat_amount?: number | null;
 };
 
 /** Was ein Auftrag für die Finanzen braucht */
@@ -154,6 +157,22 @@ export function expenseByMonth(e: ExpenseFacts, today: Date = new Date()): Map<M
   const step = e.repeat === 'yearly' ? 12 : 1;
   for (let k = start; k <= last; k = addMonths(k, step)) add(out, k, amount);
   return out;
+}
+
+/**
+ * Ausgaben für die Gewinnrechnung. Die Einnahmen sind netto (Auftragspreis ohne USt), darum
+ * zählen bei Regelbesteuerung auch die Ausgaben ohne die eingetragene Vorsteuer – die gibt es
+ * über die Umsatzsteuer zurück. Kleinunternehmer bekommen keine Vorsteuer: Dort bleibt brutto
+ * richtig. Ergebnis an summarize/yearTotals geben, nicht an vatSummary (braucht die Vorsteuer).
+ */
+export function profitExpenses<T extends ExpenseFacts>(expenses: T[], smallBusiness: boolean): T[] {
+  if (smallBusiness) return expenses;
+  return expenses.map((e) => {
+    const amount = Number(e.amount);
+    const vat = Number(e.vat_amount ?? 0);
+    // vat_amount: 0 – so wird die Vorsteuer auch bei doppeltem Aufruf nur einmal abgezogen
+    return vat > 0 && vat < amount ? { ...e, amount: round2(amount - vat), vat_amount: 0 } : e;
+  });
 }
 
 /** Läuft eine wiederkehrende Ausgabe gerade? */
