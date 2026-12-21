@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { CircleCheck, Lightbulb, Sparkles, TriangleAlert } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionChip } from '@/components/ui/action-chip';
@@ -11,6 +11,7 @@ import { useNexy } from '@/features/assistant/nexy-provider';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { useFollowups } from '@/features/dunning/followups-provider';
 import { useAccess } from '@/features/team/team-provider';
+import { useNow } from '@/lib/use-today';
 
 import { useCrm, type Customer } from './crm-provider';
 import { buildBriefing, type BriefingLine, type CustomerNote } from './notes-logic';
@@ -32,7 +33,8 @@ export function CustomerBriefing({ customer, notes }: { customer: Customer; note
   const events = useCalendarEvents();
   const access = useAccess();
   const { send } = useNexy();
-  const [now] = useState(() => new Date());
+  // erneuert sich beim Tageswechsel
+  const now = useNow();
   const money = access.can('finanzen');
   const luna = access.can('luna', 'write');
 
