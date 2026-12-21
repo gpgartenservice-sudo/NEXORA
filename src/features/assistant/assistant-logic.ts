@@ -91,7 +91,7 @@ export type RawAction = {
   hours?: Obj | null;
   open?: Obj | null;
 };
-export type RawResult = { actions?: unknown; reply?: unknown; quick_replies?: unknown };
+export type RawResult = { actions?: unknown; reply?: unknown; quick_replies?: unknown; analysis?: unknown };
 
 // --- Bereinigte Vorschläge ---
 export type CustomerDraft = {

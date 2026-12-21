@@ -51,9 +51,14 @@ export async function askAssistant(
   text: string,
   history: HistoryEntry[] = [],
   context: object = {},
+  /** Unternehmens-Analyse: Luna bewertet diese Bereiche (Mindmap). Eine ältere Server-Funktion
+   * kennt den Modus nicht und beantwortet `text` wie im Chat – dann gibt es nur Lunas Text. */
+  analysis?: { areas: readonly string[] },
 ): Promise<AskResult> {
   const { data, error } = await supabase.functions.invoke('assistant', {
-    body: { text, today: todayIso(), history, context },
+    body: analysis
+      ? { mode: 'analysis', text, today: todayIso(), history, context, areas: analysis.areas }
+      : { text, today: todayIso(), history, context },
   });
   if (!error) return { data: (data ?? {}) as RawResult };
 
