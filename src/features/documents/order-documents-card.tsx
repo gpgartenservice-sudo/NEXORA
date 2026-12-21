@@ -14,6 +14,7 @@ import { Colors, Radius, Spacing, accentAlpha } from '@/constants/theme';
 import type { Customer, Order } from '@/features/crm/crm-provider';
 import { DunningPanel, ReviewPanel } from '@/features/dunning/dunning-panel';
 import { useFollowups } from '@/features/dunning/followups-provider';
+import { useAccess } from '@/features/team/team-provider';
 
 import {
   formatDay,
@@ -52,6 +53,8 @@ function monthRange(today = todayIso()) {
 /** Angebote und Rechnungen zu einem Auftrag: erstellen, als PDF speichern, verschicken, bezahlt markieren. */
 export function OrderDocumentsCard({ order, customer, dirty, offerSent, onMarkOfferSent, openDunningFor }: Props) {
   const { seller, error, issue, setPaid, documents, documentsFor, logoFor } = useDocuments();
+  // Bezahlt/offen umschalten nur mit Schreibrecht für „Angebote & Rechnungen“ – sonst nur Anzeige
+  const canMarkPaid = useAccess().can('dokumente', 'write');
   const docs = documentsFor(order.id);
   const monthly = order.billing === 'monthly';
   const [composing, setComposing] = useState<DocumentKind | null>(null);
@@ -146,7 +149,12 @@ export function OrderDocumentsCard({ order, customer, dirty, offerSent, onMarkOf
                     : null,
                 )
               }
-              onPaid={(paid) => setPaid(d.id, paid)}
+              canMarkPaid={canMarkPaid}
+              onPaid={async (paid) => {
+                setMessage(null);
+                const { error: err } = await setPaid(d.id, paid);
+                if (err) setMessage({ tone: 'error', text: `${d.number}: ${err}` });
+              }}
               panel={open?.id === d.id ? open.panel : null}
               onToggle={(panel) => toggle(d.id, panel)}>
               {open?.id === d.id && open.panel === 'send' && (
@@ -247,6 +255,7 @@ export function OrderDocumentsCard({ order, customer, dirty, offerSent, onMarkOf
 function DocumentRow({
   doc,
   onSave,
+  canMarkPaid,
   onPaid,
   panel,
   onToggle,
@@ -254,6 +263,8 @@ function DocumentRow({
 }: {
   doc: StoredDocument;
   onSave: () => void;
+  /** Darf man bezahlt/offen umschalten? Sonst zeigt der Knopf nur den Stand */
+  canMarkPaid: boolean;
   onPaid: (paid: boolean) => void;
   /** was gerade aufgeklappt ist */
   panel: Panel | null;
@@ -307,6 +318,8 @@ function DocumentRow({
         {state && (
           <Pressable
             onPress={() => onPaid(state !== 'paid')}
+            disabled={!canMarkPaid}
+            accessibilityState={{ disabled: !canMarkPaid }}
             accessibilityRole="button"
             accessibilityLabel={
               state === 'paid' ? `${doc.number} als offen markieren` : `${doc.number} als bezahlt markieren`
