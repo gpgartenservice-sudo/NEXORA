@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TextField } from '@/components/auth/text-field';
@@ -110,9 +110,18 @@ export function OrderDetailScreen() {
   // online widerrufen -> die Datenbank hat den Auftrag storniert
   const withdrawnOnline = documents.some((d) => d.order_id === id && d.kind === 'offer' && !!d.withdrawn_at);
   const knowsCancelled = !!order?.cancelled;
+  const hasOrder = !!order;
+  // Pro Auftrag und Angebots-Stand nur einmal neu laden: Schaltet man „Angebot
+  // angenommen“/„Storniert“ selbst wieder aus, bliebe die Bedingung sonst für
+  // immer wahr und es würde ohne Ende neu geladen.
+  const reloadedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (order && ((acceptedOnline && !knowsAccepted) || (withdrawnOnline && !knowsCancelled))) void reloadOrders();
-  }, [acceptedOnline, knowsAccepted, withdrawnOnline, knowsCancelled, order, reloadOrders]);
+    if (!hasOrder || !((acceptedOnline && !knowsAccepted) || (withdrawnOnline && !knowsCancelled))) return;
+    const stand = `${id}:${acceptedOnline ? 'a' : ''}:${withdrawnOnline ? 'w' : ''}`;
+    if (reloadedFor.current === stand) return;
+    reloadedFor.current = stand;
+    void reloadOrders();
+  }, [id, hasOrder, acceptedOnline, knowsAccepted, withdrawnOnline, knowsCancelled, reloadOrders]);
 
   if (!order) {
     return (

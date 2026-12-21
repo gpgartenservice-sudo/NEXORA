@@ -92,7 +92,7 @@ export async function renderTaxYearPdf(input: TaxYearPdf): Promise<Uint8Array> {
     y -= 18;
   };
 
-  const intro = `Übersicht der Einnahmen und Ausgaben aus selbstständiger Tätigkeit${partial ? ` vom 1. Januar bis heute` : ''} – erstellt mit Lunaxora als Arbeitshilfe für die Steuerberatung. Einnahmen = abgeschlossene Aufträge (Monatsverträge anteilig), Ausgaben = allgemeine Ausgaben und Ausgaben bei Aufträgen.`;
+  const intro = `Übersicht der Einnahmen und Ausgaben aus selbstständiger Tätigkeit${partial ? ` vom 1. Januar bis heute` : ''} – erstellt mit Lunaxora als Arbeitshilfe für die Steuerberatung. Einnahmen = abgeschlossene Aufträge (Monatsverträge anteilig), Ausgaben = allgemeine Ausgaben und Ausgaben bei Aufträgen.${seller.small_business ? '' : ' Beträge ohne Umsatzsteuer: Die eingetragene Vorsteuer ist aus den Ausgaben herausgerechnet.'}`;
   for (const line of wrap(intro, regular, 10, width)) {
     text(page, line, M.left, y, 10);
     y -= 14;

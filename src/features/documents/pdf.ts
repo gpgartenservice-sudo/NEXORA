@@ -71,15 +71,53 @@ export const LINE = rgb(0.85, 0.85, 0.87);
 export const ACCENT = rgb(0.184, 0.89, 0.604); // Wachstums-Grün (#2FE39A)
 
 // Die Standardschrift kann nur Zeichen aus "WinAnsi" (Latin-1 + € „ “ – …).
-// Alles andere (z. B. Emojis) wird weggelassen, damit das PDF nie scheitert.
+// Buchstaben mit anderen Akzenten (ş, ł, č, ő …) werden in lesbare Zeichen
+// umgeschrieben, damit Namen und Anschriften vollständig bleiben. Was sich nicht
+// umschreiben lässt (z. B. Emojis), wird weggelassen, damit das PDF nie scheitert.
 const WIN_ANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+
+function isWinAnsi(ch: string): boolean {
+  const c = ch.codePointAt(0)!;
+  return ch === '\n' || (c >= 32 && c <= 126) || (c >= 160 && c <= 255) || WIN_ANSI_EXTRA.includes(ch);
+}
+
+// Zeichen, die sich nicht in Grundbuchstabe + Akzent zerlegen lassen
+const PDF_REPLACE: Record<string, string> = {
+  ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ı: 'i', ħ: 'h', Ħ: 'H', ŧ: 't', Ŧ: 'T',
+  ŋ: 'n', Ŋ: 'N', ĸ: 'k', ſ: 's', ẞ: 'SS',
+  // Ungarisch: ő/ű wie ö/ü – sieht dem Original am ähnlichsten
+  ő: 'ö', Ő: 'Ö', ű: 'ü', Ű: 'Ü',
+  // Aserbaidschanisch ə (Məmmədov → Mammadov), Apostroph-Buchstaben (Oʻzbek)
+  ə: 'a', Ə: 'A', '\u02bb': "'", '\u02bc': "'",
+  μ: 'µ', // griechisches My → Mikro-Zeichen (5 μm)
+  '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2212': '-', // Bindestriche, Minuszeichen
+  // Bruchstriche: sonst würde aus ⅓ bzw. 1⁄3 die falsche Zahl „13“
+  '\u2044': '/', '\u2215': '/',
+  // Hochgestellte Ziffern: sonst würde aus 10⁶ die falsche Zahl „106“ (¹ ² ³ kann die Schrift selbst)
+  '\u2070': '^0', '\u2074': '^4', '\u2075': '^5', '\u2076': '^6', '\u2077': '^7', '\u2078': '^8', '\u2079': '^9',
+};
+
+/** Akzente (kombinierende Zeichen), die nach der Zerlegung wegfallen */
+const COMBINING = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/;
+
 export function safe(text: string): string {
   let out = '';
-  for (const ch of text.replace(/\r/g, '').replace(/\t/g, ' ')) {
-    const c = ch.codePointAt(0)!;
-    if (ch === '\n' || (c >= 32 && c <= 126) || (c >= 160 && c <= 255) || WIN_ANSI_EXTRA.includes(ch)) out += ch;
-    else if (c === 0x202f || c === 0x2009) out += ' '; // schmale Leerzeichen
-    else if (c === 0x2212) out += '-'; // Minuszeichen
+  // NFC: schon zerlegte Umlaute (u + ¨, z. B. aus macOS) wieder zu „ü“ zusammensetzen
+  for (const ch of text.normalize('NFC').replace(/\r/g, '').replace(/\t/g, ' ')) {
+    if (isWinAnsi(ch)) {
+      out += ch;
+      continue;
+    }
+    const mapped = PDF_REPLACE[ch];
+    if (mapped !== undefined) {
+      out += mapped;
+      continue;
+    }
+    // ş → s, č → c, ř → r, schmale Leerzeichen → Leerzeichen, ﬁ → fi …
+    for (const part of ch.normalize('NFKD')) {
+      if (isWinAnsi(part)) out += part;
+      else if (!COMBINING.test(part) && PDF_REPLACE[part] !== undefined) out += PDF_REPLACE[part];
+    }
   }
   return out;
 }

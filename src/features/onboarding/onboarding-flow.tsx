@@ -66,6 +66,9 @@ const QUESTION_COUNT = STEPS.length - 2;
 /** Kurze Pause, bevor es nach einer Einfachauswahl automatisch weitergeht */
 const AUTO_ADVANCE_MS = 420;
 
+/** „Antworten ändern“ abbrechen: ohne Speichern zurück zu Profil → Deine Angaben */
+const backToProfile = () => (router.canGoBack() ? router.back() : router.replace('/profil/angaben'));
+
 /**
  * Onboarding nach der Registrierung: ein Screen pro Frage, mit animierten
  * Übergängen. Die Antworten landen in der Tabelle "profiles".
@@ -145,6 +148,30 @@ export function OnboardingFlow() {
   };
   const next = () => goTo(stepIndex + 1);
   const back = () => goTo(stepIndex - 1);
+
+  /** Nur beim Ändern der Antworten: abbrechen, nichts wird gespeichert (Antworten liegen bis „Speichern“ nur hier) */
+  // nur einmal zurück – Doppelklick oder gehaltenes Escape soll nicht über „Deine Angaben“ hinaus zurückspringen
+  const leaving = useRef(false);
+  const cancelRepeat = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    clearTimeout(autoTimer.current);
+    backToProfile();
+  };
+
+  // Mac-App/Web: Escape bricht „Antworten ändern“ ab (dort gibt es weder Seitenleiste noch Zurück-Knopf)
+  useEffect(() => {
+    if (!repeating || step === 'done' || step === 'purchased' || saving) return;
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat || leaving.current) return;
+      leaving.current = true;
+      clearTimeout(autoTimer.current);
+      backToProfile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [repeating, step, saving]);
 
   const leaveStyle = useAnimatedStyle(() => ({
     opacity: 1 - leave.get(),
@@ -332,6 +359,8 @@ export function OnboardingFlow() {
                   </Text>
                   {stepIndex > 0 ? (
                     <TextLink label="← Zurück" onPress={back} />
+                  ) : repeating ? (
+                    <TextLink label="Abbrechen" onPress={cancelRepeat} disabled={saving} />
                   ) : (
                     <TextLink label="Abmelden" onPress={() => void signOutHere()} />
                   )}

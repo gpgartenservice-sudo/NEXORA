@@ -7,6 +7,7 @@ import { transcribe } from './assistant-api';
 import { autoRunnable } from './assistant-logic';
 import { useRunProposals } from './nexy-guide';
 import { useNexy } from './nexy-provider';
+import { setVoiceModeActive } from './read-aloud';
 import { CONFIRM_HINT, confirmationNeeded } from './safety-logic';
 import {
   blobToBase64,
@@ -45,6 +46,11 @@ export function useVoiceMode() {
   const [error, setError] = useState<VoiceError | null>(null);
   const [reading, setReading] = useState(false);
   const level = useSharedValue(0);
+  // Vorführung und Anstupsen sprechen im Sprachmodus laut, auch ohne „Vorlesen“ (read-aloud.ts)
+  useEffect(() => {
+    setVoiceModeActive(phase !== 'off');
+    return () => setVoiceModeActive(false);
+  }, [phase]);
   const session = useRef<Session | null>(null);
   const readSpeech = useRef<Speech | null>(null);
 

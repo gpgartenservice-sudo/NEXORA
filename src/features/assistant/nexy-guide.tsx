@@ -34,6 +34,7 @@ import { useHover } from '@/hooks/use-hover';
 import { placeNexy, typingDelay, typingFrames, type GuideSpot, type GuideStep, type NexySpot } from './guide-logic';
 import { NexyAvatar, type NexyMood } from './nexy-avatar';
 import { useNexy, type ExecuteOutcome, type LivePlayer } from './nexy-provider';
+import { voiceAllowed } from './read-aloud';
 import { speak, type Speech } from './voice';
 
 /**
@@ -349,7 +350,8 @@ function GuideOverlay({ onReady, onStop }: { onReady: (d: Director) => void; onS
       line += 1;
       const l = line;
       setScene((s) => ({ ...s, text, line: l, mood }));
-      const sp = speak(text);
+      // laut nur mit „Vorlesen“ oder im Sprachmodus – jeder Satz zählt aufs Kontingent (read-aloud.ts)
+      const sp: Speech = voiceAllowed() ? speak(text) : { done: Promise.resolve(), cancel: () => {} };
       speech = sp;
       // Mindest-Lesezeit für die Sprechblase (ohne Stimme, z. B. am Handy)
       const read = Math.min(3600, 800 + text.length * 30);

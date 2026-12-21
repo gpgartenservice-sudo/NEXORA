@@ -24,6 +24,7 @@ import { fetchBytes, saveFile, savesViaShareSheet } from '@/lib/files';
 import { useAuth } from '@/providers/auth-provider';
 import { useWorkspaceId } from '@/features/team/team-provider';
 
+import { profitExpenses } from './finance-logic';
 import { useFinance } from './finance-provider';
 import { receiptUrl } from './receipt-file';
 import {
@@ -65,8 +66,10 @@ export function useTaxYear(year: number) {
   const { percent, save, missing } = useTaxReservePercent(workspaceId);
   return useMemo(() => {
     const today = new Date();
-    const totals = yearTotals(orders, expenses, year, today);
-    const prev = yearTotals(orders, expenses, year - 1, today);
+    // Gewinn netto gegen netto: bei Regelbesteuerung Ausgaben ohne Vorsteuer (vatSummary bekommt sie roh)
+    const profitCosts = profitExpenses(expenses, seller.small_business);
+    const totals = yearTotals(orders, profitCosts, year, today);
+    const prev = yearTotals(orders, profitCosts, year - 1, today);
     const vat = vatSummary(documents, expenses, year, today);
     const reserve = taxReserve({
       profit: totals.profit,
@@ -75,7 +78,7 @@ export function useTaxYear(year: number) {
       vatPayable: vat.payable,
     });
     const limit = smallBusinessCheck(totals.income, prev.income, year);
-    return { today, totals, prev, vat, reserve, limit, percent, save, missing, seller, documents, expenses };
+    return { today, totals, prev, vat, reserve, limit, percent, save, missing, seller, documents, expenses, profitCosts };
   }, [orders, expenses, documents, seller, year, percent, save, missing]);
 }
 
@@ -105,7 +108,7 @@ export function TaxScreen() {
       year,
       partial,
       totals: t.totals,
-      categories: withOrderExpenses(expensesByCategory(t.expenses, year, t.today), t.totals.expenses),
+      categories: withOrderExpenses(expensesByCategory(t.profitCosts, year, t.today), t.totals.expenses),
       vat: t.seller.small_business ? null : t.vat,
       invoices: invoices.map((d) => {
         const f = invoiceFigures(d);

@@ -15,7 +15,7 @@ import {
 } from '@/features/documents/document-logic';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { downloadPdf, PDF_UNSUPPORTED, pdfSupported, savePdf } from '@/features/documents/save-pdf';
-import { incomeProofMonths, summarize } from '@/features/finance/finance-logic';
+import { incomeProofMonths, profitExpenses, summarize } from '@/features/finance/finance-logic';
 import { useFinance } from '@/features/finance/finance-provider';
 import { useTaxReservePercent } from '@/features/finance/tax-settings';
 import { usePlan } from '@/features/plan/plan-provider';
@@ -110,7 +110,7 @@ import {
   type GuideOrder,
   type GuideStep,
 } from './guide-logic';
-import { buildNexyContext, nexyCustomerFiles, nexyExpenses, nexyPosts } from './nexy-context';
+import { buildNexyContext, fitNexyContext, nexyCustomerFiles, nexyExpenses, nexyPosts } from './nexy-context';
 import { hiddenAreas, limitNexyContext, nexyTeam, type TeamKnown } from './nexy-team';
 
 export type NexyResult = { label: string; href?: string; note?: string };
@@ -364,9 +364,9 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           : null,
       });
       // Bereiche ohne Recht (z. B. Finanzen bei Mitarbeitern) bekommt Luna gar nicht erst
-      const context = limitNexyContext(
-        teamInfo ? { ...full, team: teamInfo.context } : full,
-        hiddenAreas((area) => access.can(area)),
+      // zum Schluss sicher unter die Grenze des Servers (Kundenakten und Team zählen mit)
+      const context = fitNexyContext(
+        limitNexyContext(teamInfo ? { ...full, team: teamInfo.context } : full, hiddenAreas((area) => access.can(area))),
       );
       // Analyse: nur Bereiche, die der Nutzer sehen darf (Mitarbeiter ohne Finanzen bekommen dafür keine Punkte)
       // (weniger als 2 Bereiche: keine Mindmap – dann wie bisher nur Lunas Text)
@@ -1034,7 +1034,8 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           if (!pdfSupported) return finish(PDF_UNSUPPORTED);
           await show(incomeProofSteps());
           const months = incomeProofMonths(p.data.period);
-          const rows = summarize([...crm.orders, ...newOrders.values()], finance.expenses, months);
+          // netto gegen netto: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+          const rows = summarize([...crm.orders, ...newOrders.values()], profitExpenses(finance.expenses, docs.seller.small_business), months);
           try {
             const { renderIncomeProofPdf, incomeProofFileName } = await import('@/features/finance/income-pdf');
             await downloadPdf({

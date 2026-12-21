@@ -16,6 +16,7 @@ import {
   fixedCostsPerMonth,
   monthKey,
   monthRange,
+  profitExpenses,
   summarize,
   sumUp,
   type ExpenseFacts,
@@ -192,13 +193,15 @@ export function buildNexyContext({
   const thisMonth = monthKey(today);
   const lastMonth = addMonths(thisMonth, -1);
   const year = thisMonth.slice(0, 4);
-  const money = (months: string[]) => sumUp(summarize(orders, expenses, months, today));
+  // netto gegen netto: bei Regelbesteuerung Ausgaben ohne Vorsteuer (wie Finanzen/Startseite)
+  const costs = profitExpenses(expenses, seller.small_business);
+  const money = (months: string[]) => sumUp(summarize(orders, costs, months, today));
   const missing = missingSellerFields(seller, 'invoice');
 
   /** grobe Steuer-Orientierung (wie Seite Finanzen → Steuern) */
   const steuern = () => {
     const y = today.getFullYear();
-    const totals = yearTotals(orders, expenses, y, today);
+    const totals = yearTotals(orders, costs, y, today);
     const vat = vatSummary(documents, expenses, y, today);
     const reserve = taxReserve({
       profit: totals.profit,
@@ -206,7 +209,7 @@ export function buildNexyContext({
       smallBusiness: seller.small_business,
       vatPayable: vat.payable,
     });
-    const limit = smallBusinessCheck(totals.income, yearTotals(orders, expenses, y - 1, today).income, y);
+    const limit = smallBusinessCheck(totals.income, yearTotals(orders, costs, y - 1, today).income, y);
     return {
       hinweis:
         'grobe Schätzung zur Orientierung, keine Steuerberatung; Details und Export für die Steuerberatung unter Finanzen → Steuern',
@@ -320,7 +323,7 @@ export function buildNexyContext({
       dieser_monat: money([thisMonth]),
       letzter_monat: money([lastMonth]),
       dieses_jahr: money(monthRange(`${year}-01`, thisMonth)),
-      fixkosten_pro_monat: fixedCostsPerMonth(expenses, today),
+      fixkosten_pro_monat: fixedCostsPerMonth(costs, today),
     },
     steuern: steuern(),
     // Kunde und Ort (oft die Anschrift aus dem Kundenformular) markiert
@@ -369,6 +372,144 @@ export function buildNexyContext({
 
 /** Text kürzen (für Luna) */
 const cut = (s: string, max: number) => clipWithEllipsis(s, max);
+
+/** Grenze der Server-Funktion für die Übersicht (supabase/functions/assistant/index.ts: MAX_CONTEXT) */
+export const CONTEXT_LIMIT = 30000;
+
+/**
+ * Länge der Übersicht so, wie der Server sie misst: JSON-Text, in dem escapeWrapperTags aus
+ * „<daten“, „</verlauf“ usw. „\u003c…“ macht (je 5 Zeichen mehr).
+ */
+export function contextLength(context: unknown): number {
+  return JSON.stringify(context).replace(/<(?=\s*\/?\s*(?:daten|verlauf|firma|bereiche)\b)/gi, '\\u003c').length;
+}
+
+/** Markierten Text (<<<KUNDENDATEN>>>…<<<ENDE>>>) kürzen, ohne die Markierungen abzuschneiden */
+function cutMarked(value: unknown, max: number): unknown {
+  if (typeof value !== 'string') return value;
+  const m = /^(<<<[A-Z]+>>>)([\s\S]*)(<<<ENDE>>>)$/.exec(value);
+  return m ? `${m[1]}${cut(m[2], max)}${m[3]}` : cut(value, max);
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+const list = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : []);
+
+/** Listen, die beim Kürzen kleiner werden dürfen – Unwichtiges zuerst */
+const TRIM_LISTS = [
+  'posts',
+  'ausgaben',
+  'bezahlte_rechnungen',
+  'letzte_angebote',
+  'kunden',
+  'auftraege',
+  'offene_rechnungen',
+  'aufgaben',
+  'termine',
+] as const;
+
+/**
+ * Fertige Übersicht (mit Team-Teil und „nicht_freigegeben“) sicher unter die Grenze des Servers
+ * bringen – sonst lehnt er jede Nachricht mit context_too_large ab. buildNexyContext kürzt nur die
+ * großen Listen; Kundenakten und Team kommen hier dazu. Schrittweise, bis es passt:
+ * erst kürzere Kundenakten und Team-Chats, dann kürzere Listen, dann weniger Akten, zuletzt ganze
+ * Bereiche weglassen. Hinweis, Firma, Rechte im Team und „nicht_freigegeben“ bleiben immer.
+ * Was fehlt, steht in „hinweis_gekuerzt“. Das Original bleibt unverändert.
+ */
+export function fitNexyContext(context: Obj, max = CONTEXT_LIMIT - 500): Obj {
+  if (contextLength(context) <= max) return context;
+  const out = JSON.parse(JSON.stringify(context)) as Obj;
+  // Was gekürzt oder weggelassen ist, erfährt Luna (sonst hielte sie z. B. 5 von 30 offenen
+  // Rechnungen für alle oder eine geleerte Liste für „keine“) – der Hinweis zählt beim Messen mit
+  const trimmed = new Set<string>();
+  const note = () =>
+    trimmed.size
+      ? `Zu viele Daten – nicht vollständig mitgeschickt: ${[...trimmed].join(', ')}. Nenn daraus keine Gesamtzahlen oder Summen und sag nicht, dass etwas fehlt oder leer ist – sag stattdessen, dass du nur einen Teil siehst.`
+      : undefined;
+  const fits = () => contextLength({ ...out, hinweis_gekuerzt: note() }) <= max;
+  const done = () => {
+    const n = note();
+    if (n) out.hinweis_gekuerzt = n;
+    return out;
+  };
+  const akten = () => (isObj(out.kundenakten) ? list(out.kundenakten.akten) : []);
+  const team = () => (isObj(out.team) ? out.team : null);
+  /** Akten kürzen: höchstens n Verlaufseinträge mit je höchstens len Zeichen */
+  const shortenFiles = (n: number, len: number, important: number) => {
+    const before = JSON.stringify(akten());
+    for (const a of akten()) {
+      if (a.wichtig_zu_wissen) a.wichtig_zu_wissen = cutMarked(a.wichtig_zu_wissen, important);
+      a.verlauf = list(a.verlauf)
+        .slice(0, n)
+        .map((v) => ({ ...v, text: cutMarked(v.text, len) }));
+    }
+    if (JSON.stringify(akten()) !== before) trimmed.add('kundenakten');
+  };
+  /** Listen halbieren, bis es passt (nicht unter min Einträge) */
+  const shortenLists = (min: number) => {
+    for (const key of TRIM_LISTS) {
+      while (!fits() && Array.isArray(out[key]) && (out[key] as unknown[]).length > min) {
+        const arr = out[key] as unknown[];
+        arr.splice(Math.max(min, Math.floor(arr.length / 2)));
+        trimmed.add(key);
+      }
+    }
+  };
+  const steps: (() => void)[] = [
+    () => shortenFiles(3, 200, 300),
+    () => {
+      const t = team();
+      if (!t) return;
+      if (list(t.chats).length > 5) {
+        t.chats = list(t.chats).slice(0, 5);
+        trimmed.add('team.chats');
+      }
+      // nur, wenn es Anträge gibt (ohne Recht „Personal“ fehlt der Bereich – nicht als leere Liste anlegen)
+      if (Array.isArray(t.offene_antraege))
+        t.offene_antraege = list(t.offene_antraege).map(({ notiz: _notiz, ...rest }) => rest);
+    },
+    () => shortenLists(5),
+    () => {
+      shortenFiles(1, 120, 150);
+      if (akten().length > 2) {
+        akten().splice(2);
+        trimmed.add('kundenakten');
+      }
+    },
+    () => {
+      if (isObj(out.social) && 'auswertung' in out.social) {
+        delete out.social.auswertung;
+        trimmed.add('social.auswertung');
+      }
+      const t = team();
+      if (t && list(t.offene_antraege).length > 5) {
+        t.offene_antraege = list(t.offene_antraege).slice(0, 5);
+        trimmed.add('team.offene_antraege');
+      }
+    },
+    () => shortenLists(0),
+  ];
+  for (const step of steps) {
+    if (fits()) return done();
+    step();
+  }
+  // Notfall: ganze Bereiche weglassen – zuerst, was Luna am wenigsten braucht
+  const DROP = ['social', 'werbung', 'posts', 'ausgaben', 'ziele', 'kundenakten', 'steuern', 'finanzen', 'kunden'];
+  for (const key of DROP) {
+    if (fits()) return done();
+    if (out[key] == null) continue;
+    delete out[key];
+    trimmed.add(key);
+  }
+  const t = team();
+  for (const key of ['chats', 'offene_antraege', 'neue_krankmeldungen', 'einladungen_offen', 'mitglieder']) {
+    if (fits() || !t) break;
+    if (t[key] == null) continue;
+    delete t[key];
+    trimmed.add(`team.${key}`);
+  }
+  return done();
+}
 
 /**
  * Kundenakten für Luna: Briefing-Zeilen und Gesprächstipps (ohne KI berechnet, siehe

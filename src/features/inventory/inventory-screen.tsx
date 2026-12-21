@@ -87,6 +87,8 @@ export function InventoryScreen() {
     [items, category, query, sort, kind, lowOnly],
   );
   const low = useMemo(() => items.filter(needsRestock), [items]);
+  // Ist nichts mehr knapp, verschwindet die Nachbestellen-Karte samt Umschalter – dann wieder alles zeigen
+  if (lowOnly && low.length === 0) setLowOnly(false);
 
   const newButton = <Button label="+ Eintragen" onPress={() => router.push(newHref(kind))} />;
 
@@ -130,6 +132,7 @@ export function InventoryScreen() {
               onChange={(v) => {
                 setKind(v);
                 setCategory(null);
+                setLowOnly(false);
               }}
             />
           </Reveal>
@@ -225,17 +228,22 @@ export function InventoryScreen() {
             ))}
           </View>
           {visible.length === 0 && !loading && (
-            <Text style={styles.hint}>
-              {query.trim()
-                ? `Nichts gefunden für „${query.trim()}“.`
-                : lowOnly
-                  ? 'Nichts wird knapp. 👍'
-                  : kind === 'produkt'
-                    ? 'Noch keine Produkte – trag oben welche ein.'
-                    : kind === 'geraet'
-                      ? 'Noch keine Geräte – trag oben welche ein.'
-                      : 'In dieser Kategorie ist noch nichts.'}
-            </Text>
+            <View style={styles.emptyHint}>
+              <Text style={styles.hint}>
+                {query.trim()
+                  ? `Nichts gefunden für „${query.trim()}“.`
+                  : lowOnly
+                    ? category
+                      ? 'In dieser Kategorie wird nichts knapp.'
+                      : 'Nichts wird knapp. 👍'
+                    : kind === 'produkt'
+                      ? 'Noch keine Produkte – trag oben welche ein.'
+                      : kind === 'geraet'
+                        ? 'Noch keine Geräte – trag oben welche ein.'
+                        : 'In dieser Kategorie ist noch nichts.'}
+              </Text>
+              {lowOnly && <Button label="Alle zeigen" variant="secondary" onPress={() => setLowOnly(false)} />}
+            </View>
           )}
         </>
       )}
@@ -408,6 +416,7 @@ const styles = StyleSheet.create({
   emptyText: { color: Colors.textMuted, fontSize: 14.5, lineHeight: 21, maxWidth: 560 },
   emptyActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
   hint: { color: Colors.textMuted, fontSize: 13.5, lineHeight: 19 },
+  emptyHint: { gap: Spacing.md, alignItems: 'flex-start' },
   lowCard: { borderColor: 'rgba(245,185,74,0.35)' },
   lowHead: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   lowTitle: { color: Colors.text, fontSize: 16, fontWeight: '700', flex: 1 },

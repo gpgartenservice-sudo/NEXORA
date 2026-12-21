@@ -16,9 +16,9 @@ import { PageHeader } from '@/components/ui/page-header';
 import { TextLink } from '@/components/ui/text-link';
 import { ToggleRow } from '@/components/ui/toggle-row';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
-import { todayIso } from '@/features/documents/document-logic';
 import { TourTarget } from '@/features/tutorial/tour-target';
 import { useCrm } from '@/features/crm/crm-provider';
+import { useToday } from '@/lib/use-today';
 
 import { dueLabel, todoTeamNotes, type Todo } from './goals-logic';
 import { useGoals } from './goals-provider';
@@ -52,7 +52,7 @@ function TodoView({ todo }: { todo: Todo }) {
   const { updateTodo } = useGoals();
   const { orders } = useCrm();
   const team = useTodoTeam();
-  const [today] = useState(() => todayIso());
+  const today = useToday();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const order = todo.order_id ? orders.find((o) => o.id === todo.order_id) : undefined;

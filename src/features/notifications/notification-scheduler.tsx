@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { useCalendarEvents } from '@/features/appointments/use-calendar-events';
 import { useCrm } from '@/features/crm/crm-provider';
@@ -15,6 +15,14 @@ import { schedule } from './notify-platform';
 import { useNotifyPrefs } from './notify-prefs';
 
 const listeners = new Set<() => void>();
+/**
+ * So oft wird neu geplant, solange Lunaxora läuft. Mac-App/Browser planen nur die nächsten
+ * 24 Stunden (notify-platform.ts) – ohne regelmäßiges Neuplanen kämen später fällige
+ * Erinnerungen nie, wenn die App länger offen bleibt.
+ */
+const REPLAN_EVERY_MS = 60 * 60_000;
+/** So oft wird nachgesehen, ob ein neuer Tag ist oder der Mac geschlafen hat */
+const CHECK_EVERY_MS = 60_000;
 /** Nach dem Erlauben neu planen */
 export function replanNotifications() {
   listeners.forEach((l) => l());
@@ -26,7 +34,8 @@ export function NotificationScheduler() {
   const { documents } = useDocuments();
   const { customerById } = useCrm();
   const { todos, goals } = useGoals();
-  const [today] = useState(() => todayIso());
+  // wird regelmäßig neu berechnet – sonst rechnet der Zielfortschritt nach Mitternacht mit gestern
+  const [today, setToday] = useState(() => todayIso());
   const progress = useGoalProgress(goals, today);
   const { prefs } = useNotifyPrefs();
   const [tick, setTick] = useState(0);
@@ -34,10 +43,29 @@ export function NotificationScheduler() {
   useEffect(() => {
     const l = () => setTick((t) => t + 1);
     listeners.add(l);
-    const sub = AppState.addEventListener('change', (s) => s === 'active' && l());
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') return;
+      setToday(todayIso());
+      l();
+    });
+    let lastCheck = Date.now();
+    let lastPlan = lastCheck;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setToday(todayIso());
+      // Mac hat geschlafen (Timer standen still) oder die Uhr wurde verstellt: geplante Zeiten
+      // stimmen nicht mehr – sofort neu planen, sonst kämen Erinnerungen kurz nach dem Aufwachen zu spät
+      const jumped = Math.abs(now - lastCheck) > CHECK_EVERY_MS * 2;
+      lastCheck = now;
+      // Handy: das System hält die Erinnerungen für 7 Tage, ein neuer Tag plant über `today` neu
+      if (Platform.OS !== 'web' || (!jumped && now - lastPlan < REPLAN_EVERY_MS)) return;
+      lastPlan = now;
+      l();
+    }, CHECK_EVERY_MS);
     return () => {
       listeners.delete(l);
       sub.remove();
+      clearInterval(timer);
     };
   }, []);
 

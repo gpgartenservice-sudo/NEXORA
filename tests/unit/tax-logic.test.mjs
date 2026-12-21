@@ -16,6 +16,7 @@ import {
   yearMonths,
   yearTotals,
 } from '../../src/features/finance/tax-logic.ts';
+import { profitExpenses } from '../../src/features/finance/finance-logic.ts';
 
 const n = (s) => s.replace(/ /g, ' ');
 const TODAY = new Date(2026, 10, 4, 12);
@@ -229,4 +230,37 @@ test('Rechnung mit unvollständigen Daten bricht nichts', () => {
   assert.deepEqual(invoiceFigures(old), { customer: 'Alt', net: 50, vatRate: 0, vat: 0, gross: 50, smallBusiness: false });
   assert.equal(vatSummary([old], [], 2026, TODAY).collected, 0);
   assert.match(invoicesCsv([old], 2026), /RE-2026-0003;01\.06\.2026;Alt;50,00;0 %;0,00;50,00;/);
+});
+
+test('Steuer-Topf bei Regelbesteuerung: Gewinn netto gegen netto, Vorsteuer nur in der Zahllast', () => {
+  const orders = [{ price: 10000, billing: 'once', completed: true, completed_on: '2026-03-02' }];
+  const raw = [{ amount: 1190, vat_amount: 190, spent_on: '2026-02-01', repeat: 'once', ends_on: null, title: 'Werkzeug', category: 'tools' }];
+  const docs = [
+    {
+      kind: 'invoice',
+      number: 'RE-2026-0001',
+      issued_on: '2026-03-02',
+      total: 11900,
+      paid_at: null,
+      data: { buyer: { name: 'Kunde' }, totals: { net: 10000, vat_rate: 19, vat_amount: 1900, gross: 11900 }, small_business: false },
+    },
+  ];
+  const totals = yearTotals(orders, profitExpenses(raw, false), 2026, TODAY);
+  assert.deepEqual(totals, { income: 10000, expenses: 1000, profit: 9000 });
+  // Zahllast bekommt die Ausgaben roh (mit Vorsteuer)
+  const vat = vatSummary(docs, raw, 2026, TODAY);
+  assert.deepEqual(vat, { collected: 1900, input: 190, payable: 1710 });
+  assert.deepEqual(taxReserve({ profit: totals.profit, percent: 25, smallBusiness: false, vatPayable: vat.payable }), {
+    incomeTax: 2250,
+    vat: 1710,
+    total: 3960,
+    percent: 25,
+  });
+  // Kategorien passen zur Ausgaben-Summe (Jahres-PDF)
+  assert.deepEqual(
+    expensesByCategory(profitExpenses(raw, false), 2026, TODAY).map((c) => [c.category, c.amount]),
+    [['tools', 1000]],
+  );
+  // Kleinunternehmer: brutto
+  assert.equal(yearTotals(orders, profitExpenses(raw, true), 2026, TODAY).profit, 8810);
 });

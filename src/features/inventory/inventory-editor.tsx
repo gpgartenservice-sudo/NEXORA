@@ -22,7 +22,7 @@ import {
   KINDS,
   UNITS,
   categoryCounts,
-  formatAmount,
+  formatAmountInput,
   parseAmount,
   statusOptions,
   type InventoryItem,
@@ -63,9 +63,9 @@ function InventoryEditor({ item, initialKind }: { item?: InventoryItem; initialK
   const [name, setName] = useState(item?.name ?? '');
   const [price, setPrice] = useState(item?.price != null ? money(item.price) : '');
   const [salePrice, setSalePrice] = useState(item?.sale_price != null ? money(item.sale_price) : '');
-  const [quantity, setQuantity] = useState(item ? formatAmount(item.quantity) : initialKind === 'produkt' ? '' : '1');
+  const [quantity, setQuantity] = useState(item ? formatAmountInput(item.quantity) : initialKind === 'produkt' ? '' : '1');
   const [unit, setUnit] = useState(item?.unit ?? 'Stück');
-  const [minQuantity, setMinQuantity] = useState(item?.min_quantity != null ? formatAmount(item.min_quantity) : '');
+  const [minQuantity, setMinQuantity] = useState(item?.min_quantity != null ? formatAmountInput(item.min_quantity) : '');
   const [status, setStatus] = useState<InventoryStatus>(item?.status ?? 'in_betrieb');
   const [category, setCategory] = useState(item?.category ?? '');
   const [brand, setBrand] = useState(item?.brand ?? '');

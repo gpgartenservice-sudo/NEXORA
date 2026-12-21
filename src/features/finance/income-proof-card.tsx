@@ -14,7 +14,7 @@ import { sellerName } from '@/features/documents/document-logic';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { downloadPdf, PDF_UNSUPPORTED, pdfSupported } from '@/features/documents/save-pdf';
 
-import { incomeProofMonths, monthLabel, summarize, sumUp } from './finance-logic';
+import { incomeProofMonths, monthLabel, profitExpenses, summarize, sumUp } from './finance-logic';
 import { useFinance } from './finance-provider';
 
 type Preset = '3' | '6' | '12' | 'year';
@@ -29,7 +29,8 @@ export function IncomeProofCard() {
   const [error, setError] = useState<string | null>(null);
 
   const months = incomeProofMonths(preset);
-  const rows = summarize(orders, expenses, months);
+  // netto gegen netto: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+  const rows = summarize(orders, profitExpenses(expenses, seller.small_business), months);
   const sum = sumUp(rows);
   const average = rows.length ? sum.profit / rows.length : 0;
   const hasName = !!sellerName(seller);

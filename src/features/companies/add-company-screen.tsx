@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TextField } from '@/components/auth/text-field';
@@ -31,19 +31,24 @@ export function AddCompanyScreen() {
   const [name, setName] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // Sperre gegen doppeltes Absenden (zweimal Enter): greift sofort, nicht erst nach dem nächsten Rendern
+  const sending = useRef(false);
   const paid = info?.plan === 'pro' || info?.plan === 'business' || info?.plan === 'teams';
   const left = companies ? companies.extraAllowed - companies.extraUsed : 0;
 
   const submit = async () => {
+    if (sending.current) return;
     if (!name.trim()) {
       setError('Bitte gib der Firma einen Namen.');
       return;
     }
+    sending.current = true;
     setBusy(true);
     setError(undefined);
     const r = await create(name);
     setBusy(false);
     if (r.error) {
+      sending.current = false;
       setError(r.error);
       return;
     }
@@ -89,6 +94,7 @@ export function AddCompanyScreen() {
             placeholder="z. B. Muster Webdesign"
             maxLength={120}
             returnKeyType="done"
+            editable={!busy}
             onSubmitEditing={() => void submit()}
           />
           <Button label="Firma anlegen" loading={busy} onPress={() => void submit()} />

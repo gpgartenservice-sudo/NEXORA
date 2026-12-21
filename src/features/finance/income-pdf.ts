@@ -91,7 +91,7 @@ export async function renderIncomeProofPdf({ seller, logo, rows, createdOn = tod
     'Einnahmen: abgeschlossene Aufträge im Monat der Ausführung; laufende Verträge mit ihrem Monatsbetrag. Ausgaben: Betriebsausgaben laut eigener Aufzeichnung (einmalige und wiederkehrende). Einkommen = Einnahmen minus Ausgaben. Alle Beträge in Euro.',
     seller.small_business
       ? 'Kleinunternehmer gemäß § 19 UStG – die Beträge enthalten keine Umsatzsteuer.'
-      : 'Einnahmen ohne Umsatzsteuer (Nettobeträge der Aufträge).',
+      : 'Einnahmen und Ausgaben ohne Umsatzsteuer (Nettobeträge; Vorsteuer aus den Ausgaben herausgerechnet).',
   ];
   for (const n of notes) {
     for (const line of wrap(n, regular, 8.5, width)) {

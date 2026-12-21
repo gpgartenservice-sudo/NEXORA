@@ -28,6 +28,7 @@ import { WeatherPanel } from '@/features/weather/weather-panel';
 import { outdoorWarning, weatherPlace, type DayWeather } from '@/features/weather/weather-logic';
 import { useHover } from '@/hooks/use-hover';
 import { toDate } from '@/lib/dates';
+import { useNow } from '@/lib/use-today';
 
 import {
   dayLabel,
@@ -65,8 +66,8 @@ export function TermineScreen() {
   // Seitenleiste am Mac (eingeklappt schmaler) abziehen
   const contentWidth = width - useSidebarWidth();
   const columns = contentWidth >= 1000;
-  // Zeitpunkt beim Öffnen festhalten (Darstellung bleibt stabil)
-  const [now] = useState(() => new Date());
+  // Zeitpunkt für „heute“: innerhalb des Tages stabil, erneuert sich beim Tageswechsel
+  const now = useNow();
   const [view, setView] = useState<View_>('week');
   const [offset, setOffset] = useState(0);
   const [showAbo, setShowAbo] = useState(false);

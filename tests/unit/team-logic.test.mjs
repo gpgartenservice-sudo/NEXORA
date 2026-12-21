@@ -228,6 +228,22 @@ test('Fertiger Plan: festhalten, vergleichen, wieder lesen', () => {
   assert.deepEqual(myPlanJobs(plan, 'b').map((j) => [j.day, j.site]), [['2026-11-23', 'Müller']]);
 });
 
+test('Fertiger Plan aus der Datenbank: andere Reihenfolge der Leute gilt nicht als „geändert“', () => {
+  const s = (id, member, extra = {}) => ({ id, member_id: member, day: '2026-11-23', starts_at: '07:00:00', ends_at: '15:30:00', note: null, ...extra });
+  // „zora“ steht in der Woche vor „anna“ – jsonb sortiert die Schlüssel aber um
+  const shifts = [s('1', 'zora', { assignment_id: 'x', site: 'Müller', is_lead: true }), s('2', 'anna', { assignment_id: 'x', site: 'Müller' })];
+  const names = new Map([['zora', 'Zora'], ['anna', 'Anna']]);
+  const draft = planSnapshot('2026-11-23', shifts, [], names);
+  assert.deepEqual(Object.keys(draft.people), ['zora', 'anna']);
+  const stored = JSON.parse(JSON.stringify({ ...draft, people: { anna: 'Anna', zora: 'Zora' } }));
+  const published = parsePlanSnapshot(stored);
+  assert.deepEqual(Object.keys(published.people), ['anna', 'zora']);
+  assert.equal(samePlan(published, draft), true);
+  assert.equal(samePlan(draft, published), true);
+  // ein anderer Name ist aber eine Änderung
+  assert.equal(samePlan(parsePlanSnapshot({ ...stored, people: { anna: 'Anna B.', zora: 'Zora' } }), draft), false);
+});
+
 test('Feiertage NRW und Urlaubstage', () => {
   assert.equal(easter(2026), '2026-04-05');
   assert.equal(easter(2027), '2027-03-28');

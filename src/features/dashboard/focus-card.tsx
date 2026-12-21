@@ -8,6 +8,8 @@ import { Card } from '@/components/ui/card';
 import { Colors, Spacing } from '@/constants/theme';
 import { useCrm } from '@/features/crm/crm-provider';
 import { formatEuro } from '@/features/crm/order-logic';
+import { useDocuments } from '@/features/documents/documents-provider';
+import { profitExpenses } from '@/features/finance/finance-logic';
 import { useFinance } from '@/features/finance/finance-provider';
 import { useGoals } from '@/features/goals/goals-provider';
 import { GOALS, type Goal } from '@/features/onboarding/options';
@@ -100,6 +102,7 @@ export function FocusCard() {
 function useGoalMetric(goal: Goal | null): { value: string; label: string } | null {
   const { customers, orders } = useCrm();
   const { expenses } = useFinance();
+  const { seller } = useDocuments();
   const { todos } = useGoals();
   const { done } = useRoadmap();
   const { profile } = useProfile();
@@ -107,7 +110,8 @@ function useGoalMetric(goal: Goal | null): { value: string; label: string } | nu
   // Umsatz und Ausgaben nur mit Recht „Finanzen“
   const money = useAccess().can('finanzen');
   if (!goal) return null;
-  const month = monthNumbers(orders, expenses);
+  // wie in Finanzen: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+  const month = monthNumbers(orders, profitExpenses(expenses, seller.small_business));
   switch (goal) {
     case 'first_customers':
       return { value: String(customers.length), label: customers.length === 1 ? 'Kunde bisher' : 'Kunden bisher' };

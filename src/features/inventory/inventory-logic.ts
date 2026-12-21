@@ -105,6 +105,10 @@ export const needsRestock = (it: Parameters<typeof stockLevel>[0]) => stockLevel
 /** Menge hübsch: 12 · 2,5 · 0,125 (höchstens 3 Nachkommastellen) */
 export const formatAmount = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 3 });
 
+/** Menge fürs Eingabefeld: ohne Tausenderpunkt (1234,5 statt 1.234,5), damit Speichern sie gleich zurückliest */
+export const formatAmountInput = (n: number) =>
+  n.toLocaleString('de-DE', { maximumFractionDigits: 3, useGrouping: false });
+
 const PLURAL: Record<string, string> = { Packung: 'Packungen', Karton: 'Kartons', Rolle: 'Rollen', Sack: 'Säcke' };
 
 /** Einheit passend zur Menge: 1 Packung, 4 Packungen (kg, l, Stück … bleiben gleich) */
@@ -117,12 +121,18 @@ export const unitFor = (quantity: number, unit: string) => {
 export const formatQuantity = (it: Pick<InventoryItem, 'quantity' | 'unit'>) =>
   `${formatAmount(it.quantity)} ${unitFor(it.quantity, it.unit)}`;
 
-/** Eingabe wie „2,5“ oder „12“ → Zahl; leer → null; Unsinn → 'invalid' */
+/**
+ * Eingabe wie „2,5“, „12“ oder „1.000“ → Zahl; leer → null; Unsinn → 'invalid'.
+ * Deutsche Tausenderpunkte werden erkannt: „1.000“ = 1000, „12.500“ = 12500, „1.234,5“ = 1234,5.
+ * Eindeutig Dezimal bleiben „1.5“, „1.25“ und „0.125“ (keine drei Stellen nach dem Punkt bzw. führende Null).
+ */
 export function parseAmount(text: string): number | null | 'invalid' {
   const t = text.trim().replace(/\s/g, '');
   if (!t) return null;
-  if (!/^\d{1,9}([.,]\d{1,3})?$/.test(t)) return 'invalid';
-  return Number(t.replace(',', '.'));
+  const grouped = /^[1-9]\d{0,2}(\.\d{3})+(,\d{1,3})?$/.test(t);
+  const n = grouped ? t.replace(/\./g, '') : t;
+  if (!/^\d{1,9}([.,]\d{1,3})?$/.test(n)) return 'invalid';
+  return Number(n.replace(',', '.'));
 }
 
 /** Schrittweite für +/−: ganze Einheiten, bei krummen Mengen in kg/l/m auch 0,5 */
