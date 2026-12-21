@@ -61,6 +61,18 @@ Baut die App und packt sie in `release/Lunaxora-<version>-arm64.dmg` (dauert ein
 - Die App ist nur „ad hoc“ signiert (kein Apple-Entwicklerkonto). Auf dem eigenen Mac startet sie normal. Auf **anderen** Macs meldet macOS beim ersten Öffnen „nicht verifizierter Entwickler“: Rechtsklick auf Lunaxora → **Öffnen** (oder Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“). Ohne diese Meldung geht es nur mit Apple Developer ID (99 €/Jahr) und Notarisierung.
 - Einstellungen: `electron-builder.config.js`, Vorbereitung: `scripts/mac-app.mjs`.
 
+### Als Windows-App installieren (.exe)
+
+```bash
+npm run win:exe
+```
+
+Baut die App (auf einem Windows-PC mit Node.js) und packt sie in den Installer `release/Lunaxora-Setup-<version>.exe`. Doppelklicken, installieren – danach startet Lunaxora über das Startmenü oder die Desktop-Verknüpfung.
+
+- Ohne Code-Signatur-Zertifikat meldet Windows beim ersten Start „Der Computer wurde durch Windows geschützt“: **Weitere Informationen** → **Trotzdem ausführen**.
+- Unter Windows hat das Fenster eine normale Titelleiste und startet maximiert. E-Mail öffnet das Standard-Mailprogramm (ohne Anhang) und zeigt das PDF im Explorer; das Teilen-Menü gibt es nur auf dem Mac.
+- Neuer Stand: `version` in `package.json` hochzählen, `npm run win:exe`, neuen Installer ausführen (ersetzt die alte Version).
+
 ### Alternativ: im Browser
 
 ```bash

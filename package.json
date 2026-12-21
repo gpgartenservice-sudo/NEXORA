@@ -63,6 +63,7 @@
     "mac": "expo export --platform web && electron desktop/main.js",
     "mac:dev": "NEXORA_DEV_URL=http://localhost:8081 electron desktop/main.js",
     "mac:dmg": "expo export --platform web && node scripts/mac-app.mjs && electron-builder --mac --config electron-builder.config.js",
+    "win:exe": "expo export --platform web && node scripts/mac-app.mjs && electron-builder --win --config electron-builder.config.js",
     "build:web": "expo export --platform web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
