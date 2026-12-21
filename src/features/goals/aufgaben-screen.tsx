@@ -15,6 +15,7 @@ import { TextLink } from '@/components/ui/text-link';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
 import { todayIso } from '@/features/documents/document-logic';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
+import { useToday } from '@/lib/use-today';
 
 import { GoalCard } from './goal-card';
 import {
@@ -78,7 +79,8 @@ export function AufgabenScreen() {
 
 function TodosView() {
   const { todos, createTodo, updateTodo, error: loadError } = useGoals();
-  const [today] = useState(() => todayIso());
+  // erneuert sich beim Tageswechsel (Mac-App bleibt oft über Nacht offen)
+  const today = useToday();
   const [title, setTitle] = useState('');
   const [preset, setPreset] = useState<DuePreset>('none');
   const [important, setImportant] = useState(false);
@@ -104,7 +106,8 @@ function TodosView() {
     setFailure(null);
     const { error } = await createTodo({
       title: t,
-      due_on: presetDue(preset, today),
+      // Datum im Moment des Speicherns bestimmen
+      due_on: presetDue(preset, todayIso()),
       important,
       ...(team.inTeam && forWhom ? { assignee_id: forWhom } : {}),
     });
@@ -290,7 +293,7 @@ function TodosView() {
 
 function GoalsView() {
   const { goals, updateGoal, error: loadError } = useGoals();
-  const [today] = useState(() => todayIso());
+  const today = useToday();
   const [failure, setFailure] = useState<string | null>(null);
   const [showArchive, setShowArchive] = useState(false);
   const active = useGoalProgress(goals, today);

@@ -8,6 +8,7 @@ import { Notice } from '@/components/ui/notice';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
 import { todayIso } from '@/features/documents/document-logic';
 import { useSidebarWidth } from '@/features/navigation/sidebar-state';
+import { useToday } from '@/lib/use-today';
 import { useProfile } from '@/providers/profile-provider';
 
 import { GoalCard } from './goal-card';
@@ -25,7 +26,8 @@ export function TodayCard() {
   const todos = team.inTeam ? all.filter((t) => isMyTodo(t, team.me)) : all;
   const { profile } = useProfile();
   const [adding, setAdding] = useState<string | null>(null);
-  const [today] = useState(() => todayIso());
+  // erneuert sich beim Tageswechsel (Mac-App bleibt oft über Nacht offen)
+  const today = useToday();
   const [failure, setFailure] = useState<string | null>(null);
   const { width } = useWindowDimensions();
   // Seitenleiste am Mac (eingeklappt schmaler) abziehen
@@ -76,7 +78,7 @@ export function TodayCard() {
                     accessibilityLabel={`To-do „${title}“ für heute anlegen`}
                     onPress={async () => {
                       setAdding(title);
-                      const r = await createTodo({ title, due_on: today });
+                      const r = await createTodo({ title, due_on: todayIso() });
                       setAdding(null);
                       setFailure(r.error ?? null);
                     }}
