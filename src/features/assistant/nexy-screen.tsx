@@ -51,29 +51,13 @@ import { autoRunnable } from './assistant-logic';
 import { confirmationNeeded } from './safety-logic';
 import { useGuide, useRunProposals } from './nexy-guide';
 import { useNexy, type NexyMessage } from './nexy-provider';
+import { loadReadAloud, saveReadAloud } from './read-aloud';
 import { useVoiceMode, type VoiceMode, type VoicePhase } from './use-voice-mode';
 import { spokenReply } from './voice-logic';
 import { ProBadge } from '@/components/ui/pro-badge';
 import { clipUnits } from '@/lib/text';
 
 const MAX = 2000;
-const READ_ALOUD_KEY = 'nexora.nexy.readAloud';
-
-function loadReadAloud(): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(READ_ALOUD_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function saveReadAloud(on: boolean) {
-  try {
-    localStorage.setItem(READ_ALOUD_KEY, on ? '1' : '0');
-  } catch {
-    // nicht schlimm – gilt dann nur bis zum Neuladen
-  }
-}
 
 /** Wie Luna im Sprachmodus aussieht */
 function voiceMood(phase: VoicePhase): NexyMood | null {

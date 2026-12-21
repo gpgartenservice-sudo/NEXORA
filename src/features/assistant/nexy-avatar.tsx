@@ -33,6 +33,7 @@ import {
   type LunaGesture,
 } from './luna-moves';
 import { LunaBodyWearArt, LunaGlassesArt } from './luna-wear';
+import { voiceAllowed } from './read-aloud';
 import { speakReaction } from './voice';
 
 /** sad = etwas ist schiefgegangen, celebrate = großer Erfolg (Jubel mit Konfetti) */
@@ -240,7 +241,8 @@ export function NexyAvatar({
       if (!line || !talk) return;
       clearTimeout(speechTimer.current);
       setSpeech(line);
-      if (aloud) speakReaction(line);
+      // laut nur mit „Vorlesen“ oder im Sprachmodus – jeder neue Ausruf zählt aufs Kontingent
+      if (aloud && voiceAllowed()) speakReaction(line);
       speechTimer.current = setTimeout(() => setSpeech(null), 1800);
     },
     [talk],
