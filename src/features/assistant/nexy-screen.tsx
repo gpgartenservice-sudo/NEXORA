@@ -42,6 +42,7 @@ import { playSound } from '@/features/sound/ui-sound';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useHover } from '@/hooks/use-hover';
 
+import { AnalysisCard, AnalysisMindmapModal } from './analysis-mindmap';
 import { AnalysisOverlay, type AnalysisPhase } from './analysis-overlay';
 import { LunaRoleBadge, useLunaTier } from './luna-tier';
 import { NexyAvatar, type NexyMood } from './nexy-avatar';
@@ -163,16 +164,25 @@ export function NexyScreen() {
     void send(v);
   };
 
-  // „Unternehmen analysieren“: Vollbild-Animation, solange Luna rechnet
+  // „Unternehmen analysieren“: Vollbild-Animation, solange Luna rechnet – danach die Mindmap (Punkte je Bereich)
   const [analysis, setAnalysis] = useState<AnalysisPhase | null>(null);
+  const [analysisReply, setAnalysisReply] = useState<NexyMessage | null>(null);
+  // Mindmap aus dem Chat erneut geöffnet
+  const [mapOf, setMapOf] = useState<NexyMessage | null>(null);
   const analyze = async () => {
     if (thinking || analysis) return;
     stopReading();
+    setAnalysisReply(null);
     setAnalysis('running');
-    const reply = await send(ANALYZE_PROMPT);
+    const reply = await send(ANALYZE_PROMPT, { analysis: true });
+    setAnalysisReply(reply);
     // schon ausgeblendet? dann nicht wieder öffnen
     setAnalysis((now) => (now === 'running' ? (reply && !reply.error ? 'done' : 'failed') : now));
   };
+
+  // „Mit Luna angehen“ aus der Mindmap: eigene Nachricht, ohne den Entwurf im Eingabefeld zu löschen
+  // (während Luna antwortet, zeigt die Mindmap den Knopf nicht)
+  const askLuna = thinking ? undefined : (t: string) => void send(t);
 
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const ev = e.nativeEvent as { key: string; shiftKey?: boolean };
@@ -346,6 +356,7 @@ export function NexyScreen() {
                 typing={!seen.has(m.id) && m.id === lastNexy?.id}
                 onQuickReply={submit}
                 disabled={thinking}
+                onOpenAnalysis={() => setMapOf(m)}
               />
             ),
           )}
@@ -428,7 +439,18 @@ export function NexyScreen() {
             : `${Platform.OS === 'web' && wide ? 'Enter zum Senden · Shift + Enter für neue Zeile · ' : ''}Luna nutzt Claude (Anthropic): Deine Nachricht und eine Übersicht deiner Kunden, Aufträge und Zahlen werden dafür übertragen.`}
         </Text>
       </View>
-      {analysis && <AnalysisOverlay phase={analysis} onClose={() => setAnalysis(null)} />}
+      {analysis && (
+        <AnalysisOverlay
+          phase={analysis}
+          onClose={() => setAnalysis(null)}
+          analysis={analysisReply?.analysis}
+          summary={analysisReply?.text}
+          onAsk={askLuna}
+        />
+      )}
+      {mapOf?.analysis && (
+        <AnalysisMindmapModal analysis={mapOf.analysis} summary={mapOf.text} onClose={() => setMapOf(null)} onAsk={askLuna} />
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -439,12 +461,14 @@ function NexyRow({
   typing,
   onQuickReply,
   disabled,
+  onOpenAnalysis,
 }: {
   message: NexyMessage;
   latest: boolean;
   typing: boolean;
   onQuickReply: (text: string) => void;
   disabled: boolean;
+  onOpenAnalysis: () => void;
 }) {
   const shown = useTypewriter(m.text, typing);
   const finished = shown.length >= m.text.length;
@@ -472,6 +496,7 @@ function NexyRow({
             <Text style={styles.foot}>Die genaue Anleitung steht in supabase/README.md.</Text>
           </Card>
         )}
+        {finished && !!m.analysis && <AnalysisCard analysis={m.analysis} onPress={onOpenAnalysis} />}
         {finished && !!m.proposals?.length && <NexyProposals message={m} />}
         {finished && latest && !!m.quickReplies?.length && (
           <View style={styles.quick}>

@@ -1273,6 +1273,14 @@ Mit Abo läuft ein Konto jetzt auf **drei** Geräten gleichzeitig: einem iPhone 
 
 **Testen:** Skript ausführen → mit einem Pro-Konto auf dem iPhone, in der Mac-App und in der Windows-App anmelden → alle drei laufen, Profil → Geräte zeigt iPhone, Mac und Windows-PC. Am Mac beim Windows-PC „Abmelden“ → die Windows-App meldet sich spätestens nach einer Minute ab.
 
+## 36. Unternehmens-Analyse als Mindmap (seit 20. Dezember 2026)
+
+**Was neu ist:** Der Knopf **Unternehmen analysieren** bei Luna liefert nicht mehr nur Text. Luna bewertet jeden wichtigen Bereich mit **1–10 Punkten** (Kunden, Aufträge, Rechnungen, Umsatz & Gewinn, Termine, To-dos & Ziele, Social Media, Werbung; 0 = keine Daten). Nach der Analyse-Animation erscheint eine Mindmap: in der Mitte die Gesamtnote, rundherum die Bereiche. Antippen zeigt Probleme und einen kurzen Lösungsweg, dazu „Zu …“ und „Mit Luna angehen“. Unter Lunas Antwort im Chat öffnet eine Karte die Mindmap erneut. Mitarbeiter bekommen nur Bereiche bewertet, für die sie Rechte haben. Das zählt wie **eine** Luna-Nachricht.
+
+**Einspielen:** Funktion `assistant` neu einspielen (neuer Modus `analysis`), kein Skript, keine neuen Secrets. Solange die alte Funktion läuft, beantwortet sie die Analyse wie im Chat – die App zeigt dann wie bisher nur Lunas Text (keine Fehlermeldung).
+
+**Testen:** Luna → Unternehmen analysieren → Animation → „Analyse fertig“ → Mindmap mit Punkten → einen Bereich antippen → Probleme und Lösungsweg → schließen → Karte „Unternehmens-Check · Mindmap“ im Chat öffnet sie wieder.
+
 ## Sicherheit
 
 - In der App steht nur der **Publishable Key** (`.env`). Der ist öffentlich und darf in die App.

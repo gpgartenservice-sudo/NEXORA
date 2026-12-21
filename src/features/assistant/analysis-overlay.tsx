@@ -27,6 +27,8 @@ import { NAV_ITEMS, type NavItem } from '@/features/navigation/nav-items';
 import { useSocial } from '@/features/social/social-provider';
 import { useNavVisible } from '@/features/team/area-gate';
 
+import type { BusinessAnalysis } from './analysis-logic';
+import { AnalysisMindmap, type MindmapHandle } from './analysis-mindmap';
 import { NexyAvatar } from './nexy-avatar';
 
 /** Stand der Analyse: läuft, fertig (Antwort da) oder fehlgeschlagen (Fehler steht im Chat) */
@@ -43,7 +45,7 @@ const CHAT_TEXTS: AnalysisTexts = {
  * Ablauf: Luna wird zum Lichtpunkt und zündet einmal rundherum alle Bereiche (intro) → der Punkt
  * blitzt von Bereich zu Bereich (scan) → zurück zur Mitte (return) → Luna ist wieder da (done/failed).
  */
-type Step = 'intro' | 'scan' | 'return' | 'done' | 'failed';
+type Step = 'intro' | 'scan' | 'return' | 'done' | 'failed' | 'map';
 
 /** Bereiche, die Luna nicht auswertet (Start, sie selbst, Profil, „Mehr“, Tester-Chat – den sieht Luna nie) */
 const NOT_ANALYZED = new Set(['home', 'assistent', 'profil', 'mehr', 'tester-chat']);
@@ -51,6 +53,8 @@ const NOT_ANALYZED = new Set(['home', 'assistent', 'profil', 'mehr', 'tester-cha
 const MIN_MS = 4200;
 /** So lange steht „Analyse fertig“, bevor es zurück in den Chat geht */
 const DONE_HOLD_MS = 1300;
+/** Mit Punkten je Bereich: so lange steht „Analyse fertig“, dann wird daraus die Mindmap */
+const MAP_HOLD_MS = 950;
 const FADE_IN_MS = 200;
 const FADE_OUT_MS = 360;
 
@@ -127,11 +131,19 @@ export function AnalysisOverlay({
   phase,
   onClose,
   texts = CHAT_TEXTS,
+  analysis,
+  summary,
+  onAsk,
 }: {
   phase: AnalysisPhase;
   onClose: () => void;
   /** Texte für einen anderen Ort als den Chat (z. B. Wachstums-Fahrplan) */
   texts?: AnalysisTexts;
+  /** Punkte je Bereich: nach „Analyse fertig“ geht es in die Mindmap (statt zurück in den Chat) */
+  analysis?: BusinessAnalysis | null;
+  /** Lunas Gesamtfazit für die Mindmap */
+  summary?: string;
+  onAsk?: (text: string) => void;
 }) {
   const areas = useAnalyzedAreas();
   const entries = useEntryCount();
@@ -167,6 +179,7 @@ export function AnalysisOverlay({
   const progress = useSharedValue(0);
   const lit = useSharedValue(0);
 
+  const map = useRef<MindmapHandle>(null);
   const close = () => {
     cancelAnimation(progress);
     fade.set(
@@ -319,10 +332,11 @@ export function AnalysisOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
-  // „fertig“ kurz stehen lassen, dann ausblenden
+  // „fertig“ kurz stehen lassen, dann ausblenden – oder mit Punkten je Bereich in die Mindmap
   useEffect(() => {
     if (step !== 'done' && step !== 'failed') return;
-    const t = setTimeout(close, step === 'done' ? DONE_HOLD_MS : 1700);
+    const toMap = step === 'done' && !!analysis;
+    const t = setTimeout(toMap ? () => setStep('map') : close, toMap ? (reduce ? 300 : MAP_HOLD_MS) : step === 'done' ? DONE_HOLD_MS : 1700);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
@@ -357,6 +371,17 @@ export function AnalysisOverlay({
         : step === 'intro' || !area
           ? '› BEREICHE WERDEN VERBUNDEN'
           : `› ${area.label.toUpperCase()}`;
+
+  // Mindmap: übernimmt den schwarzen Bildschirm; beim Schließen blendet sie sich aus, dann das Ganze
+  if (step === 'map' && analysis) {
+    return (
+      <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => map.current?.back()}>
+        <Animated.View style={[styles.root, rootStyle]} accessibilityViewIsModal testID="nexy-analysis">
+          <AnalysisMindmap ref={map} analysis={analysis} summary={summary} onClose={close} onAsk={onAsk} />
+        </Animated.View>
+      </Modal>
+    );
+  }
 
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={close}>
