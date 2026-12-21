@@ -21,6 +21,11 @@ const { isSafeExternalUrl } = require('./external-url');
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const DEV_URL = process.env.NEXORA_DEV_URL; // z. B. http://localhost:8081
 const APP_URL = 'app://nexora/';
+const isMac = process.platform === 'darwin';
+
+// Windows: gleiche Kennung wie im Installer (electron-builder appId), sonst zeigt
+// Windows Mitteilungen nicht als „Lunaxora“ bzw. gar nicht an
+if (process.platform === 'win32') app.setAppUserModelId('de.lunaxora.app');
 
 // App ist deutsch: Datums- und Zahlenformate (z. B. im Kalender) auf Deutsch
 app.commandLine.appendSwitch('lang', 'de-DE');
@@ -531,10 +536,18 @@ function createWindow() {
     minHeight: 620,
     title: 'Lunaxora',
     backgroundColor: '#000000',
-    // Mac: keine graue Titelleiste, die Fensterknöpfe liegen direkt auf dem schwarzen Hintergrund
-    titleBarStyle: 'hiddenInset',
-    // Startet im Vollbild (grüner Knopf / Ctrl+Cmd+F schaltet zurück aufs normale Fenster)
-    fullscreen: true,
+    ...(isMac
+      ? {
+          // Mac: keine graue Titelleiste, die Fensterknöpfe liegen direkt auf dem schwarzen Hintergrund
+          titleBarStyle: 'hiddenInset',
+          // Startet im Vollbild (grüner Knopf / Ctrl+Cmd+F schaltet zurück aufs normale Fenster)
+          fullscreen: true,
+        }
+      : {
+          // Windows: normale Titelleiste mit Minimieren/Maximieren/Schließen,
+          // die Menüleiste erscheint nur mit der Alt-Taste. Startet maximiert (siehe ready-to-show).
+          autoHideMenuBar: true,
+        }),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -547,7 +560,10 @@ function createWindow() {
   });
   mainWindow = win;
 
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    if (!isMac) win.maximize();
+    win.show();
+  });
 
   win.on('close', (e) => {
     if (process.platform !== 'darwin' || quitting) return;
@@ -562,13 +578,16 @@ function createWindow() {
     if (mainWindow === win) mainWindow = null;
   });
 
-  // Ohne Titelleiste: Fenster über den oberen Rand verschiebbar machen
-  win.webContents.on('did-finish-load', () => {
-    win.webContents.insertCSS(
-      'body::before{content:"";position:fixed;top:0;left:0;right:0;height:28px;' +
-        '-webkit-app-region:drag;z-index:2147483647}',
-    );
-  });
+  // Mac ohne Titelleiste: Fenster über den oberen Rand verschiebbar machen
+  // (Windows hat eine normale Titelleiste – dort bliebe der Streifen sonst unklickbar)
+  if (isMac) {
+    win.webContents.on('did-finish-load', () => {
+      win.webContents.insertCSS(
+        'body::before{content:"";position:fixed;top:0;left:0;right:0;height:28px;' +
+          '-webkit-app-region:drag;z-index:2147483647}',
+      );
+    });
+  }
 
   // Links nach außen im normalen Browser öffnen, nicht in der App – nur sichere Links
   // (http/https, mailto, tel, webcal; kein file:, smb:, javascript: oder fremde Schemata)

@@ -45,6 +45,23 @@ module.exports = {
         'Lunaxora bereitet E-Mails mit Angeboten und Rechnungen in Apple Mail vor – mit dem PDF im Anhang.',
     },
   },
+  // Windows-App (npm run win:exe): Installer release/Lunaxora-Setup-<version>.exe
+  // Ohne Code-Signatur-Zertifikat zeigt Windows beim ersten Start „Der Computer wurde durch
+  // Windows geschützt“ – dann „Weitere Informationen“ › „Trotzdem ausführen“.
+  win: {
+    target: [{ target: 'nsis', arch: ['x64'] }],
+    icon: 'assets/images/icon.png',
+  },
+  nsis: {
+    // Installer mit Schritten: „Nur für mich“ (ohne Admin-Rechte) oder „Für alle Benutzer“, Zielordner wählbar
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    shortcutName: 'Lunaxora',
+    artifactName: 'Lunaxora-Setup-${version}.exe',
+  },
   dmg: {
     title: 'Lunaxora',
     artifactName: 'Lunaxora-${version}-${arch}.dmg',

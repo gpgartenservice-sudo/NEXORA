@@ -774,7 +774,7 @@ Im Arbeitsplan (Team → Arbeitsplan → „Eintragen“) wählt die Leitung jet
 
 ## 22. Das andere Gerät abmelden (Profil → Geräte)
 
-Mit Abo läuft ein Konto auf einem iPhone und einem Mac gleichzeitig. Unter **Profil → Geräte** steht jetzt neben dem jeweils anderen Gerät **„Abmelden“** – z. B. meldet man vom Mac aus das iPhone ab (oder umgekehrt). Das abgemeldete Gerät merkt es bei der nächsten Prüfung (beim Öffnen, zurück in die App, spätestens nach einer Minute), meldet sich selbst ab und zeigt auf der Anmeldeseite „Du wurdest von einem anderen Gerät abgemeldet“. Danach ist der Platz frei für ein neues Gerät.
+Mit Abo läuft ein Konto auf einem iPhone und einem Mac gleichzeitig (seit Abschnitt 35 zusätzlich auf einem Windows-PC, dann kann jedes Gerät die anderen abmelden). Unter **Profil → Geräte** steht jetzt neben dem jeweils anderen Gerät **„Abmelden“** – z. B. meldet man vom Mac aus das iPhone ab (oder umgekehrt). Das abgemeldete Gerät merkt es bei der nächsten Prüfung (beim Öffnen, zurück in die App, spätestens nach einer Minute), meldet sich selbst ab und zeigt auf der Anmeldeseite „Du wurdest von einem anderen Gerät abgemeldet“. Danach ist der Platz frei für ein neues Gerät.
 
 1. Skript [`migrations/20261210090000_geraet_abmelden.sql`](migrations/20261210090000_geraet_abmelden.sql) im SQL Editor ausführen (Voraussetzung: `20261124090000_zwei_geraete.sql`). Es legt die Spalte `account_devices.session_id`, die Tabelle `account_device_signouts` (RLS an, kein direkter Zugriff) und die Funktion `device_sign_out_other` an und ersetzt `device_claim`, `device_status` und `device_release`.
 2. Regeln (prüft die Datenbank): Abmelden darf nur ein Gerät, das selbst einen Platz hat – ein gesperrtes drittes Gerät kann niemanden abmelden. Die eigene Sitzung wird nie beendet. Die Sitzung des abgemeldeten Geräts wird zusätzlich beim Server beendet (`auth.sessions`); klappt das nicht, reicht die Prüfung in der App. Eine neue Anmeldung auf dem abgemeldeten Gerät (neue Sitzung) klappt ganz normal.
@@ -1262,6 +1262,16 @@ Jeder kann unter **Profil → Firmen** einem (weiteren) Team beitreten – mit d
 2. Funktion `assistant` neu einspielen (Modus `growth`), keine neuen Secrets. Eine alte Funktion antwortet mit `empty_text` – die App sagt dann, dass die Funktion neu eingespielt werden muss.
 
 **Testen:** Firma → Rechtsform „ohg“ tippen → „Offene Handelsgesellschaft (OHG)“ wählen → Gesellschafter, Registergericht und Handelsregister-Nr. erscheinen, speichern klappt. Fahrplan: letzten offenen Schritt abhaken → Animation → Starten → Luna analysiert → neuer Fahrplan mit Analyse, Stärken und Hebeln; Schritte abhaken, App neu öffnen → Haken sind noch da.
+
+## 35. Windows-PC als drittes Gerät (Profil → Geräte)
+
+Mit Abo läuft ein Konto jetzt auf **drei** Geräten gleichzeitig: einem iPhone (Handy), einem **Mac** und einem **Windows-PC** (Windows-App, `npm run win:exe`, siehe README im Hauptordner). Unter **Profil → Geräte** stehen alle drei Plätze; jedes angemeldete Gerät kann die anderen abmelden. Ein zweiter Windows-PC zeigt wie bisher „Melde dich zuerst auf dem anderen Windows-PC ab“. Gratis bleibt ohne Grenze.
+
+1. Skript [`migrations/20261225090000_windows_geraet.sql`](migrations/20261225090000_windows_geraet.sql) im SQL Editor ausführen (Voraussetzung: `20261210090000_geraet_abmelden.sql`, darf mehrfach laufen). Es erlaubt die Art `windows` in `account_devices` und ersetzt `nexora_device_kind` und `device_sign_out_other`. `device_claim`, `device_status` und `device_release` bleiben, keine Server-Funktion muss neu eingespielt werden.
+2. **Vor der ersten Anmeldung in der Windows-App ausführen.** Ohne das Skript kennt der Server die Art `windows` nicht und behandelt den Windows-PC wie ein Handy: Ist schon ein iPhone angemeldet, sperrt die Windows-App („… auf einem anderen iPhone angemeldet“), sonst belegt sie den Handy-Platz. Nach dem Skript zieht der Windows-PC bei der nächsten Prüfung (spätestens nach einer Minute) von selbst auf seinen eigenen Platz um.
+3. Die Art `computer` heißt weiter so und ist der **Mac**-Platz – schon eingetragene Macs und ältere App-Versionen laufen unverändert. Die App erkennt die Art am User-Agent (`kindFromUserAgent` in `src/lib/device-logic.ts`): Windows-App und Browser unter Windows → `windows`, Mac-App und andere Browser am Computer → `computer`.
+
+**Testen:** Skript ausführen → mit einem Pro-Konto auf dem iPhone, in der Mac-App und in der Windows-App anmelden → alle drei laufen, Profil → Geräte zeigt iPhone, Mac und Windows-PC. Am Mac beim Windows-PC „Abmelden“ → die Windows-App meldet sich spätestens nach einer Minute ab.
 
 ## Sicherheit
 

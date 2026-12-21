@@ -6,16 +6,23 @@ import { Platform } from 'react-native';
 import { unregisterPush } from '@/features/notifications/push';
 
 import { forgetAccount, switchToNextAccount } from './accounts';
-import { OPEN_DEVICE_STATUS, parseDeviceStatus, type DeviceKind, type DeviceStatus } from './device-logic';
+import {
+  kindFromUserAgent,
+  nameFromUserAgent,
+  OPEN_DEVICE_STATUS,
+  parseDeviceStatus,
+  type DeviceKind,
+  type DeviceStatus,
+} from './device-logic';
 import { supabase } from './supabase';
 
 export * from './device-logic';
 
 /**
- * Dieses Gerät für „ein Handy + ein Computer gleichzeitig“ (Skripte 20261120090000_feinschliff.sql,
- * 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql): eine zufällige, dauerhafte
- * Kennung pro Installation,
- * ein lesbarer Name und die Art (Handy oder Computer).
+ * Dieses Gerät für „ein Handy + ein Mac + ein Windows-PC gleichzeitig“ (Skripte 20261120090000_feinschliff.sql,
+ * 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql, 20261225090000_windows_geraet.sql):
+ * eine zufällige, dauerhafte Kennung pro Installation,
+ * ein lesbarer Name und die Art (Handy, Mac oder Windows-PC).
  */
 
 const KEY = 'nexora.device-id';
@@ -44,20 +51,18 @@ export async function deviceId(): Promise<string> {
 
 export function deviceName(): string {
   if (Platform.OS === 'web') {
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-    if (/Electron/i.test(ua)) return 'Mac-App';
-    if (/iPhone|iPad/i.test(ua)) return 'Browser auf dem iPhone';
-    if (/Android/i.test(ua)) return 'Browser auf Android';
-    return 'Browser';
+    return nameFromUserAgent(typeof navigator !== 'undefined' ? navigator.userAgent : '');
   }
   return Device.deviceName || Device.modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android-Handy');
 }
 
-/** Handy (iPhone/Android, auch Handy-Browser) oder Computer (Mac-App, Browser am Computer) */
+/**
+ * Handy (iPhone/Android, auch Handy-Browser), Windows-PC (Windows-App, Browser unter Windows)
+ * oder Mac (Mac-App, sonstiger Browser am Computer)
+ */
 export function deviceKind(): DeviceKind {
   if (Platform.OS !== 'web') return 'phone';
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  return /iPhone|iPad|Android/i.test(ua) ? 'phone' : 'computer';
+  return kindFromUserAgent(typeof navigator !== 'undefined' ? navigator.userAgent : '');
 }
 
 /** Nach dem Anmelden: dieses Gerät eintragen (klappt nur, wenn sein Platz frei ist – sonst zeigt die Sperre den Hinweis). */

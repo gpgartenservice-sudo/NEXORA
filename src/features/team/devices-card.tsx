@@ -1,14 +1,22 @@
 import { useFocusEffect } from 'expo-router';
-import { Laptop, Smartphone } from 'lucide-react-native';
+import { Laptop, Monitor, Smartphone } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { Notice } from '@/components/ui/notice';
 import { Colors, Spacing, accentAlpha } from '@/constants/theme';
-import { checkThisDevice, KIND_LABEL, otherDevice, signOutOtherDevice, type AccountDevice, type DeviceKind } from '@/lib/device';
+import {
+  checkThisDevice,
+  DEVICE_KINDS,
+  KIND_LABEL,
+  otherDevices,
+  signOutOtherDevice,
+  type AccountDevice,
+  type DeviceKind,
+} from '@/lib/device';
 
-const KINDS: DeviceKind[] = ['phone', 'computer'];
+const KIND_ICON: Record<DeviceKind, typeof Smartphone> = { phone: Smartphone, computer: Laptop, windows: Monitor };
 
 /** „gerade aktiv“ oder „zuletzt aktiv 20.11., 14:03“ */
 export function seenText(iso: string | null, now: number): string {
@@ -23,9 +31,9 @@ export function seenText(iso: string | null, now: number): string {
 }
 
 /**
- * Profil → Geräte: auf welchem iPhone und welchem Mac das Konto gerade angemeldet ist
- * (nur mit Abo – Gratis hat keine Gerätegrenze). Das jeweils andere Gerät lässt sich von hier aus
- * abmelden (z. B. vom Mac aus das iPhone).
+ * Profil → Geräte: auf welchem iPhone, welchem Mac und welchem Windows-PC das Konto gerade angemeldet ist
+ * (nur mit Abo – Gratis hat keine Gerätegrenze). Die jeweils anderen Geräte lassen sich von hier aus
+ * abmelden (z. B. vom Mac aus das iPhone oder den Windows-PC).
  */
 export function DevicesCard({ showFree = false }: { showFree?: boolean } = {}) {
   const [devices, setDevices] = useState<AccountDevice[] | null>(null);
@@ -84,24 +92,27 @@ export function DevicesCard({ showFree = false }: { showFree?: boolean } = {}) {
     return (
       <Card>
         <Text style={styles.title}>Keine Gerätegrenze</Text>
-        <Text style={styles.text}>Mit Lunaxora Gratis kannst du dich auf beliebig vielen Geräten anmelden. Mit einem Abo gilt: ein iPhone und ein Mac gleichzeitig.</Text>
+        <Text style={styles.text}>
+          Mit Lunaxora Gratis kannst du dich auf beliebig vielen Geräten anmelden. Mit einem Abo gilt: ein iPhone, ein
+          Mac und ein Windows-PC gleichzeitig.
+        </Text>
       </Card>
     );
   }
 
-  const other = otherDevice(devices);
+  const others = otherDevices(devices);
 
   return (
     <Card>
       <Text style={styles.title}>Geräte</Text>
       <Text style={styles.text}>
-        Mit deinem Abo ist dein Konto auf einem iPhone und einem Mac gleichzeitig angemeldet. Für ein neues Gerät
-        meldest du das alte ab – dort oder von hier aus.
+        Mit deinem Abo ist dein Konto auf einem iPhone, einem Mac und einem Windows-PC gleichzeitig angemeldet. Für ein
+        neues Gerät meldest du das alte ab – dort oder von hier aus.
       </Text>
-      {KINDS.map((kind) => {
+      {DEVICE_KINDS.map((kind) => {
         const d = devices.find((x) => x.kind === kind);
-        const Icon = kind === 'phone' ? Smartphone : Laptop;
-        const canSignOut = !!d && other?.kind === kind;
+        const Icon = KIND_ICON[kind];
+        const canSignOut = !!d && others.some((o) => o.kind === kind);
         const label = d?.name || KIND_LABEL[kind];
         return (
           <View key={kind} style={styles.entry}>

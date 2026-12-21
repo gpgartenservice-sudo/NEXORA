@@ -1,12 +1,39 @@
 /**
- * Reine Logik zu „ein Handy + ein Computer gleichzeitig“ (ohne App-Abhängigkeiten, daher testbar).
- * Skripte: 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql
+ * Reine Logik zu „ein Handy + ein Mac + ein Windows-PC gleichzeitig“ (ohne App-Abhängigkeiten, daher testbar).
+ * Skripte: 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql, 20261225090000_windows_geraet.sql
  */
 
-export type DeviceKind = 'phone' | 'computer';
+/**
+ * Ein Platz je Art: 'phone' = Handy, 'computer' = Mac (heißt aus Kompatibilität weiter so – so sind
+ * die Macs schon eingetragen), 'windows' = Windows-PC.
+ */
+export type DeviceKind = 'phone' | 'computer' | 'windows';
 
-/** „iPhone“ bzw. „Mac“ – so heißen die beiden Plätze in Hinweisen */
-export const KIND_LABEL: Record<DeviceKind, string> = { phone: 'iPhone', computer: 'Mac' };
+/** Alle Plätze in der Reihenfolge, in der Profil → Geräte sie zeigt */
+export const DEVICE_KINDS: DeviceKind[] = ['phone', 'computer', 'windows'];
+
+/** „iPhone“, „Mac“ bzw. „Windows-PC“ – so heißen die Plätze in Hinweisen */
+export const KIND_LABEL: Record<DeviceKind, string> = { phone: 'iPhone', computer: 'Mac', windows: 'Windows-PC' };
+
+function isDeviceKind(v: unknown): v is DeviceKind {
+  return v === 'phone' || v === 'computer' || v === 'windows';
+}
+
+/** Art des Geräts aus dem User-Agent (Web-Version bzw. Desktop-App): Handy-Browser, Windows oder sonst Mac */
+export function kindFromUserAgent(ua: string): DeviceKind {
+  if (/iPhone|iPad|Android/i.test(ua)) return 'phone';
+  if (/Windows/i.test(ua)) return 'windows';
+  return 'computer';
+}
+
+/** Lesbarer Name aus dem User-Agent: „Mac-App“, „Windows-App“ oder der Browser */
+export function nameFromUserAgent(ua: string): string {
+  if (/Electron/i.test(ua)) return /Windows/i.test(ua) ? 'Windows-App' : 'Mac-App';
+  if (/iPhone|iPad/i.test(ua)) return 'Browser auf dem iPhone';
+  if (/Android/i.test(ua)) return 'Browser auf Android';
+  if (/Windows/i.test(ua)) return 'Browser auf Windows';
+  return 'Browser';
+}
 
 export type AccountDevice = { kind: DeviceKind; name: string | null; seen: string | null; mine: boolean };
 
@@ -20,7 +47,7 @@ export type DeviceStatus = {
   signedOut?: boolean;
   /** Name des Geräts, das dieses abgemeldet hat */
   by?: string | null;
-  /** angemeldete Geräte des Kontos (höchstens ein Handy und ein Computer) */
+  /** angemeldete Geräte des Kontos (höchstens ein Handy, ein Mac und ein Windows-PC) */
   devices: AccountDevice[];
 };
 
@@ -30,7 +57,7 @@ export const OPEN_DEVICE_STATUS: DeviceStatus = { active: true, limited: false, 
 export function parseDeviceStatus(raw: unknown): DeviceStatus {
   if (!raw || typeof raw !== 'object') return OPEN_DEVICE_STATUS;
   const r = raw as Record<string, unknown>;
-  const kind = (v: unknown): DeviceKind | null => (v === 'phone' || v === 'computer' ? v : null);
+  const kind = (v: unknown): DeviceKind | null => (isDeviceKind(v) ? v : null);
   const devices = (Array.isArray(r.devices) ? r.devices : []).flatMap((d): AccountDevice[] => {
     const x = (d ?? {}) as Record<string, unknown>;
     const k = kind(x.kind);
@@ -56,10 +83,15 @@ export function parseDeviceStatus(raw: unknown): DeviceStatus {
   };
 }
 
-/** Das andere Gerät, das dieses abmelden darf: nur wenn dieses Gerät selbst einen Platz hat */
+/** Die anderen Geräte, die dieses abmelden darf: nur wenn dieses Gerät selbst einen Platz hat */
+export function otherDevices(devices: AccountDevice[]): AccountDevice[] {
+  if (!devices.some((d) => d.mine)) return [];
+  return devices.filter((d) => !d.mine);
+}
+
+/** Das erste andere Gerät (siehe otherDevices) oder null */
 export function otherDevice(devices: AccountDevice[]): AccountDevice | null {
-  if (!devices.some((d) => d.mine)) return null;
-  return devices.find((d) => !d.mine) ?? null;
+  return otherDevices(devices)[0] ?? null;
 }
 
 /** Hinweis auf der Anmeldeseite, nachdem ein anderes Gerät dieses abgemeldet hat */
