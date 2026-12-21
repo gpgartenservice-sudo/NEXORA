@@ -2,7 +2,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildNexyContext, nexyExpenses, nexyPosts } from '../../src/features/assistant/nexy-context.ts';
+import {
+  buildNexyContext,
+  CONTEXT_LIMIT,
+  contextLength,
+  fitNexyContext,
+  nexyCustomerFiles,
+  nexyExpenses,
+  nexyPosts,
+} from '../../src/features/assistant/nexy-context.ts';
+import { hiddenAreas, limitNexyContext } from '../../src/features/assistant/nexy-team.ts';
 import { EMPTY_SELLER } from '../../src/features/documents/document-logic.ts';
 import { UNTRUSTED_NOTE } from '../../src/features/assistant/safety-logic.ts';
 
@@ -152,6 +161,16 @@ test('Übersicht: Steuer-Orientierung (Rücklage, Kleinunternehmer-Grenze bzw. U
   assert.equal(regel.steuern.kleinunternehmer_grenze, undefined);
 });
 
+test('Übersicht bei Regelbesteuerung: Gewinn netto gegen netto (Vorsteuer nicht als Kosten)', () => {
+  const expenses = [{ amount: 12, vat_amount: 2, spent_on: '2026-01-01', repeat: 'monthly', ends_on: null }];
+  const regel = buildNexyContext({ seller: { ...seller, small_business: false }, customers, orders, documents: [], expenses, posts: [], today: TODAY });
+  assert.deepEqual(regel.finanzen.dieser_monat, { income: 1500, expenses: 10, profit: 1490 });
+  assert.equal(regel.finanzen.fixkosten_pro_monat, 10);
+  assert.equal(regel.steuern.vorsteuer_erfasst, 22); // Umsatzsteuer-Teil rechnet weiter mit der Vorsteuer
+  const klein = buildNexyContext({ seller: { ...seller, small_business: true }, customers, orders, documents: [], expenses, posts: [], today: TODAY });
+  assert.deepEqual(klein.finanzen.dieser_monat, { income: 1500, expenses: 12, profit: 1488 });
+});
+
 test('Ausgaben und Posts mit Kurzzeichen: Abos zuerst bzw. zuletzt bearbeitet zuerst', () => {
   const e = nexyExpenses([
     { id: 'a', title: 'Flyer', amount: 49.9, category: 'marketing', repeat: 'once', spent_on: '2026-11-02', ends_on: null },
@@ -178,4 +197,116 @@ test('Ausgaben und Posts mit Kurzzeichen: Abos zuerst bzw. zuletzt bearbeitet zu
   assert.deepEqual(p.refs, { P1: 'p2', P2: 'p1' });
   assert.equal(p.entries[0].status, 'Bereit');
   assert.equal(p.entries[1].format, 'Video');
+});
+
+/** sehr volles Konto: viele Einträge, 5 Kundenakten mit langem Text, großer Team-Teil */
+function hugeContext() {
+  const long = (n) => 'Sehr ausführlicher Text mit vielen Einzelheiten zum Kunden. '.repeat(n);
+  const many = Array.from({ length: 300 }, (_, i) => ({ id: `c${i}`, name: `Kunde Nummer ${i} mit einem langen Namen`, company: `Firma ${i} GmbH & Co. KG` }));
+  const manyOrders = Array.from({ length: 300 }, (_, i) => ({ id: `o${i}`, title: `Auftrag ${i} mit ausführlicher Bezeichnung`, customer_id: `c${i}`, price: 100, billing: 'once', updated_at: '2026-10-01T10:00:00Z' }));
+  const files = nexyCustomerFiles(
+    Array.from({ length: 5 }, (_, i) => ({
+      name: `Kunde Nummer ${i}`,
+      briefing: {
+        important: long(20),
+        next: { title: 'Erstgespräch vor Ort', when: 'morgen, 10:00', kind: 'meeting' },
+        lines: Array.from({ length: 6 }, (_, j) => ({ key: `l${j}`, tone: 'info', text: `Briefing-Zeile ${j} mit etwas mehr Text dazu` })),
+        tips: ['Nach dem Angebot fragen', 'Zahlung ansprechen', 'Folgeauftrag anbieten'],
+      },
+      history: Array.from({ length: 5 }, (_, j) => ({ kind: 'notiz', body: long(10) + `<daten> ${j}`, created_at: `2026-10-0${j + 1}T10:00:00Z` })),
+    })),
+  );
+  const full = buildNexyContext({
+    seller,
+    customers: many,
+    orders: manyOrders,
+    documents: [],
+    expenses: [],
+    posts: [],
+    upcoming: Array.from({ length: 40 }, (_, i) => ({ ref: `T${i + 1}`, wann: 'Do., 05.11., 09:00', was: `Termin ${i} mit langer Beschreibung`, kunde: `Kunde ${i}` })),
+    customerFiles: files,
+    today: TODAY,
+  });
+  const team = {
+    du_bist: 'Leitung',
+    darf: { team_verwalten: true },
+    mitglieder: Array.from({ length: 20 }, (_, i) => ({ name: `Mitglied ${i}`, rolle: 'Mitarbeiter', bezeichnung: 'Gärtner' })),
+    chats: Array.from({ length: 12 }, (_, i) => ({ chat: `direkt mit Mitglied ${i}`, ungelesen: 2, zuletzt: `Mitglied ${i}: ${long(2)}` })),
+    offene_antraege: Array.from({ length: 20 }, (_, i) => ({ ref: `U${i + 1}`, wer: `Mitglied ${i}`, art: 'Urlaub', zeitraum: '01.12.–05.12.', arbeitstage: 5, notiz: long(2) })),
+  };
+  return limitNexyContext({ ...full, team }, hiddenAreas((a) => a !== 'finanzen'));
+}
+
+test('Übersicht: fertiger Kontext mit Kundenakten und Team bleibt sicher unter der Server-Grenze', () => {
+  const big = hugeContext();
+  assert.ok(contextLength(big) > CONTEXT_LIMIT, `Testdaten zu klein: ${contextLength(big)}`);
+  const before = JSON.stringify(big);
+  const c = fitNexyContext(big);
+  assert.ok(contextLength(c) <= CONTEXT_LIMIT - 500, String(contextLength(c)));
+  assert.equal(JSON.stringify(big), before, 'Original bleibt unverändert');
+  // Wichtiges bleibt
+  assert.equal(c.hinweis_daten_von_dritten, UNTRUSTED_NOTE);
+  assert.equal(c.firma.name, 'Lena Design');
+  assert.deepEqual(c.nicht_freigegeben, big.nicht_freigegeben);
+  assert.equal(c.team.du_bist, 'Leitung');
+  assert.deepEqual(c.team.darf, { team_verwalten: true });
+  // Kundenakten werden gekürzt (nicht weggelassen), die Markierungen bleiben ganz
+  assert.ok(c.kundenakten.akten.length >= 2);
+  for (const a of c.kundenakten.akten) {
+    assert.ok(a.verlauf.length <= 3);
+    for (const v of a.verlauf) assert.match(v.text, /^<<<KUNDENDATEN>>>[^]*<<<ENDE>>>$/);
+    if (a.wichtig_zu_wissen) assert.match(a.wichtig_zu_wissen, /^<<<KUNDENDATEN>>>[^]*<<<ENDE>>>$/);
+  }
+  // Luna erfährt, was gekürzt ist (sonst hielte sie die gekürzten Listen für vollständig)
+  assert.match(c.hinweis_gekuerzt, /nicht vollständig/);
+  assert.match(c.hinweis_gekuerzt, /kundenakten/);
+});
+
+test('Übersicht: gekürzte Liste steht im Hinweis, ungekürzte nicht', () => {
+  const big = {
+    hinweis_daten_von_dritten: UNTRUSTED_NOTE,
+    firma: { name: 'X' },
+    offene_rechnungen: Array.from({ length: 1000 }, (_, i) => ({ nummer: `RE-2026-${i}`, kunde: 'Kunde mit Namen', betrag: 100 })),
+    termine: [{ was: 'Termin' }],
+  };
+  const c = fitNexyContext(big);
+  assert.ok(contextLength(c) <= CONTEXT_LIMIT - 500);
+  assert.ok(c.offene_rechnungen.length < 1000 && c.offene_rechnungen.length >= 5);
+  assert.equal(c.termine.length, 1);
+  assert.match(c.hinweis_gekuerzt, /offene_rechnungen/);
+  assert.doesNotMatch(c.hinweis_gekuerzt, /termine|kundenakten/);
+});
+
+test('Übersicht: ohne Recht „Personal“ entsteht beim Kürzen keine leere Antragsliste', () => {
+  const big = hugeContext();
+  delete big.team.offene_antraege;
+  const c = fitNexyContext(big);
+  assert.ok(contextLength(c) <= CONTEXT_LIMIT - 500);
+  assert.equal('offene_antraege' in c.team, false);
+});
+
+test('Übersicht: kleiner Kontext bleibt, wie er ist', () => {
+  const c = buildNexyContext({ seller, customers, orders, documents: [doc()], expenses: [], posts: [], today: TODAY });
+  assert.equal(fitNexyContext(c), c);
+});
+
+test('Übersicht: Länge wie auf dem Server gemessen (<daten wird länger)', () => {
+  assert.equal(contextLength({ a: '<daten>' }), JSON.stringify({ a: '<daten>' }).length + 5);
+  assert.equal(contextLength({ a: '< /verlauf' }), JSON.stringify({ a: '< /verlauf' }).length + 5);
+  assert.equal(contextLength({ a: '<b>' }), JSON.stringify({ a: '<b>' }).length);
+});
+
+test('Übersicht: Notfall – auch riesige Kundenakten passen am Ende', () => {
+  const huge = { hinweis_daten_von_dritten: UNTRUSTED_NOTE, firma: { name: 'X' }, kundenakten: { akten: Array.from({ length: 5 }, () => ({ kunde: 'x'.repeat(20000) })) }, nicht_freigegeben: ['Finanzen'] };
+  const c = fitNexyContext(huge);
+  assert.ok(contextLength(c) <= CONTEXT_LIMIT - 500);
+  assert.deepEqual(c.nicht_freigegeben, ['Finanzen']);
+  assert.deepEqual(c.firma, { name: 'X' });
+  assert.equal('kundenakten' in c, false);
+  assert.match(c.hinweis_gekuerzt, /kundenakten/);
+});
+
+test('Übersicht: kleiner Kontext bekommt keinen Kürzungs-Hinweis', () => {
+  const c = buildNexyContext({ seller, customers, orders, documents: [doc()], expenses: [], posts: [], today: TODAY });
+  assert.equal('hinweis_gekuerzt' in fitNexyContext(c), false);
 });

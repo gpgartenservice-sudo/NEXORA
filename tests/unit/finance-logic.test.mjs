@@ -12,6 +12,7 @@ import {
   monthRange,
   orderExpenseByMonth,
   orderIncomeByMonth,
+  profitExpenses,
   sumUp,
   summarize,
 } from '../../src/features/finance/finance-logic.ts';
@@ -105,4 +106,35 @@ test('Finanzen-Diagramm: Fenster bleibt stehen, solange der gewählte Monat dari
   assert.equal(chartWindowEnd('2025-12', '2024-11', now), '2024-12');
   // zurück in den laufenden Zeitraum
   assert.equal(chartWindowEnd('2024-12', '2026-12', now), '2026-12');
+});
+
+test('Gewinn netto gegen netto: Regelbesteuerung zieht die Vorsteuer aus den Ausgaben', () => {
+  // 10.000 € Auftrag (netto) und 1.190 € Ausgabe mit 190 € USt
+  const orders = [{ price: 10000, billing: 'once', completed: true, completed_on: '2026-10-05' }];
+  const expenses = [{ amount: 1190, vat_amount: 190, spent_on: '2026-10-10', repeat: 'once', ends_on: null }];
+  const [regel] = summarize(orders, profitExpenses(expenses, false), ['2026-10'], TODAY);
+  assert.deepEqual(regel, { month: '2026-10', income: 10000, expenses: 1000, profit: 9000 });
+  // Kleinunternehmer: keine Vorsteuer, brutto bleibt richtig
+  const [klein] = summarize(orders, profitExpenses(expenses, true), ['2026-10'], TODAY);
+  assert.deepEqual(klein, { month: '2026-10', income: 10000, expenses: 1190, profit: 8810 });
+});
+
+test('profitExpenses: wiederkehrend, ohne USt, unplausible USt, kein doppelter Abzug', () => {
+  const monthly = { amount: 11.9, vat_amount: 1.9, spent_on: '2026-09-15', repeat: 'monthly', ends_on: null };
+  const plain = { amount: 50, spent_on: '2026-10-01', repeat: 'once', ends_on: null };
+  const nullVat = { amount: 80, vat_amount: null, spent_on: '2026-10-01', repeat: 'once', ends_on: null };
+  const tooBig = { amount: 20, vat_amount: 20, spent_on: '2026-10-01', repeat: 'once', ends_on: null };
+  const list = [monthly, plain, nullVat, tooBig];
+  const net = profitExpenses(list, false);
+  assert.deepEqual(obj(expenseByMonth(net[0], TODAY)), { '2026-09': 10, '2026-10': 10, '2026-11': 10 });
+  // ohne (sinnvolle) USt bleibt die Ausgabe unverändert – dasselbe Objekt
+  assert.equal(net[1], plain);
+  assert.equal(net[2], nullVat);
+  assert.equal(net[3], tooBig);
+  // zweimal angewendet: Vorsteuer nur einmal abgezogen
+  assert.equal(profitExpenses(net, false)[0].amount, 10);
+  // Original bleibt unverändert, Kleinunternehmer bekommt die Liste zurück
+  assert.equal(monthly.amount, 11.9);
+  assert.equal(profitExpenses(list, true), list);
+  assert.equal(fixedCostsPerMonth(net, TODAY), 10);
 });
