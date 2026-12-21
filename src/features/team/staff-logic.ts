@@ -538,8 +538,15 @@ export function planSnapshot(
   return { v: 1, week: monday, people, days };
 }
 
+/**
+ * Plan als Text zum Vergleichen. `people` mit sortierten Schlüsseln: Die Datenbank (jsonb)
+ * speichert die Schlüssel in eigener Reihenfolge, der Entwurf in der Reihenfolge der Woche.
+ */
+const planKey = (p: PlanSnapshot) =>
+  JSON.stringify({ ...p, people: Object.fromEntries(Object.keys(p.people).sort().map((k) => [k, p.people[k]])) });
+
 /** Hat sich der Plan seit dem Fertigstellen geändert? */
-export const samePlan = (a: PlanSnapshot | null, b: PlanSnapshot | null) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+export const samePlan = (a: PlanSnapshot | null, b: PlanSnapshot | null) => !!a && !!b && planKey(a) === planKey(b);
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
 

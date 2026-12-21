@@ -88,7 +88,14 @@ export function NavBar({ wide, children, ...rest }: NavBarProps) {
         {!collapsed && <Wordmark width={132} />}
         <SidebarToggle collapsed={collapsed} />
       </View>
-      <View style={styles.sideList}>{main}</View>
+      {/* Bei niedrigem Fenster scrollt die Liste – das Profil unten bleibt fest und verdeckt nichts */}
+      <ScrollView
+        style={styles.sideScroll}
+        contentContainerStyle={styles.sideScrollContent}
+        indicatorStyle="white"
+        showsHorizontalScrollIndicator={false}>
+        {main}
+      </ScrollView>
       <View style={[styles.sideFooter, WEB_GLASS && styles.sideFooterGlass]}>{footer}</View>
     </>
   );
@@ -407,6 +414,10 @@ const styles = StyleSheet.create({
   toggle: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   toggleHover: { backgroundColor: 'rgba(255,255,255,0.08)' },
   sideList: { gap: 2, flex: 1 },
+  // Scrollfläche der Seitenleiste: reicht bis an den Rand, damit der Akzentstrich links
+  // (activeBar) nicht abgeschnitten wird; unten etwas Luft über dem Profil
+  sideScroll: { flex: 1, marginHorizontal: -Spacing.md },
+  sideScrollContent: { gap: 2, paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
   sideFooter: { borderTopWidth: 1, borderTopColor: '#161618', paddingTop: Spacing.md },
   sideFooterGlass: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.12)' },
   sideItem: {

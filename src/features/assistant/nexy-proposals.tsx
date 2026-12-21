@@ -460,6 +460,9 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
   const [asked, setAsked] = useState(needsOk);
   if (needsOk && !asked) setAsked(true);
   const confirm = open && (needsOk || asked);
+  // Nach einem Fehler startet Luna nicht noch einmal von selbst (nexy-screen: einmal pro Nachricht) –
+  // dann gibt es den Knopf „Nochmal versuchen“ (bei „Bestätigen“ reicht dessen Knopf)
+  const retry = open && !confirm && !!message.error && chosen.length > 0;
 
   return (
     <View style={styles.wrap}>
@@ -634,7 +637,11 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
       {open && executing === message.id && <Text style={styles.small}>Ich bin dran …</Text>}
       {open && executing !== message.id && blocked && (
         <Text style={styles.small}>
-          {confirm ? 'Sobald das geklärt ist, kannst du bestätigen.' : 'Sobald das geklärt ist, lege ich los.'}
+          {confirm
+            ? 'Sobald das geklärt ist, kannst du bestätigen.'
+            : retry
+              ? 'Sobald das geklärt ist, kannst du es nochmal versuchen.'
+              : 'Sobald das geklärt ist, lege ich los.'}
         </Text>
       )}
       {confirm && (
@@ -661,6 +668,17 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
       {open && issues && <Text style={styles.small}>PDFs werden direkt gespeichert.</Text>}
       {message.status === 'dismissed' && <Text style={styles.small}>Verworfen.</Text>}
       {!!message.error && message.proposals && <Notice tone="error">{message.error}</Notice>}
+      {retry && (
+        <View style={styles.actions}>
+          <Button
+            label={chosen.length > 1 ? `Nochmal versuchen (${chosen.length})` : 'Nochmal versuchen'}
+            onPress={() => void runProposals(message.id)}
+            loading={executing === message.id}
+            disabled={blocked || (executing !== null && executing !== message.id)}
+            style={styles.flex}
+          />
+        </View>
+      )}
       {!!message.results?.length && (
         <View style={styles.results}>
           {message.results.map((r, i) => (

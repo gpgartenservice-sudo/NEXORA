@@ -11,8 +11,9 @@ import { Segmented } from '@/components/ui/segmented';
 import { Colors, Spacing } from '@/constants/theme';
 import { useCrm } from '@/features/crm/crm-provider';
 import { formatEuro } from '@/features/crm/order-logic';
+import { useDocuments } from '@/features/documents/documents-provider';
 import { useFinance } from '@/features/finance/finance-provider';
-import { monthLabel, monthKey } from '@/features/finance/finance-logic';
+import { monthLabel, monthKey, profitExpenses } from '@/features/finance/finance-logic';
 
 import { allTimeIncome, celebrationDone, moneyNumbers, profitTrend, useCelebration, type MoneyNumbers, type MoneyRange } from './money';
 import { celebrateIncome } from './money-celebration';
@@ -46,7 +47,10 @@ export function useHasMoney(): boolean {
  */
 export function MoneyCard({ style }: { style?: StyleProp<ViewStyle> }) {
   const { orders } = useCrm();
-  const { expenses } = useFinance();
+  const { expenses: allExpenses } = useFinance();
+  const { seller } = useDocuments();
+  // wie in Finanzen: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+  const expenses = profitExpenses(allExpenses, seller.small_business);
   const [range, setRange] = useState<MoneyRange>(savedRange);
   useEffect(() => {
     let alive = true;

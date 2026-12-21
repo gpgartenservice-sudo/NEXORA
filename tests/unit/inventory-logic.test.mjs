@@ -6,6 +6,7 @@ import {
   categoryCounts,
   filterInventory,
   formatAmount,
+  formatAmountInput,
   formatQuantity,
   inStock,
   inventoryStats,
@@ -114,6 +115,38 @@ test('Mengen anzeigen und einlesen', () => {
   assert.equal(parseAmount('abc'), 'invalid');
   assert.equal(parseAmount('-3'), 'invalid');
   assert.equal(parseAmount('1,2345'), 'invalid');
+});
+
+test('Mengen ab 1.000: Tausenderpunkte werden richtig gelesen (kein 1.234 → 1,234)', () => {
+  // Eingabefeld zeigt Mengen ohne Tausenderpunkt
+  assert.equal(formatAmountInput(1234), '1234');
+  assert.equal(formatAmountInput(10000), '10000');
+  assert.equal(formatAmountInput(1234.5), '1234,5');
+  assert.equal(formatAmountInput(0.125), '0,125');
+  // Hin und zurück bleibt die Menge gleich
+  for (const n of [0, 1, 2.5, 0.125, 999, 1000, 1234, 1234.5, 10000, 123456789]) {
+    assert.equal(parseAmount(formatAmountInput(n)), n);
+    assert.equal(parseAmount(formatAmount(n)), n);
+  }
+  // Deutsche Tausenderpunkte
+  assert.equal(parseAmount('1.000'), 1000);
+  assert.equal(parseAmount('2.000'), 2000);
+  assert.equal(parseAmount('1.234'), 1234);
+  assert.equal(parseAmount('12.000'), 12000);
+  assert.equal(parseAmount('123.456.789'), 123456789);
+  assert.equal(parseAmount('1.234,5'), 1234.5);
+  assert.equal(parseAmount('1.234,567'), 1234.567);
+  // Eindeutig Dezimal bleibt Dezimal
+  assert.equal(parseAmount('1.5'), 1.5);
+  assert.equal(parseAmount('1.25'), 1.25);
+  assert.equal(parseAmount('0.125'), 0.125);
+  assert.equal(parseAmount('0,125'), 0.125);
+  assert.equal(parseAmount('2,5'), 2.5);
+  // Unsinn bleibt Unsinn
+  assert.equal(parseAmount('1.0000'), 'invalid');
+  assert.equal(parseAmount('1.23.4'), 'invalid');
+  assert.equal(parseAmount('1.234.567.890'), 'invalid');
+  assert.equal(parseAmount('1,234,5'), 'invalid');
 });
 
 test('Schrittweite für +/−', () => {

@@ -1,10 +1,11 @@
 import { router, usePathname } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { MoneyBurstHost } from '@/components/motion/money-burst';
 import { useGuide } from '@/features/assistant/nexy-guide';
 import { useCrm } from '@/features/crm/crm-provider';
 import { useDocuments } from '@/features/documents/documents-provider';
+import { profitExpenses } from '@/features/finance/finance-logic';
 import { useFinance } from '@/features/finance/finance-provider';
 import { NotificationScheduler } from '@/features/notifications/notification-scheduler';
 import { OfferReplyWatcher } from '@/features/notifications/offer-reply-watcher';
@@ -47,8 +48,10 @@ export function AppExtras() {
  */
 function IncomeWatcher() {
   const { orders, loading: crmLoading } = useCrm();
-  const { documents, loading: docsLoading } = useDocuments();
-  const { expenses, loading: financeLoading } = useFinance();
+  const { documents, seller, loading: docsLoading } = useDocuments();
+  const { expenses: allExpenses, loading: financeLoading } = useFinance();
+  // wie auf der Startseite: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+  const expenses = useMemo(() => profitExpenses(allExpenses, seller.small_business), [allExpenses, seller.small_business]);
   const loading = crmLoading || docsLoading || financeLoading;
   const guide = useGuide();
   const pathname = usePathname();

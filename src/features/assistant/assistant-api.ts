@@ -81,6 +81,12 @@ export async function askAssistant(
       return { error: 'Gerade sind es zu viele Anfragen. Versuch es in einer Minute noch einmal.' };
     if (http.code === 'refused') return { error: 'Dabei kann Luna nicht helfen. Formulier es bitte anders.' };
     if (http.code === 'text_too_long') return { error: 'Bitte schreib höchstens 2.000 Zeichen auf einmal.' };
+    // Die App kürzt die Übersicht vorher (fitNexyContext) – das hier ist nur die Notbremse
+    if (http.code === 'context_too_large')
+      return {
+        error:
+          'In deinem Konto stehen gerade so viele Daten, dass Luna sie nicht alle auf einmal lesen kann. Frag bitte etwas genauer, zum Beispiel nach einem bestimmten Kunden oder Monat.',
+      };
     if (http.code === 'role_forbidden')
       return { error: 'In deiner Rolle im Team ist Luna ausgeschaltet. Das kann die Leitung unter Profil → Team ändern.' };
     if (http.code === 'quota_exceeded') {

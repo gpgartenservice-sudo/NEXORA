@@ -3,7 +3,8 @@ import type { PlannedNotification } from './notify-logic';
 /**
  * Mac-App und Browser: Mitteilungen über die Web-Notification-API (in der Mac-App
  * erscheinen sie in der macOS-Mitteilungszentrale). Geplant wird nur, solange Lunaxora
- * offen ist – für die nächsten 24 Stunden.
+ * offen ist – für die nächsten 24 Stunden. Darum plant NotificationScheduler stündlich (und nach dem
+ * Aufwachen des Mac) neu, damit später fällige Erinnerungen auch noch kommen.
  */
 export type Permission = 'granted' | 'denied' | 'undetermined' | 'unsupported';
 

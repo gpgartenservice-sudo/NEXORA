@@ -10,6 +10,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { TextLink } from '@/components/ui/text-link';
 import { Colors, Spacing } from '@/constants/theme';
 import { useTeam, useAccess } from '@/features/team/team-provider';
+import { useNow } from '@/lib/use-today';
 import { useAuth } from '@/providers/auth-provider';
 
 import type { useCustomerNotes } from './notes-api';
@@ -43,7 +44,8 @@ export function CustomerHistory({ history }: { history: History }) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const [now] = useState(() => new Date());
+  // „vor X Tagen“ erneuert sich beim Tageswechsel
+  const now = useNow();
 
   if (!history.ready) {
     return (

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Mail, Phone } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/layout/screen';
@@ -36,6 +36,8 @@ export function CustomerDetailScreen() {
   const money = useAccess().can('finanzen');
   // Beim ersten Kunden, den man öffnet: Einführung in die Aufträge
   useAreaTutorial('auftraege');
+  // Fehler beim Löschen (z. B. keine Rechte oder kein Internet) anzeigen
+  const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
 
   if (!customer) {
     return (
@@ -154,6 +156,7 @@ export function CustomerDetailScreen() {
         </Card>
       </Reveal>
 
+      {deleteFailure && <Notice tone="error">{deleteFailure}</Notice>}
       <Reveal delay={520}>
         <ConfirmDelete
           label="Kunde löschen"
@@ -161,8 +164,10 @@ export function CustomerDetailScreen() {
           disabled={orders.length > 0}
           disabledHint="Ein Kunde lässt sich nur löschen, solange ihm keine Aufträge zugeordnet sind."
           onConfirm={async () => {
+            setDeleteFailure(null);
             const { error } = await deleteCustomer(customer.id);
-            if (!error) router.navigate('/kunden');
+            if (error) setDeleteFailure(error);
+            else router.navigate('/kunden');
           }}
         />
       </Reveal>

@@ -12,6 +12,8 @@ import { AnalysisOverlay, type AnalysisPhase } from '@/features/assistant/analys
 import { askGrowthPlan } from '@/features/assistant/assistant-api';
 import { NexyAvatar } from '@/features/assistant/nexy-avatar';
 import { useCrm } from '@/features/crm/crm-provider';
+import { useDocuments } from '@/features/documents/documents-provider';
+import { profitExpenses } from '@/features/finance/finance-logic';
 import { useFinance } from '@/features/finance/finance-provider';
 import { withoutDuplicatePosts } from '@/features/social/connect-logic';
 import { useSocialConnect } from '@/features/social/connect-provider';
@@ -54,6 +56,7 @@ export function RoadmapScreen() {
   const growth = useGrowthPlan(user?.id);
   const crm = useCrm();
   const finance = useFinance();
+  const { seller } = useDocuments();
   const social = useSocial();
   const connected = useSocialConnect();
   const [celebration, setCelebration] = useState<string | null>(null);
@@ -108,7 +111,8 @@ export function RoadmapScreen() {
       profile: profile ?? {},
       customers: crm.customers,
       orders: crm.orders,
-      expenses: finance.expenses,
+      // wie in Finanzen: bei Regelbesteuerung Ausgaben ohne Vorsteuer
+      expenses: profitExpenses(finance.expenses, seller.small_business),
       posts: withoutDuplicatePosts(social.posts, connected.videoRows),
       accounts: connected.accounts.map((a) => ({ platform: a.platform, followers: a.followers })),
     });
