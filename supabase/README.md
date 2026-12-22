@@ -1275,11 +1275,11 @@ Mit Abo läuft ein Konto jetzt auf **drei** Geräten gleichzeitig: einem iPhone 
 
 ## 36. Unternehmens-Analyse als Mindmap (seit 20. Dezember 2026)
 
-**Was neu ist:** Der Knopf **Unternehmen analysieren** bei Luna liefert nicht mehr nur Text. Luna bewertet jeden wichtigen Bereich mit **1–10 Punkten** (Kunden, Aufträge, Rechnungen, Umsatz & Gewinn, Termine, To-dos & Ziele, Social Media, Werbung; 0 = keine Daten). Nach der Analyse-Animation erscheint eine Mindmap: in der Mitte die Gesamtnote, rundherum die Bereiche. Antippen zeigt Probleme und einen kurzen Lösungsweg, dazu „Zu …“ und „Mit Luna angehen“. Unter Lunas Antwort im Chat öffnet eine Karte die Mindmap erneut. Mitarbeiter bekommen nur Bereiche bewertet, für die sie Rechte haben. Das zählt wie **eine** Luna-Nachricht.
+**Was neu ist:** Der Knopf **Unternehmen analysieren** bei Luna liefert nicht mehr nur Text. Luna bewertet jeden wichtigen Bereich mit **1–10 Punkten** (Kunden, Aufträge, Rechnungen, Umsatz & Gewinn, Termine, To-dos & Ziele, Social Media, Werbung; 0 = keine Daten). Die Mindmap steht schon da, während Luna rechnet: in der Mitte die Firma, daran die Bereiche mit je einer Skala. Mit der Antwort füllen sich die Skalen. Antippen zeigt, was hakt und was man tun kann, dazu „… öffnen“ und „Mit Luna besprechen“. Unter Lunas Antwort im Chat öffnet „Analyse ansehen“ die Mindmap erneut. Mitarbeiter bekommen nur Bereiche bewertet, für die sie Rechte haben. Das zählt wie **eine** Luna-Nachricht.
 
 **Einspielen:** Funktion `assistant` neu einspielen (neuer Modus `analysis`), kein Skript, keine neuen Secrets. Solange die alte Funktion läuft, beantwortet sie die Analyse wie im Chat – die App zeigt dann wie bisher nur Lunas Text (keine Fehlermeldung).
 
-**Testen:** Luna → Unternehmen analysieren → Animation → „Analyse fertig“ → Mindmap mit Punkten → einen Bereich antippen → Probleme und Lösungsweg → schließen → Karte „Unternehmens-Check · Mindmap“ im Chat öffnet sie wieder.
+**Testen:** Luna → Unternehmen analysieren → Mindmap ohne Punkte, „Läuft seit …“ → Punkte erscheinen → einen Bereich antippen → „Was hakt“ und „Was du tun kannst“ → schließen → „Analyse ansehen“ im Chat öffnet sie wieder.
 
 ## Sicherheit
 

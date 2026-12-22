@@ -97,7 +97,8 @@ function StaticGradient({ design }: { design: DesignSettings }) {
   const v = directionVector(design.direction);
   const colors = design.gradient;
   return (
-    <Svg style={StyleSheet.absoluteFill} preserveAspectRatio="none" viewBox="0 0 100 100">
+    // Breite und Höhe ausdrücklich: Der Browser macht aus der quadratischen viewBox sonst ein Quadrat
+    <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} preserveAspectRatio="none" viewBox="0 0 100 100">
       <Defs>
         <LinearGradient id={id} x1={v.x1} y1={v.y1} x2={v.x2} y2={v.y2}>
           {colors.map((c, i) => (

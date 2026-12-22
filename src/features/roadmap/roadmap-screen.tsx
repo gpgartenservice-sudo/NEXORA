@@ -44,6 +44,7 @@ const INTRO: Record<string, string> = {
  * der Fahrplan verschwindet (leaving), Luna analysiert (analyzing) → Wachstums-Fahrplan (growth).
  */
 type Stage = 'roadmap' | 'leaving' | 'analyzing' | 'growth';
+type GrowthOutcome = 'done' | 'failed' | 'quota';
 
 /** So lange verschwinden die Karten des alten Fahrplans, bevor Luna loslegt */
 const LEAVE_MS = 900;
@@ -65,6 +66,8 @@ export function RoadmapScreen() {
   const [stage, setStage] = useState<Stage>('roadmap');
   const [analysis, setAnalysis] = useState<AnalysisPhase | null>(null);
   const [growthError, setGrowthError] = useState<string | null>(null);
+  /** false: Luna ist nicht eingerichtet – ein neuer Versuch ändert nichts */
+  const [canRetry, setCanRetry] = useState(true);
   /** Luna arbeitet gerade am Wachstums-Fahrplan (auch wenn die Animation ausgeblendet wurde) */
   const [working, setWorking] = useState(false);
   /** Gründer-Fahrplan trotz Wachstums-Fahrplan ansehen */
@@ -106,7 +109,7 @@ export function RoadmapScreen() {
     }
   };
 
-  const requestGrowth = async () => {
+  const requestGrowth = async (): Promise<GrowthOutcome> => {
     const snapshot = growthSnapshot({
       profile: profile ?? {},
       customers: crm.customers,
@@ -116,14 +119,15 @@ export function RoadmapScreen() {
       posts: withoutDuplicatePosts(social.posts, connected.videoRows),
       accounts: connected.accounts.map((a) => ({ platform: a.platform, followers: a.followers })),
     });
-    const { plan: raw, error: askError } = await askGrowthPlan(snapshot);
+    const { plan: raw, error: askError, quota, notSetUp } = await askGrowthPlan(snapshot);
     const plan = askError ? null : normalizeGrowthPlan(raw);
     if (!plan) {
+      setCanRetry(!notSetUp);
       setGrowthError(askError ?? 'Luna konnte gerade keinen Fahrplan erstellen. Versuch es noch einmal.');
-      return false;
+      return quota ? 'quota' : 'failed';
     }
     await growth.save(plan);
-    return true;
+    return 'done';
   };
 
   /** „Starten“: alter Fahrplan verschwindet, Luna analysiert, neuer Fahrplan erscheint */
@@ -134,9 +138,17 @@ export function RoadmapScreen() {
     const request = createGrowth();
     leaveTimer.current = setTimeout(() => {
       setStage('analyzing');
-      setAnalysis('running');
-      void request.then((ok) => setAnalysis((now) => (now === 'running' ? (ok ? 'done' : 'failed') : now)));
+      showAnalysis(request);
     }, LEAVE_MS);
+  };
+
+  const showAnalysis = (request: Promise<GrowthOutcome>) => {
+    setAnalysis('running');
+    // Monatsgrenze: Ansicht zu, dann erscheint das Abo-Fenster (die Seite zeigt den Grund)
+    void request.then((outcome) => {
+      if (outcome === 'quota') closeAnalysis();
+      else setAnalysis((now) => (now === 'running' ? outcome : now));
+    });
   };
 
   const closeAnalysis = () => {
@@ -231,8 +243,7 @@ export function RoadmapScreen() {
               renewing={stage === 'analyzing'}
               onRenew={() => {
                 setStage('analyzing');
-                setAnalysis('running');
-                void createGrowth().then((ok) => setAnalysis((now) => (now === 'running' ? (ok ? 'done' : 'failed') : now)));
+                showAnalysis(createGrowth());
               }}
             />
             <Pressable onPress={() => setShowFirst(true)} accessibilityRole="button" style={styles.switchLink}>
@@ -349,7 +360,9 @@ export function RoadmapScreen() {
         <AnalysisOverlay
           phase={analysis}
           onClose={closeAnalysis}
-          texts={{ done: 'DEIN NEUER FAHRPLAN IST DA', failed: 'GLEICH NOCH EINMAL VERSUCHEN', hide: 'Ausblenden – Luna rechnet weiter' }}
+          growth
+          error={growthError ?? undefined}
+          onRetry={canRetry ? () => showAnalysis(createGrowth()) : undefined}
         />
       )}
     </View>

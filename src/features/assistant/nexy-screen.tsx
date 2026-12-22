@@ -42,8 +42,8 @@ import { playSound } from '@/features/sound/ui-sound';
 import { TourTarget, TutorialButton, useAreaTutorial } from '@/features/tutorial/tour-target';
 import { useHover } from '@/hooks/use-hover';
 
-import { AnalysisCard, AnalysisMindmapModal } from './analysis-mindmap';
-import { AnalysisOverlay, type AnalysisPhase } from './analysis-overlay';
+import { AnalysisCard } from './analysis-card';
+import { AnalysisMindmapModal, AnalysisOverlay, type AnalysisPhase } from './analysis-overlay';
 import { LunaRoleBadge, useLunaTier } from './luna-tier';
 import { NexyAvatar, type NexyMood } from './nexy-avatar';
 import { NexyProposals } from './nexy-proposals';
@@ -148,23 +148,26 @@ export function NexyScreen() {
     void send(v);
   };
 
-  // „Unternehmen analysieren“: Vollbild-Animation, solange Luna rechnet – danach die Mindmap (Punkte je Bereich)
+  // „Unternehmen analysieren“: Mindmap im Vollbild, die sich mit Lunas Antwort füllt (Punkte je Bereich)
   const [analysis, setAnalysis] = useState<AnalysisPhase | null>(null);
   const [analysisReply, setAnalysisReply] = useState<NexyMessage | null>(null);
   // Mindmap aus dem Chat erneut geöffnet
   const [mapOf, setMapOf] = useState<NexyMessage | null>(null);
   const analyze = async () => {
-    if (thinking || analysis) return;
+    // nach einem Fehler darf man aus der Ansicht heraus neu starten
+    if (thinking || (analysis && analysis !== 'failed')) return;
     stopReading();
     setAnalysisReply(null);
     setAnalysis('running');
     const reply = await send(ANALYZE_PROMPT, { analysis: true });
     setAnalysisReply(reply);
     // schon ausgeblendet? dann nicht wieder öffnen
-    setAnalysis((now) => (now === 'running' ? (reply && !reply.error ? 'done' : 'failed') : now));
+    // Monatsgrenze: Ansicht zu, dann erscheint das Abo-Fenster
+    const next = reply?.quota ? null : reply && !reply.error ? 'done' : 'failed';
+    setAnalysis((now) => (now === 'running' ? next : now));
   };
 
-  // „Mit Luna angehen“ aus der Mindmap: eigene Nachricht, ohne den Entwurf im Eingabefeld zu löschen
+  // „Mit Luna besprechen“ aus der Mindmap: eigene Nachricht, ohne den Entwurf im Eingabefeld zu löschen
   // (während Luna antwortet, zeigt die Mindmap den Knopf nicht)
   const askLuna = thinking ? undefined : (t: string) => void send(t);
 
@@ -429,6 +432,8 @@ export function NexyScreen() {
           onClose={() => setAnalysis(null)}
           analysis={analysisReply?.analysis}
           summary={analysisReply?.text}
+          error={analysisReply?.error}
+          onRetry={analysisReply?.notSetUp ? undefined : () => void analyze()}
           onAsk={askLuna}
         />
       )}

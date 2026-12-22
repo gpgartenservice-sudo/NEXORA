@@ -41,10 +41,38 @@ const last = new Map<string, number>();
 /** Gleiche Meldung kurz hintereinander (Knopf + Server) nur einmal; Vorlesen höchstens alle 10 Minuten */
 const COOLDOWN: Partial<Record<string, number>> = { voice: 10 * 60_000 };
 
+/** offene Vollbild-Ansichten (Modal), über denen das Abo-Fenster nicht erscheinen könnte */
+let holds = 0;
+let waiting: Wall | null = null;
+/** iOS zeigt ein neues Modal erst, wenn das alte ganz abgebaut ist */
+const AFTER_MODAL_MS = 350;
+
+/** Abo-Fenster zurückhalten, solange eine Vollbild-Ansicht offen ist; der Rückgabewert gibt es wieder frei */
+export function holdPlanWall(): () => void {
+  let released = false;
+  holds++;
+  return () => {
+    if (released) return;
+    released = true;
+    holds--;
+    if (!waiting) return;
+    setTimeout(() => {
+      if (holds || !waiting) return;
+      state = { open: true, wall: waiting };
+      waiting = null;
+      notify();
+    }, AFTER_MODAL_MS);
+  };
+}
+
 export function showPlanWall(wall: Wall, now = Date.now()) {
   const key = wall.feature ?? wall.quota ?? 'abo';
   if (now - (last.get(key) ?? -Infinity) < (COOLDOWN[key] ?? 1500)) return;
   last.set(key, now);
+  if (holds) {
+    waiting = wall;
+    return;
+  }
   state = { open: true, wall };
   notify();
 }
