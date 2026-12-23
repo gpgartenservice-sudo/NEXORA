@@ -4,23 +4,27 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
+  FadeOut,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Colors } from '@/constants/theme';
 import { useHover } from '@/hooks/use-hover';
 
-import { analysisArea, formatScore, scoreTone, type AnalysisArea, type AnalysisAreaKey, type BusinessAnalysis } from './analysis-logic';
-import { LINE_AT, resultLine, type MapLayout } from './analysis-map-logic';
+import { SCORE_COLORS, analysisArea, formatScore, scoreTone, type AnalysisArea, type AnalysisAreaKey, type BusinessAnalysis } from './analysis-logic';
+import { DOT_GAP, LINE_AT, resultLine, scoreExtent, type MapLayout } from './analysis-map-logic';
 
 // durchscheinend statt grau: bleibt auch auf farbigen Hintergründen (Profil → Design) sichtbar
 const LINE = 'rgba(255,255,255,0.28)';
-const TICK = 'rgba(255,255,255,0.48)';
+const EMPTY = 'rgba(255,255,255,0.2)';
+const WAVE = 'rgba(255,255,255,0.8)';
+const DOT_H = 8;
 
 /** Die Zeilen der Zeichnung haben feste Höhen – sehr große Systemschrift liefe sonst ineinander */
 const MAX_FONT = 1.2;
@@ -32,14 +36,23 @@ const DRAW_MS = 520;
 export const DRAWN_MS = DRAW_DELAY + DRAW_MS + 500;
 const SCORE_MS = 480;
 const SCORE_GAP = 45;
+const WAVE_MS = 1100;
+const WAVE_REST = 500;
+/** So viel später beginnt die Welle im nächsten Bereich */
+const WAVE_STEP = 110;
+/** Länge der Welle als Anteil der Skala */
+const WAVE_LEN = 0.3;
 
-/** Farbe nur für das, was Aufmerksamkeit braucht (1–4 Punkte) – alles andere bleibt weiß */
-export const scoreColor = (score: number | null) => (scoreTone(score) === 'bad' ? Colors.danger : Colors.text);
+/** Rot, Gelb oder Grün; ohne Punkte weiß */
+export const scoreColor = (score: number | null) => {
+  const tone = scoreTone(score);
+  return tone === 'none' ? Colors.text : SCORE_COLORS[tone];
+};
 
 /**
  * Mindmap der Unternehmens-Analyse: links/rechts (breit) oder an einem Stamm (Handy). Jeder Ast läuft
- * in eine Skala von 1 bis 10 aus. Solange Luna rechnet, steht dort, was eingetragen ist, und auf der
- * Skala der Firma läuft ein Abschnitt hin und her; mit der Antwort fahren die Marken auf die Punkte.
+ * in eine Skala aus zehn Punkten aus. Solange Luna rechnet, steht dort, was eingetragen ist, eine Welle
+ * läuft durch die Skalen und in der Mitte dreht sich ein Ring; mit der Antwort füllen sich die Punkte.
  */
 export function AnalysisMap({
   layout,
@@ -48,6 +61,7 @@ export function AnalysisMap({
   sources,
   analysis,
   waiting,
+  elapsed,
   scored = true,
   instant,
   onSelect,
@@ -58,6 +72,8 @@ export function AnalysisMap({
   sources?: Partial<Record<AnalysisAreaKey, string>>;
   analysis?: BusinessAnalysis | null;
   waiting: boolean;
+  /** „12 Sekunden“ – Wartezeit neben dem Ladering */
+  elapsed: string;
   /** false: Luna vergibt keine Punkte (Wachstums-Fahrplan) – dann ohne Skalen */
   scored?: boolean;
   /** ohne Aufbau (aus dem Chat erneut geöffnet oder „Bewegung reduzieren“) */
@@ -78,14 +94,14 @@ export function AnalysisMap({
 
   const part = (side: 'left' | 'right') => (
     <>
-      <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
-        {/* ein einziger Pfad: Einzeln übereinander würden die gemeinsamen Stücke heller */}
+      {/* deckend gezeichnet und als Ganzes durchscheinend: sonst würden gemeinsame Stücke heller */}
+      <Svg width={width} height={height} style={[StyleSheet.absoluteFill, styles.lines]} pointerEvents="none">
         <Path
           d={layout.areas
             .filter((a) => a.side === side)
             .map((a) => a.path)
             .join('')}
-          stroke={LINE}
+          stroke="#FFFFFF"
           strokeWidth={1}
           fill="none"
         />
@@ -99,6 +115,7 @@ export function AnalysisMap({
             source={sources?.[keys[i]]}
             area={analysis?.areas.find((x) => x.key === keys[i])}
             answered={!!analysis}
+            waiting={waiting && !instant}
             scored={scored}
             order={i}
             instant={instant}
@@ -140,11 +157,26 @@ export function AnalysisMap({
           delay={keys.length * SCORE_GAP}
           instant={instant}
         />
+        {waiting && (
+          <Animated.View
+            entering={instant ? undefined : FadeIn.duration(160)}
+            exiting={instant ? undefined : FadeOut.duration(120)}
+            style={[styles.loading, mode === 'tree' && styles.overallTree]}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Luna rechnet">
+            <Ring still={instant} />
+            <View>
+              <Text style={styles.loadingTitle} maxFontSizeMultiplier={MAX_FONT}>Luna rechnet</Text>
+              <Text style={styles.loadingTime} maxFontSizeMultiplier={MAX_FONT}>seit {elapsed}</Text>
+            </View>
+          </Animated.View>
+        )}
         {analysis && (
           <Animated.View
             entering={instant ? undefined : FadeIn.delay(keys.length * SCORE_GAP + SCORE_MS).duration(160)}
             style={[styles.overall, mode === 'tree' && styles.overallTree]}>
-            <Text style={styles.overallNumber} maxFontSizeMultiplier={MAX_FONT}>{formatScore(analysis.overall)}</Text>
+            <Text style={[styles.overallNumber, { color: scoreColor(analysis.overall) }]} maxFontSizeMultiplier={MAX_FONT}>{formatScore(analysis.overall)}</Text>
             <Text style={styles.overallOf} maxFontSizeMultiplier={MAX_FONT}>{analysis.overall === null ? 'noch keine Punkte' : 'von 10 Punkten'}</Text>
           </Animated.View>
         )}
@@ -159,6 +191,7 @@ function AreaBlock({
   source,
   area,
   answered,
+  waiting,
   scored,
   order,
   instant,
@@ -169,6 +202,7 @@ function AreaBlock({
   source?: string;
   area?: AnalysisArea;
   answered: boolean;
+  waiting: boolean;
   scored: boolean;
   order: number;
   instant: boolean;
@@ -203,7 +237,7 @@ function AreaBlock({
           </Animated.Text>
         )}
       </View>
-      <Scale width={box.w} score={score} ticks={scored} waiting={false} delay={delay} instant={instant} />
+      <Scale width={box.w} score={score} ticks={scored} waiting={waiting} order={order + 1} delay={delay} instant={instant} />
       {!!line && (
         <Animated.Text
           key={area ? 'result' : 'source'}
@@ -223,69 +257,108 @@ function AreaBlock({
   );
 }
 
-/** Länge des Abschnitts, der beim Warten über die Skala läuft */
-const RUNNER = 0.16;
+/** Zehn Felder nebeneinander; ohne Punkte (Fahrplan) eine durchgehende Linie */
+function Dots({ width, count, color }: { width: number; count: number; color: string }) {
+  return (
+    <View style={[styles.dots, { width }]}>
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={[styles.dot, { height: count === 1 ? 2 : DOT_H, backgroundColor: color }]} />
+      ))}
+    </View>
+  );
+}
 
-/** Linie mit zehn Strichen; der dicke Teil reicht bis zur Punktzahl und endet in einer Marke */
+/** Skala aus zehn Punkten: So viele leuchten in der Ampelfarbe, wie Luna vergeben hat */
 export function Scale({
   width,
   score,
   ticks,
   waiting,
+  order = 0,
   delay = 0,
   instant,
 }: {
   width: number;
   score: number | null;
+  /** false: keine Punkte, nur eine Linie */
   ticks: boolean;
+  /** Luna rechnet: eine Welle läuft durch die Felder */
   waiting: boolean;
+  /** Reihenfolge der Welle */
+  order?: number;
   delay?: number;
   instant: boolean;
 }) {
-  const target = (score ?? 0) / 10;
-  const from = useSharedValue(0);
-  const to = useSharedValue(instant ? target : 0);
-  const mark = useSharedValue(instant && score !== null ? 1 : 0);
-
+  const target = scoreExtent(score, width);
+  const extent = useSharedValue(instant ? target : 0);
   useEffect(() => {
-    if (waiting) {
-      const run = { duration: 1500, easing: Easing.inOut(Easing.quad) };
-      to.set(RUNNER);
-      from.set(withDelay(DRAW_DELAY + DRAW_MS, withRepeat(withTiming(1 - RUNNER, run), -1, true)));
-      to.set(withDelay(DRAW_DELAY + DRAW_MS, withRepeat(withTiming(1, run), -1, true)));
-      return;
-    }
-    if (instant) {
-      from.set(0);
-      to.set(target);
-      mark.set(score === null ? 0 : 1);
-      return;
-    }
-    from.set(withDelay(delay, withTiming(0, { duration: SCORE_MS, easing: OUT })));
-    to.set(withDelay(delay, withTiming(target, { duration: SCORE_MS, easing: OUT })));
-    mark.set(withDelay(delay, withTiming(score === null ? 0 : 1, { duration: 120 })));
-  }, [waiting, instant, target, score, delay, from, to, mark]);
-
-  const fillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: from.get() * width }, { scaleX: Math.max(0, to.get() - from.get()) }],
-  }));
-  const markStyle = useAnimatedStyle(() => ({ opacity: mark.get(), transform: [{ translateX: to.get() * width - 3 }] }));
-  const color = scoreColor(score);
+    extent.set(instant ? target : withDelay(delay, withTiming(target, { duration: SCORE_MS, easing: OUT })));
+  }, [instant, target, delay, extent]);
+  const fillStyle = useAnimatedStyle(() => ({ width: extent.get() }));
+  const count = ticks ? 10 : 1;
 
   return (
     <View style={{ width, height: 14 }} pointerEvents="none">
-      <View style={styles.axis} />
-      {ticks &&
-        Array.from({ length: 10 }, (_, i) => (
-          <View key={i} style={[styles.tick, { left: Math.round(((i + 1) / 10) * width) - 1 }, (i + 1) % 5 === 0 && styles.tickLong]} />
-        ))}
-      <Animated.View style={[styles.fill, { width, backgroundColor: color }, fillStyle]} />
-      <Animated.View style={[styles.mark, { backgroundColor: color }, markStyle]} />
+      <View style={[styles.clip, { width }]}>
+        <Dots width={width} count={count} color={EMPTY} />
+      </View>
+      {waiting && <Wave width={width} count={count} order={order} />}
+      <Animated.View style={[styles.clip, fillStyle]}>
+        <Dots width={width} count={count} color={scoreColor(score)} />
+      </Animated.View>
     </View>
   );
 }
 
+/** Heller Abschnitt, der von links nach rechts durch die Felder zieht – Bereich für Bereich versetzt */
+function Wave({ width, count, order }: { width: number; count: number; order: number }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.set(
+      withDelay(
+        DRAW_DELAY + DRAW_MS + order * WAVE_STEP,
+        withRepeat(withSequence(withTiming(1, { duration: WAVE_MS, easing: Easing.inOut(Easing.quad) }), withDelay(WAVE_REST, withTiming(0, { duration: 0 }))), -1),
+      ),
+    );
+  }, [t, order]);
+  const w = width * WAVE_LEN;
+  // das Fenster wandert, die Felder darin bleiben stehen
+  const windowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: -w + (width + w) * t.get() }] }));
+  const stillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: w - (width + w) * t.get() }] }));
+  return (
+    <Animated.View exiting={FadeOut.duration(160)} style={[styles.clip, { width }]}>
+      <Animated.View style={[styles.clip, styles.inner, { width: w }, windowStyle]}>
+        <Animated.View style={stillStyle}>
+          <Dots width={width} count={count} color={WAVE} />
+        </Animated.View>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+const RING = 32;
+
+/** Ladering: ein Viertel des Kreises dreht sich, solange Luna rechnet */
+function Ring({ still }: { still: boolean }) {
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (!still) turn.set(withRepeat(withTiming(360, { duration: 1100, easing: Easing.linear }), -1));
+  }, [turn, still]);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
+  const r = RING / 2 - 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <Animated.View style={[{ width: RING, height: RING }, style]}>
+      <Svg width={RING} height={RING}>
+        <Circle cx={RING / 2} cy={RING / 2} r={r} stroke={LINE} strokeWidth={3} fill="none" />
+        <Circle cx={RING / 2} cy={RING / 2} r={r} stroke={Colors.text} strokeWidth={3} strokeLinecap="round" strokeDasharray={`${c / 4} ${c}`} fill="none" />
+      </Svg>
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
+  lines: { opacity: 0.28 },
   wipe: { position: 'absolute', overflow: 'hidden' },
   nameRow: {
     height: LINE_AT,
@@ -304,11 +377,14 @@ const styles = StyleSheet.create({
   more: { position: 'absolute', right: -5, top: LINE_AT + 17 },
   lineResult: { color: '#D4D4D8' },
   pressed: { opacity: 0.6 },
-  axis: { position: 'absolute', left: 0, right: 0, top: 0, height: 1, backgroundColor: LINE },
-  tick: { position: 'absolute', top: 1, width: 1, height: 4, backgroundColor: TICK },
-  tickLong: { height: 7 },
-  fill: { position: 'absolute', left: 0, top: -1, height: 3, transformOrigin: '0% 50%' },
-  mark: { position: 'absolute', left: 0, top: -6, width: 3, height: 13 },
+  // die Verbindungslinie trifft die Felder in der Mitte
+  dots: { position: 'absolute', left: 0, top: 0, height: DOT_H, flexDirection: 'row', alignItems: 'center', gap: DOT_GAP },
+  dot: { flex: 1, borderRadius: 2 },
+  clip: { position: 'absolute', left: 0, top: -DOT_H / 2, height: DOT_H, overflow: 'hidden' },
+  inner: { top: 0 },
+  loading: { position: 'absolute', left: 0, top: LINE_AT + 18, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  loadingTitle: { color: Colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  loadingTime: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
   overall: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   overallTree: { paddingLeft: 20 },
   overallNumber: { color: Colors.text, fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1, fontVariant: ['tabular-nums'] },

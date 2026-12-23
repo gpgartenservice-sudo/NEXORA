@@ -192,7 +192,6 @@ export function AnalysisScreen({
                   {note}
                 </Text>
               )}
-              {shown === 'running' && <Text style={styles.elapsed}>Läuft seit {elapsedText(seconds)}</Text>}
             </View>
 
             <AnalysisMap
@@ -202,6 +201,7 @@ export function AnalysisScreen({
               sources={sources}
               analysis={result}
               waiting={shown === 'running'}
+              elapsed={elapsedText(seconds)}
               scored={scored}
               instant={instant}
               onSelect={setSelected}
@@ -246,7 +246,6 @@ const styles = StyleSheet.create({
   title: { flexShrink: 1, color: Colors.text, fontSize: 22, lineHeight: 28, fontWeight: '700' },
   titleWide: { fontSize: 26, lineHeight: 32, letterSpacing: -0.3 },
   note: { maxWidth: 720, color: '#D4D4D8', fontSize: 15, lineHeight: 22, marginBottom: 16 },
-  elapsed: { color: Colors.textMuted, fontSize: 13, lineHeight: 18, marginTop: -12, fontVariant: ['tabular-nums'] },
   close: { width: 44, height: 44, marginRight: -11, alignItems: 'center', justifyContent: 'center' },
   foot: { minHeight: FOOT_H, paddingTop: 12, alignItems: 'center' },
   footLine: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.14)' },

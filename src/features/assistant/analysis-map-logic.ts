@@ -131,3 +131,15 @@ export function elapsedText(seconds: number): string {
 export function resultLine(area: Pick<AnalysisArea, 'score' | 'headline' | 'steps'>): string {
   return area.score === null ? (area.steps[0] ?? area.headline) : area.headline;
 }
+
+/** Abstand zwischen den zehn Punkten einer Skala */
+export const DOT_GAP = 3;
+
+/** So weit (px) reicht eine Punktzahl auf der Skala: 7 = genau sieben Felder, 5,7 = fünf und ein angefangenes */
+export function scoreExtent(score: number | null, width: number): number {
+  if (score === null) return 0;
+  const s = clamp(score, 0, 10);
+  const dot = (width - 9 * DOT_GAP) / 10;
+  const full = Math.floor(s);
+  return Math.min(width, full * (dot + DOT_GAP) + (s - full) * dot);
+}

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { SWATCHES, fineShade, strengthOpacity } from '../../src/features/design/design-logic.ts';
-import { LINE_AT, elapsedText, mapLayout, resultLine, sourceLine } from '../../src/features/assistant/analysis-map-logic.ts';
+import { SCORE_COLORS, scoreTone } from '../../src/features/assistant/analysis-logic.ts';
+import { DOT_GAP, LINE_AT, elapsedText, mapLayout, resultLine, scoreExtent, sourceLine } from '../../src/features/assistant/analysis-map-logic.ts';
 
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -74,10 +75,26 @@ test('Farbiger Hintergrund: rote Zahlen, Text und Striche bleiben auf jeder Ausw
       const design = { base: 'color', strength, moving: false, icons: 'none' };
       const bg = rgb(hex).map((c) => c * strengthOpacity(strength) * (1 - fineShade(design)));
       // große, fette Schrift braucht 3:1, normaler Text 4,5:1
-      assert.ok(contrast(rgb('#FF6B6B'), bg) >= 3, `${name} ${strength}: Rot`);
+      for (const [tone, color] of Object.entries(SCORE_COLORS)) assert.ok(contrast(rgb(color), bg) >= 3, `${name} ${strength}: ${tone}`);
       assert.ok(contrast(bg.map((c) => 255 * 0.76 + c * 0.24), bg) >= 4.5, `${name} ${strength}: graue Schrift`);
       assert.ok(contrast(bg.map((c) => 255 * 0.48 + c * 0.52), bg) >= 3, `${name} ${strength}: Striche`);
     }
   assert.equal(fineShade({ base: 'classic', strength: 'strong', moving: false, icons: 'none' }), 0);
   assert.equal(fineShade({ base: 'color', strength: 'soft', moving: false, icons: 'none' }), 0);
+});
+
+test('Skala: ganze Punkte füllen genau ganze Felder, 5,7 ein angefangenes', () => {
+  const width = 327; // zehn Felder à 30 px
+  assert.equal(scoreExtent(null, width), 0);
+  assert.equal(scoreExtent(10, width), width);
+  assert.equal(scoreExtent(1, width), 30 + DOT_GAP);
+  assert.equal(scoreExtent(7, width), 7 * (30 + DOT_GAP));
+  assert.ok(Math.abs(scoreExtent(5.7, width) - (5 * (30 + DOT_GAP) + 21)) < 1e-9);
+});
+
+test('Ampel: die Gesamtnote zählt gerundet, wie sie auch gelesen wird', () => {
+  assert.equal(scoreTone(4.4), 'bad');
+  assert.equal(scoreTone(4.5), 'mid');
+  assert.equal(scoreTone(6.4), 'mid');
+  assert.equal(scoreTone(6.5), 'good');
 });

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Colors, Radius } from '@/constants/theme';
 
+import { scoreColor } from './analysis-map';
 import { analysisArea, formatScore, weakestAreas, type BusinessAnalysis } from './analysis-logic';
 
 /** Unter Lunas Antwort im Chat: öffnet das Ergebnis der Unternehmens-Analyse */
@@ -19,7 +20,7 @@ export function AnalysisCard({ analysis, onPress }: { analysis: BusinessAnalysis
       accessibilityRole="button"
       accessibilityLabel={`Analyse ansehen. Gesamt ${formatScore(analysis.overall)} von 10. ${line}`}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-      <Text style={styles.number}>{formatScore(analysis.overall)}</Text>
+      <Text style={[styles.number, { color: scoreColor(analysis.overall) }]}>{formatScore(analysis.overall)}</Text>
       <View style={styles.texts}>
         <Text style={styles.title}>Analyse ansehen</Text>
         <Text style={styles.line}>{line}</Text>

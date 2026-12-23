@@ -135,13 +135,17 @@ export function normalizeAnalysis(raw: unknown, allowed?: readonly AnalysisAreaK
 
 export type ScoreTone = 'bad' | 'mid' | 'good' | 'none';
 
-/** Ampel: 1–4 Problem, 5–6 okay mit Luft, 7–10 gut */
+/** Ampel: 1–4 Problem, 5–6 okay mit Luft, 7–10 gut. Die Gesamtnote (6,4) zählt gerundet. */
 export function scoreTone(score: number | null): ScoreTone {
   if (score === null) return 'none';
-  if (score <= 4) return 'bad';
-  if (score <= 6) return 'mid';
+  const s = Math.round(score);
+  if (s <= 4) return 'bad';
+  if (s <= 6) return 'mid';
   return 'good';
 }
+
+/** Feste Ampelfarben – unabhängig von der Akzentfarbe, sonst hieße Rosa plötzlich „gut“ */
+export const SCORE_COLORS = { bad: '#FF6B6B', mid: '#FFD43B', good: '#2FE39A' } as const;
 
 /** „6,4“ – deutsche Schreibweise, ganze Zahlen ohne Komma */
 export function formatScore(score: number | null): string {
