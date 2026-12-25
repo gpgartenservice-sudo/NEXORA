@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
   hint: { color: Colors.textFaint, fontSize: 13, lineHeight: 18 },
   empty: { color: Colors.textMuted, fontSize: 14, lineHeight: 20 },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.lg },
-  column: { flexGrow: 1, flexBasis: 340 },
+  column: { flexGrow: 1, flexBasis: 340, maxWidth: '100%' },
   fill: { flex: 1 },
   overduePill: {
     borderRadius: 999,

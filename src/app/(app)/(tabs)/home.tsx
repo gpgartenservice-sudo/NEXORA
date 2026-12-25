@@ -29,6 +29,9 @@ export default function DashboardScreen() {
   // Seitenleiste am Mac (eingeklappt schmaler) abziehen
   const contentWidth = width - useSidebarWidth();
   const twoColumns = contentWidth >= 900;
+  // „Dein Tag“ neben „Dein Geld“ erst, wenn beides Platz hat – am Handy fest untereinander. Nicht über
+  // flexWrap: Am iPhone bricht die Zeile nicht um, wenn „Dein Tag“ erst nach „Dein Geld“ dazukommt.
+  const topInRow = contentWidth >= 700;
 
   const name = profile?.display_name?.trim().split(/\s+/)[0] ?? '';
   const { done, toggle } = useRoadmap();
@@ -70,16 +73,16 @@ export default function DashboardScreen() {
       {/* Eine Zeile: im Team dein Einsatz heute (klein) – daneben Gewinn groß, Einnahmen und
           Ausgaben klein (ab den ersten Zahlen, zählen beim Öffnen hoch). Am iPhone untereinander. */}
       {(day || showMoney) && (
-        <View style={styles.topRow}>
+        <View style={[styles.top, topInRow && styles.topRow]}>
           {day && (
-            <Reveal delay={220} style={styles.dayCol}>
-              <TeamDayStatus day={day} style={styles.fill} />
+            <Reveal delay={220} style={topInRow ? styles.dayCol : undefined}>
+              <TeamDayStatus day={day} style={topInRow ? styles.fill : undefined} />
             </Reveal>
           )}
           {showMoney && (
-            <TourTarget id="home.money" style={styles.moneyCol}>
-              <Reveal delay={240} style={styles.fill}>
-                <MoneyCard style={styles.fill} />
+            <TourTarget id="home.money" style={topInRow ? styles.moneyCol : undefined}>
+              <Reveal delay={240} style={topInRow ? styles.fill : undefined}>
+                <MoneyCard style={topInRow ? styles.fill : undefined} />
               </Reveal>
             </TourTarget>
           )}
@@ -173,7 +176,8 @@ const styles = StyleSheet.create({
   dateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
   title: { color: Colors.text, fontSize: 34, fontWeight: '700', letterSpacing: -0.7, lineHeight: 42 },
   subtitle: { color: Colors.textMuted, fontSize: 16 },
-  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: Spacing.lg },
+  top: { gap: Spacing.lg },
+  topRow: { flexDirection: 'row', alignItems: 'stretch' },
   dayCol: { flexGrow: 1, flexShrink: 1, flexBasis: 190 },
   moneyCol: { flexGrow: 3, flexShrink: 1, flexBasis: 440 },
   grid: { gap: Spacing.lg },
