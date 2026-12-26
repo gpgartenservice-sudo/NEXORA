@@ -65,6 +65,8 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261222090000_konten_pro_firma.sql` | Verbindungen je Firma: TikTok, Instagram und Google Ads gehören der Firma statt der Person (`user_id` = Firmen-ID), Team-Recht **Social Media** (Ansehen / Bearbeiten) gilt auch für Werbung; bestehende Verbindungen bleiben in der ersten Firma. **Erst** die Funktionen `social`, `ads` und `account` neu einspielen, **dann** das Skript (Abschnitt 5, „Verbindungen je Firma“) |
 | `20261223090000_mehrere_teams.sql` | In mehreren Teams sein (Abschnitt 33) |
 | `20261224090000_rechtsformen_wachstum.sql` | Alle Rechtsformen (e.K., OHG, KG, GmbH & Co. KG, PartG, AG, eG, e.V. …) und der Wachstums-Fahrplan von Luna (Tabelle `growth_plans`); dazu die Funktion `assistant` neu einspielen (Abschnitt 34) |
+| `20261225090000_windows_geraet.sql` | Windows-PC als eigenes Gerät (Abschnitt 35) – **entfällt**, wenn du gleich das nächste Skript ausführst |
+| `20261226090000_fuenf_geraete.sql` | Fünf Geräte je Konto: Handy, iPad, Android-Tablet, Mac, Windows-PC (Abschnitt 37); enthält das Skript davor |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
@@ -774,7 +776,7 @@ Im Arbeitsplan (Team → Arbeitsplan → „Eintragen“) wählt die Leitung jet
 
 ## 22. Das andere Gerät abmelden (Profil → Geräte)
 
-Mit Abo läuft ein Konto auf einem iPhone und einem Mac gleichzeitig (seit Abschnitt 35 zusätzlich auf einem Windows-PC, dann kann jedes Gerät die anderen abmelden). Unter **Profil → Geräte** steht jetzt neben dem jeweils anderen Gerät **„Abmelden“** – z. B. meldet man vom Mac aus das iPhone ab (oder umgekehrt). Das abgemeldete Gerät merkt es bei der nächsten Prüfung (beim Öffnen, zurück in die App, spätestens nach einer Minute), meldet sich selbst ab und zeigt auf der Anmeldeseite „Du wurdest von einem anderen Gerät abgemeldet“. Danach ist der Platz frei für ein neues Gerät.
+Mit Abo läuft ein Konto auf einem iPhone und einem Mac gleichzeitig (seit Abschnitt 37 auf fünf Geräten: Handy, iPad, Android-Tablet, Mac und Windows-PC – jedes kann die anderen abmelden). Unter **Profil → Geräte** steht jetzt neben dem jeweils anderen Gerät **„Abmelden“** – z. B. meldet man vom Mac aus das iPhone ab (oder umgekehrt). Das abgemeldete Gerät merkt es bei der nächsten Prüfung (beim Öffnen, zurück in die App, spätestens nach einer Minute), meldet sich selbst ab und zeigt auf der Anmeldeseite „Du wurdest von einem anderen Gerät abgemeldet“. Danach ist der Platz frei für ein neues Gerät.
 
 1. Skript [`migrations/20261210090000_geraet_abmelden.sql`](migrations/20261210090000_geraet_abmelden.sql) im SQL Editor ausführen (Voraussetzung: `20261124090000_zwei_geraete.sql`). Es legt die Spalte `account_devices.session_id`, die Tabelle `account_device_signouts` (RLS an, kein direkter Zugriff) und die Funktion `device_sign_out_other` an und ersetzt `device_claim`, `device_status` und `device_release`.
 2. Regeln (prüft die Datenbank): Abmelden darf nur ein Gerät, das selbst einen Platz hat – ein gesperrtes drittes Gerät kann niemanden abmelden. Die eigene Sitzung wird nie beendet. Die Sitzung des abgemeldeten Geräts wird zusätzlich beim Server beendet (`auth.sessions`); klappt das nicht, reicht die Prüfung in der App. Eine neue Anmeldung auf dem abgemeldeten Gerät (neue Sitzung) klappt ganz normal.
@@ -1280,6 +1282,16 @@ Mit Abo läuft ein Konto jetzt auf **drei** Geräten gleichzeitig: einem iPhone 
 **Einspielen:** Funktion `assistant` neu einspielen (neuer Modus `analysis`), kein Skript, keine neuen Secrets. Solange die alte Funktion läuft, beantwortet sie die Analyse wie im Chat – die App zeigt dann wie bisher nur Lunas Text (keine Fehlermeldung).
 
 **Testen:** Luna → Unternehmen analysieren → Mindmap ohne Punkte, „Läuft seit …“ → Punkte erscheinen → einen Bereich antippen → „Was hakt“ und „Was du tun kannst“ → schließen → „Analyse ansehen“ im Chat öffnet sie wieder.
+
+## 37. Fünf Geräte je Konto (Profil → Geräte, seit 26. Dezember 2026)
+
+Mit Abo (Pro, Business, Teams, Testphase) läuft ein Konto jetzt auf **fünf Geräten gleichzeitig: je ein Handy, iPad, Android-Tablet, Mac und Windows-PC**. Vorher belegten iPad und Android-Tablet den Handy-Platz. Ein zweites Gerät der gleichen Art (z. B. ein zweites Handy) zeigt weiter „Dein Konto ist schon auf einem anderen Handy angemeldet“. Gratis hat auf dem Server weiter keine Grenze.
+
+1. Skript [`migrations/20261226090000_fuenf_geraete.sql`](migrations/20261226090000_fuenf_geraete.sql) im SQL Editor ausführen (Voraussetzung: `20261210090000_geraet_abmelden.sql`, darf mehrfach laufen). Es erlaubt die Arten `ipad` und `tablet` in `account_devices` und ersetzt `nexora_device_kind` und `device_sign_out_other`. **Es enthält das Windows-Skript aus Abschnitt 35** – das ältere danach nicht mehr ausführen. Keine Server-Funktion, keine neuen Secrets.
+2. Neue App-Versionen für iPad und Android: Erst sie melden sich als `ipad` bzw. `tablet`. Ältere Versionen belegen weiter den Handy-Platz. Die Reihenfolge ist egal; sobald beides da ist, zieht das Gerät bei der nächsten Prüfung (spätestens nach einer Minute) von selbst um.
+3. So erkennt die App die Art (`src/lib/device-logic.ts`): iPad über `Platform.isPad`; Android-Tablet ab 600 dp kürzerer Bildschirmseite (Falt-Handys zählen aufgeklappt gestartet deshalb als Tablet); im Browser am User-Agent, das iPad zusätzlich am Touchscreen, weil Safari sich dort als Mac ausgibt.
+
+**Testen:** Skript ausführen → mit einem Pro-Konto auf Handy, iPad und Mac anmelden → alle laufen gleichzeitig, Profil → Geräte zeigt fünf Zeilen. Am Mac beim iPad „Abmelden“ → das iPad meldet sich spätestens nach einer Minute ab.
 
 ## Sicherheit
 

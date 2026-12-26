@@ -35,7 +35,7 @@ const PLANS: { key: ChosenPlan; name: string; price: number; tag?: string; point
       'Alles aus Gratis',
       'E-Mails, Angebots-Links & Mahnungen',
       `${LIMITS.pro.nexy} Luna-Nachrichten & Steuer-Export`,
-      'Design-Einstellungen, 1 Gerät gleichzeitig',
+      'Design-Einstellungen, 5 Geräte gleichzeitig',
     ],
   },
   {

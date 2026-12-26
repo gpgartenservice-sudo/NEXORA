@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { Laptop, Monitor, Smartphone } from 'lucide-react-native';
+import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -9,6 +9,7 @@ import { Colors, Spacing, accentAlpha } from '@/constants/theme';
 import {
   checkThisDevice,
   DEVICE_KINDS,
+  DEVICE_SLOTS_TEXT,
   KIND_LABEL,
   otherDevices,
   signOutOtherDevice,
@@ -16,7 +17,13 @@ import {
   type DeviceKind,
 } from '@/lib/device';
 
-const KIND_ICON: Record<DeviceKind, typeof Smartphone> = { phone: Smartphone, computer: Laptop, windows: Monitor };
+const KIND_ICON: Record<DeviceKind, typeof Smartphone> = {
+  phone: Smartphone,
+  ipad: Tablet,
+  tablet: Tablet,
+  computer: Laptop,
+  windows: Monitor,
+};
 
 /** „gerade aktiv“ oder „zuletzt aktiv 20.11., 14:03“ */
 export function seenText(iso: string | null, now: number): string {
@@ -31,9 +38,9 @@ export function seenText(iso: string | null, now: number): string {
 }
 
 /**
- * Profil → Geräte: auf welchem iPhone, welchem Mac und welchem Windows-PC das Konto gerade angemeldet ist
+ * Profil → Geräte: auf welchem Handy, iPad, Android-Tablet, Mac und Windows-PC das Konto gerade angemeldet ist
  * (nur mit Abo – Gratis hat keine Gerätegrenze). Die jeweils anderen Geräte lassen sich von hier aus
- * abmelden (z. B. vom Mac aus das iPhone oder den Windows-PC).
+ * abmelden (z. B. vom Mac aus das Handy oder den Windows-PC).
  */
 export function DevicesCard({ showFree = false }: { showFree?: boolean } = {}) {
   const [devices, setDevices] = useState<AccountDevice[] | null>(null);
@@ -93,8 +100,8 @@ export function DevicesCard({ showFree = false }: { showFree?: boolean } = {}) {
       <Card>
         <Text style={styles.title}>Keine Gerätegrenze</Text>
         <Text style={styles.text}>
-          Mit Lunaxora Gratis kannst du dich auf beliebig vielen Geräten anmelden. Mit einem Abo gilt: ein iPhone, ein
-          Mac und ein Windows-PC gleichzeitig.
+          Mit Lunaxora Gratis kannst du dich auf beliebig vielen Geräten anmelden. Mit einem Abo sind es fünf
+          gleichzeitig: {DEVICE_SLOTS_TEXT}.
         </Text>
       </Card>
     );
@@ -106,8 +113,8 @@ export function DevicesCard({ showFree = false }: { showFree?: boolean } = {}) {
     <Card>
       <Text style={styles.title}>Geräte</Text>
       <Text style={styles.text}>
-        Mit deinem Abo ist dein Konto auf einem iPhone, einem Mac und einem Windows-PC gleichzeitig angemeldet. Für ein
-        neues Gerät meldest du das alte ab – dort oder von hier aus.
+        Mit deinem Abo kannst du auf fünf Geräten gleichzeitig angemeldet sein: {DEVICE_SLOTS_TEXT}. Für ein neues
+        Gerät der gleichen Art meldest du das alte ab – dort oder von hier aus.
       </Text>
       {DEVICE_KINDS.map((kind) => {
         const d = devices.find((x) => x.kind === kind);

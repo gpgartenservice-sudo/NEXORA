@@ -1,10 +1,10 @@
-// Unit-Tests: Windows-PC als drittes Gerät (Skript 20261225090000_windows_geraet.sql). Start: npm run test:unit
+// Unit-Tests: Windows-PC als eigenes Gerät (Skript 20261225090000_windows_geraet.sql; iPad und Tablet: fuenf-geraete.test.mjs).
+// Start: npm run test:unit
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
-  DEVICE_KINDS,
   KIND_LABEL,
   kindFromUserAgent,
   nameFromUserAgent,
@@ -24,8 +24,7 @@ const MAC_BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
 
-test('drei Plätze: Handy, Mac, Windows-PC', () => {
-  assert.deepEqual(DEVICE_KINDS, ['phone', 'computer', 'windows']);
+test('Mac und Windows-PC haben eigene Namen', () => {
   assert.equal(KIND_LABEL.computer, 'Mac');
   assert.equal(KIND_LABEL.windows, 'Windows-PC');
 });
@@ -57,7 +56,7 @@ test('parseDeviceStatus: Windows-PC wird gelesen, unbekannte Arten weiter ausgel
       { kind: 'phone', name: 'iPhone Tom', seen: null, mine: false },
       { kind: 'computer', name: 'Mac-App', seen: null, mine: false },
       { kind: 'windows', name: 'Windows-App', seen: '2026-12-21T17:00:00Z', mine: true },
-      { kind: 'tablet', name: 'kaputt' },
+      { kind: 'uhr', name: 'kaputt' },
     ],
   });
   assert.deepEqual(

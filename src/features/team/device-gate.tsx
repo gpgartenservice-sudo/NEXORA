@@ -9,6 +9,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { useCompanies } from '@/features/companies/company-provider';
 import {
   checkThisDevice,
+  DEVICE_SLOTS_TEXT,
   deviceKind,
   KIND_LABEL,
   rememberSignedOutNotice,
@@ -21,7 +22,8 @@ import {
 const CHECK_EVERY_MS = 60_000;
 
 /**
- * Pro/Business/Testphase: ein Konto läuft auf einem iPhone, einem Mac und einem Windows-PC gleichzeitig.
+ * Pro/Business/Testphase: ein Konto läuft auf fünf Geräten gleichzeitig
+ * (je ein Handy, iPad, Android-Tablet, Mac und Windows-PC).
  * Ist der Platz schon von einem anderen Gerät der gleichen Art belegt, zeigt dieses Gerät
  * den Hinweis, sich dort zuerst abzumelden (geprüft beim Öffnen, zurück in die App, jede Minute).
  * Hat das andere Gerät dieses abgemeldet (Profil → Geräte), meldet es sich hier selbst ab.
@@ -116,8 +118,8 @@ export function DeviceGate({ children }: { children: ReactNode }) {
         </View>
         <Text style={styles.title}>Dein Konto ist schon auf einem anderen {kind} angemeldet</Text>
         <Text style={styles.text}>
-          {status.other ? `Angemeldet auf: ${status.other}. ` : ''}Mit deinem Abo darfst du Lunaxora auf einem iPhone,
-          einem Mac und einem Windows-PC gleichzeitig nutzen. Melde dich zuerst auf dem anderen {kind} ab (Profil →
+          {status.other ? `Angemeldet auf: ${status.other}. ` : ''}Mit deinem Abo kannst du auf fünf Geräten
+          gleichzeitig angemeldet sein: {DEVICE_SLOTS_TEXT}. Melde dich zuerst auf dem anderen {kind} ab (Profil →
           Abmelden) – dann geht es hier weiter.
         </Text>
         {error && <Notice tone="error">{error}</Notice>}
