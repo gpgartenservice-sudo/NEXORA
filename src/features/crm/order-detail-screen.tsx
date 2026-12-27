@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
   meta: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginTop: Spacing.xs, flexWrap: 'wrap' },
   cancelled: { color: Colors.danger, fontSize: 14 },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.lg },
-  column: { flexGrow: 1, flexBasis: 360 },
+  column: { flexGrow: 1, flexBasis: 360, maxWidth: '100%' },
   fill: { flex: 1 },
   cardTitle: { color: Colors.text, fontSize: 17, fontWeight: '700' },
   cardHint: { color: Colors.textFaint, fontSize: 13, marginTop: -Spacing.sm },

@@ -12,7 +12,6 @@ import {
   normalizeAnalysis,
   overallScore,
   scoreTone,
-  scoreWord,
   weakestAreas,
 } from '../../src/features/assistant/analysis-logic.ts';
 
@@ -118,9 +117,6 @@ test('Analyse: Gesamtnote, Ampel, Schreibweise, schwächster Bereich', () => {
   assert.equal(formatScore(6.4), '6,4');
   assert.equal(formatScore(7), '7');
   assert.equal(formatScore(null), '–');
-  assert.equal(scoreWord(2), 'Kritisch');
-  assert.equal(scoreWord(9), 'Stark');
-  assert.equal(scoreWord(null), 'Keine Daten');
   const a = normalizeAnalysis({ areas: [area('kunden', 8), area('rechnungen', 3), area('social', 0), area('termine', 5)] });
   assert.deepEqual(
     weakestAreas(a, 2).map((x) => x.key),
@@ -180,4 +176,13 @@ test('Analyse: Server-Funktion kennt den Modus und dieselben Bereiche wie die Ap
 test('Analyse: App schickt die Bitte auch als Text mit (ältere Server-Funktion antwortet dann wie im Chat)', () => {
   const api = read('src/features/assistant/assistant-api.ts');
   assert.match(api, /mode: 'analysis', text,/);
+});
+
+test('Zu lange Überschriften enden an einem ganzen Wort mit …', () => {
+  const headline = 'Drei Rechnungen sind seit mehr als zwei Wochen überfällig und niemand wurde erinnert';
+  const a = normalizeAnalysis({ areas: [{ ...area('kunden', 3), headline }, area('termine', 5)] });
+  assert.equal(a.areas[0].headline, 'Drei Rechnungen sind seit mehr als zwei Wochen überfällig…');
+  const fits = 'x'.repeat(60);
+  const b = normalizeAnalysis({ areas: [{ ...area('kunden', 3), headline: fits }, area('termine', 5)] });
+  assert.equal(b.areas[0].headline, fits);
 });

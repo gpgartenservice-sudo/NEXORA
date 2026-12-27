@@ -117,7 +117,7 @@ export const COMPARISON: ({ label: string } & Record<'free' | PaidTier, Cell>)[]
   { label: 'Team-Chats, Rollen & Rechte', ...both(false, false, true) },
   { label: 'Arbeits\u00ADplan, Urlaub & Krank\u00ADmeldung', ...both(false, false, true) },
   { label: 'Weitere Firma im selben Konto (pro Monat)', ...both(false, '9,99 €') },
-  { label: 'Geräte gleichzeitig (pro Person)', ...both('1', '1 iPhone + 1 Mac') },
+  { label: 'Geräte gleichzeitig pro Person (Handy, iPad, Tablet, Mac, PC)', ...both('5', '5') },
 ];
 
 /** Hat der Server mit „nur mit Pro“ geantwortet? (Datenbank: Fehler PT402 / Funktion: 402) */

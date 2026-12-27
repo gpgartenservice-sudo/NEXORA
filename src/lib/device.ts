@@ -1,12 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Device from 'expo-device';
 import { randomUUID } from 'expo-crypto';
-import { Platform } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 
 import { unregisterPush } from '@/features/notifications/push';
 
 import { forgetAccount, switchToNextAccount } from './accounts';
 import {
+  KIND_LABEL,
+  kindFromNative,
   kindFromUserAgent,
   nameFromUserAgent,
   OPEN_DEVICE_STATUS,
@@ -19,10 +21,10 @@ import { supabase } from './supabase';
 export * from './device-logic';
 
 /**
- * Dieses Gerät für „ein Handy + ein Mac + ein Windows-PC gleichzeitig“ (Skripte 20261120090000_feinschliff.sql,
- * 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql, 20261225090000_windows_geraet.sql):
+ * Dieses Gerät für die fünf Geräteplätze je Konto (Skripte 20261120090000_feinschliff.sql,
+ * 20261124090000_zwei_geraete.sql, 20261210090000_geraet_abmelden.sql, 20261226090000_fuenf_geraete.sql):
  * eine zufällige, dauerhafte Kennung pro Installation,
- * ein lesbarer Name und die Art (Handy, Mac oder Windows-PC).
+ * ein lesbarer Name und die Art (Handy, iPad, Android-Tablet, Mac oder Windows-PC).
  */
 
 const KEY = 'nexora.device-id';
@@ -49,20 +51,31 @@ export async function deviceId(): Promise<string> {
   return id;
 }
 
+/** User-Agent und Zahl der Touchpunkte (Web-Version und Desktop-App; beim Vorab-Rendern ohne Browser leer) */
+function browser(): [ua: string, touchPoints: number] {
+  if (typeof navigator === 'undefined') return ['', 0];
+  return [navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0];
+}
+
 export function deviceName(): string {
-  if (Platform.OS === 'web') {
-    return nameFromUserAgent(typeof navigator !== 'undefined' ? navigator.userAgent : '');
-  }
-  return Device.deviceName || Device.modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android-Handy');
+  if (Platform.OS === 'web') return nameFromUserAgent(...browser());
+  const kind = deviceKind();
+  return Device.deviceName || Device.modelName || (kind === 'phone' && Platform.OS === 'ios' ? 'iPhone' : KIND_LABEL[kind]);
 }
 
 /**
- * Handy (iPhone/Android, auch Handy-Browser), Windows-PC (Windows-App, Browser unter Windows)
- * oder Mac (Mac-App, sonstiger Browser am Computer)
+ * Handy (iPhone/Android), iPad, Android-Tablet – jeweils App oder Browser –, Windows-PC (Windows-App,
+ * Browser unter Windows) oder Mac (Mac-App, sonstiger Browser am Computer)
  */
 export function deviceKind(): DeviceKind {
-  if (Platform.OS !== 'web') return 'phone';
-  return kindFromUserAgent(typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  if (Platform.OS === 'web') return kindFromUserAgent(...browser());
+  const { width, height } = Dimensions.get('screen');
+  return kindFromNative({
+    os: Platform.OS,
+    isPad: Platform.OS === 'ios' && Platform.isPad,
+    tablet: Device.deviceType === Device.DeviceType.TABLET,
+    shortSide: Math.min(width, height),
+  });
 }
 
 /** Nach dem Anmelden: dieses Gerät eintragen (klappt nur, wenn sein Platz frei ist – sonst zeigt die Sperre den Hinweis). */

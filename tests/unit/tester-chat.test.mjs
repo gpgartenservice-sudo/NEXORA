@@ -389,8 +389,8 @@ test('Menü, Seite und Provider sind verdrahtet – Luna liest nicht mit', () =>
   assert.doesNotMatch(provider + screen, /email/i);
 
   for (const f of ['src/features/assistant/nexy-provider.tsx']) assert.doesNotMatch(read(f), /tester_messages|tester_chat/);
-  // Luna wertet den Tester-Chat auch in der Analyse-Animation nicht aus
-  assert.match(read('src/features/assistant/analysis-overlay.tsx'), /NOT_ANALYZED = new Set\(\[[^\]]*'tester-chat'/);
+  // Luna wertet den Tester-Chat auch in der Unternehmens-Analyse nicht aus
+  assert.doesNotMatch(read('src/features/assistant/analysis-logic.ts') + read('src/features/assistant/analysis-overlay.tsx'), /tester/i);
 });
 
 test('Provider: kein „nur für Tester“ ohne Antwort, eigenes Live-Thema je Einhängen, Namen je Konto', () => {

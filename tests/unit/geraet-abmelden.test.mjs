@@ -28,7 +28,7 @@ test('parseDeviceStatus: normale Antworten bleiben wie bisher', () => {
     devices: [
       { kind: 'phone', name: 'iPhone Tom', seen: '2026-11-27T10:00:00Z', mine: false },
       { kind: 'computer', name: 'Mac-App', seen: null, mine: true },
-      { kind: 'tablet', name: 'kaputt' },
+      { kind: 'uhr', name: 'kaputt' },
     ],
   });
   assert.equal(ok.active, true);

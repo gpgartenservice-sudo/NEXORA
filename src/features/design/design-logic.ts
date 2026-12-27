@@ -153,6 +153,17 @@ export function strengthOpacity(strength: Strength, moving = false): number {
   return strength === 'soft' ? 0.22 : strength === 'strong' ? 0.55 : 0.36;
 }
 
+/** So viel Farbe verträgt eine Ansicht mit feinen Linien und roten Zahlen (Unternehmens-Analyse) */
+const FINE_MAX = 0.3;
+
+/** Abdunklung (0..1) über dem Hintergrund, damit feine Linien und rote Zahlen lesbar bleiben */
+export function fineShade(s: Pick<DesignSettings, 'base' | 'strength' | 'moving' | 'icons'>): number {
+  const color = s.base === 'classic' ? 0 : strengthOpacity(s.strength, s.base === 'gradient' && s.moving);
+  const forColor = color > FINE_MAX ? 1 - FINE_MAX / color : 0;
+  // helle Motive (Geldscheine, Konfetti …) ziehen hinter dem Text vorbei
+  return Math.round(Math.max(forColor, s.icons === 'none' ? 0 : 0.4) * 100) / 100;
+}
+
 export const DEFAULT_DESIGN: DesignSettings = {
   base: 'classic',
   color: '#3B82F6',

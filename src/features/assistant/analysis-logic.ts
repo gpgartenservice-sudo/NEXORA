@@ -71,8 +71,14 @@ export type BusinessAnalysis = {
 const KEYS = new Set<string>(ANALYSIS_AREAS.map((a) => a.key));
 
 // ohne Markierungen fremder Texte (<<<KUNDENDATEN>>> …), wie im Chat
-const clip = (v: unknown, max: number) =>
-  typeof v === 'string' ? stripMarkers(v).replace(/\s+/g, ' ').trim().slice(0, max) : '';
+const clip = (v: unknown, max: number) => {
+  const text = typeof v === 'string' ? stripMarkers(v).replace(/\s+/g, ' ').trim() : '';
+  if (text.length <= max) return text;
+  // zu lang: am letzten ganzen Wort enden, nicht mitten darin
+  const cut = text.slice(0, max - 1);
+  const space = text[max - 1] === ' ' ? cut.length : cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:–-]+$/, '')}…`;
+};
 const texts = (v: unknown, max: number, count: number) =>
   Array.isArray(v) ? v.map((x) => clip(x, max)).filter(Boolean).slice(0, count) : [];
 
@@ -129,13 +135,17 @@ export function normalizeAnalysis(raw: unknown, allowed?: readonly AnalysisAreaK
 
 export type ScoreTone = 'bad' | 'mid' | 'good' | 'none';
 
-/** Ampel: 1–4 Problem, 5–6 okay mit Luft, 7–10 gut */
+/** Ampel: 1–4 Problem, 5–6 okay mit Luft, 7–10 gut. Die Gesamtnote (6,4) zählt gerundet. */
 export function scoreTone(score: number | null): ScoreTone {
   if (score === null) return 'none';
-  if (score <= 4) return 'bad';
-  if (score <= 6) return 'mid';
+  const s = Math.round(score);
+  if (s <= 4) return 'bad';
+  if (s <= 6) return 'mid';
   return 'good';
 }
+
+/** Feste Ampelfarben – unabhängig von der Akzentfarbe, sonst hieße Rosa plötzlich „gut“ */
+export const SCORE_COLORS = { bad: '#FF6B6B', mid: '#FFD43B', good: '#2FE39A' } as const;
 
 /** „6,4“ – deutsche Schreibweise, ganze Zahlen ohne Komma */
 export function formatScore(score: number | null): string {
@@ -149,16 +159,6 @@ export function weakestAreas(analysis: BusinessAnalysis, count = 2): AnalysisAre
     .filter((a) => a.score !== null)
     .sort((a, b) => (a.score as number) - (b.score as number))
     .slice(0, count);
-}
-
-/** Ein Wort zur Note (Detailansicht) */
-export function scoreWord(score: number | null): string {
-  if (score === null) return 'Keine Daten';
-  if (score <= 2) return 'Kritisch';
-  if (score <= 4) return 'Problem';
-  if (score <= 6) return 'Okay';
-  if (score <= 8) return 'Gut';
-  return 'Stark';
 }
 
 /**
