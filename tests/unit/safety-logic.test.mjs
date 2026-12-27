@@ -81,6 +81,11 @@ const BASIC = {
   team_invite: p('team_invite', { data: { email: 'neu@x.de', role: 'mitarbeiter' } }),
   team_access: p('team_access', { data: { role: 'mitarbeiter', change: {} } }),
   mark_paid: p('mark_paid', { data: { documentId: 'd1', number: 'RE-1', paid: true } }),
+  document_change: p('document_change', { data: { discount_percent: 5 }, document: { number: 'RE-1' } }),
+  document_delete: p('document_delete', { document: { number: 'RE-1' } }),
+  vault_change: p('vault_change', { data: { title: 'Neu', category: null, note: null, valid_until: null, remove: false } }),
+  number_new: p('number_new', { data: { title: 'Betriebsnummer', value: '1', note: null } }),
+  number_change: p('number_change', { data: { title: 'Neu', value: null, note: null, remove: false } }),
   existing_pdf: p('existing_pdf', { data: { documentId: 'd1', number: 'RE-1' } }),
   income_proof: p('income_proof', { data: { period: '3' } }),
   company_change: p('company_change', { data: { iban: 'DE89370400440532013000' } }),
@@ -108,6 +113,8 @@ test('Immer bestätigen: Firma/Bank, neuer Kunde (E-Mail), Löschen, Team, Geld'
     'absence_decide',
     'mark_paid',
     'order_price',
+    'document_change',
+    'document_delete',
   ]) {
     assert.equal(needsConfirmation(BASIC[kind]), true, kind);
   }
@@ -135,9 +142,22 @@ test('Ohne Nachfrage: Anlegen, Angebote, PDFs, Seiten öffnen, kleine Änderunge
     'order_change',
     'expense_change',
     'post_change',
+    'vault_change',
+    'number_new',
+    'number_change',
   ]) {
     assert.equal(needsConfirmation(BASIC[kind]), false, kind);
   }
+});
+
+test('Unterlagen und Nummern der Firma: Löschen, „Gültig bis“ und neue Nummer bestätigen', () => {
+  const yes = (kind, data) =>
+    assert.equal(needsConfirmation({ ...BASIC[kind], data: { ...BASIC[kind].data, ...data } }), true, JSON.stringify(data));
+  yes('vault_change', { remove: true });
+  yes('vault_change', { valid_until: '2027-01-01' });
+  yes('vault_change', { valid_until: '' });
+  yes('number_change', { remove: true });
+  yes('number_change', { value: '2' });
 });
 
 test('Je nach Änderung: Rechnung, Kontaktdaten, Storno, Beträge, Löschen, für andere', () => {

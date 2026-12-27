@@ -13,7 +13,8 @@ import {
   todayIso,
   type Seller,
 } from '@/features/documents/document-logic';
-import { useDocuments } from '@/features/documents/documents-provider';
+import { documentChangeProblems } from '@/features/documents/document-change';
+import { useDocuments, type StoredDocument } from '@/features/documents/documents-provider';
 import { downloadPdf, PDF_UNSUPPORTED, pdfSupported, savePdf } from '@/features/documents/save-pdf';
 import { incomeProofMonths, profitExpenses, summarize } from '@/features/finance/finance-logic';
 import { useFinance } from '@/features/finance/finance-provider';
@@ -44,6 +45,8 @@ import {
   useTeam,
   useWorkspaceId,
 } from '@/features/team/team-provider';
+import { addNumber, fetchNumbers, removeNumber, updateNumber } from '@/features/vault/numbers-api';
+import { fetchVaultFiles, removeVaultFile, updateVaultFile } from '@/features/vault/vault-api';
 import { supabase } from '@/lib/supabase';
 import { validateEmail } from '@/lib/validation';
 import { useAuth } from '@/providers/auth-provider';
@@ -52,7 +55,9 @@ import { allowedAnalysisAreas, analysisHistoryText, normalizeAnalysis, type Busi
 import { askAssistant, type HistoryEntry } from './assistant-api';
 import {
   buildProposals,
+  customerAfter,
   EXECUTION_ORDER,
+  partiesFor,
   proposalLabel,
   proposalProblem,
   quickReplies,
@@ -107,10 +112,21 @@ import {
   todoDone,
   todoSteps,
   teamSteps,
+  vaultSteps,
   type GuideOrder,
   type GuideStep,
 } from './guide-logic';
-import { buildNexyContext, fitNexyContext, nexyCustomerFiles, nexyExpenses, nexyPosts } from './nexy-context';
+import {
+  buildNexyContext,
+  fitNexyContext,
+  nexyCustomerFiles,
+  nexyDocuments,
+  nexyExpenses,
+  nexyNumbers,
+  nexyPosts,
+  nexyVault,
+  relevantDocuments,
+} from './nexy-context';
 import { hiddenAreas, limitNexyContext, nexyTeam, type TeamKnown } from './nexy-team';
 
 export type NexyResult = { label: string; href?: string; note?: string };
@@ -289,7 +305,13 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         // im Team: für wen (ich selbst → nichts)
         person: access.inTeam ? (id) => (id === me ? null : (team?.members.find((m) => m.id === id)?.name ?? null)) : undefined,
       });
-      const teamInfo = await loadTeam();
+      // Dokumente (D1 …) und Nummern (N1 …) der Firma: nur Inhaber und Mitgründer
+      const loadVault = access.employer
+        ? Promise.all([fetchVaultFiles(workspaceId), fetchNumbers(workspaceId)])
+        : Promise.resolve([null, null] as const);
+      const [teamInfo, [vaultFiles, numbers]] = await Promise.all([loadTeam(), loadVault]);
+      const vaultCtx = vaultFiles ? nexyVault(vaultFiles, todayIso()) : null;
+      const numberCtx = numbers ? nexyNumbers(numbers) : null;
       // Kundenakten (Briefing, „Wichtig zu wissen“, letzte Einträge im Verlauf): Kunden aus der
       // Nachricht und mit Terminen in den nächsten 2 Tagen – nur mit Recht „Kunden“
       const customerFiles = await (async () => {
@@ -348,6 +370,19 @@ export function NexyProvider({ children }: { children: ReactNode }) {
         postList: postCtx.entries,
         taxPercent,
         customerFiles: nexyCustomerFiles(customerFiles),
+        // Positionen der Angebote/Rechnungen, um die es gerade geht (damit Luna sie ändern kann)
+        documentDetails: nexyDocuments(
+          relevantDocuments(docs.documents, crm.customers, [
+            text,
+            ...before
+              .filter((m) => !m.error)
+              .slice(-4)
+              .reverse()
+              .map((m) => m.text),
+          ]),
+        ),
+        vaultList: vaultCtx?.entries,
+        numberList: numberCtx?.entries,
         accounts: connected.accounts.map((a) => ({
           ...a,
           growth7:
@@ -398,6 +433,12 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           customers: crm.customers,
           orders: crm.orders,
           documents: docs.documents,
+          canDocuments: access.can('dokumente', 'write'),
+          canVault: access.employer,
+          vault: vaultCtx?.list,
+          vaultRefs: vaultCtx?.refs,
+          numbers: numberCtx?.list,
+          numberRefs: numberCtx?.refs,
           events: calendar,
           refs: events.refs,
           appointments: appts.appointments,
@@ -451,6 +492,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
       team,
       me,
       loadTeam,
+      workspaceId,
     ],
   );
 
@@ -480,9 +522,9 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           !!p.order.existingId &&
           all.some((x) => x.kind === 'order_price' && x.include && x.order.existingId === p.order.existingId);
         if (order && order.price === null && !priceComing) list.unshift('Preis im Auftrag');
-        const existingCustomer = p.customer.existingId
-          ? crm.customers.find((c) => c.id === p.customer.existingId)
-          : undefined;
+        const found = p.customer.existingId ? crm.customers.find((c) => c.id === p.customer.existingId) : undefined;
+        // z. B. die Anschrift, die in derselben Nachricht erst dazukommt
+        const existingCustomer = found && customerAfter(found, all);
         const newCustomer = all.find(
           (x): x is Extract<Proposal, { kind: 'customer' }> => x.id === p.customer.newRef && x.kind === 'customer',
         )?.data;
@@ -496,6 +538,8 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           );
         return list;
       }
+      if (p.kind === 'document_change')
+        return documentChangeProblems(p.document, p.data, partiesFor(p, all, docs.seller, crm.customers), todayIso());
       if (p.kind === 'income_proof' && !sellerName(seller)) return ['Name bzw. Firmenname (Bereich Firma)'];
       // Kunde: geht nur ohne Aufträge – auch keine, die inzwischen dazukamen
       if (p.kind === 'customer_delete') {
@@ -526,13 +570,20 @@ export function NexyProvider({ children }: { children: ReactNode }) {
       const newOrders = new Map<string, Order>();
       // in diesem Durchgang geänderte Aufträge (z. B. neuer Preis vor der Rechnung)
       const changedOrders = new Map<string, Order>();
+      // … geänderte Kunden (neue Anschrift vor der Rechnung) und Dokumente (danach nur noch die neue Fassung)
+      const changedCustomers = new Map<string, Customer>();
+      const changedDocuments = new Map<string, StoredDocument>();
       // Luna macht es vor: vor jeder Aktion hingehen und eintippen, danach zeigen
       const show = async (steps: GuideStep[]) => {
         if (live && steps.length) await live(steps);
       };
       const named = (c: Customer | undefined) => (c ? { id: c.id, name: c.name } : null);
       const customerOf = (id: string | null | undefined) =>
-        id ? (crm.customers.find((c) => c.id === id) ?? [...newCustomers.values()].find((c) => c.id === id)) : undefined;
+        id
+          ? (changedCustomers.get(id) ??
+            crm.customers.find((c) => c.id === id) ??
+            [...newCustomers.values()].find((c) => c.id === id))
+          : undefined;
       const orderOf = (id: string) =>
         changedOrders.get(id) ?? crm.orders.find((o) => o.id === id) ?? [...newOrders.values()].find((o) => o.id === id);
       const guideOrder = (id: string, fallbackTitle?: string | null): GuideOrder => {
@@ -630,10 +681,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           const order = p.order.existingId
             ? (changedOrders.get(p.order.existingId) ?? crm.orders.find((o) => o.id === p.order.existingId))
             : newOrders.get(p.order.newRef ?? '');
-          const customer = order
-            ? (crm.customers.find((c) => c.id === order.customer_id) ??
-              [...newCustomers.values()].find((c) => c.id === order.customer_id))
-            : undefined;
+          const customer = customerOf(order?.customer_id);
           if (!order || !customer) return finish(`Für „${proposalLabel(p)}“ fehlt der Auftrag.`);
           await show(documentSteps(p, guideOrder(order.id)));
           const kind = p.data.docKind;
@@ -812,6 +860,64 @@ export function NexyProvider({ children }: { children: ReactNode }) {
             href: paidOrderId ? `/auftraege/${paidOrderId}` : '/finanzen',
           });
           await show(documentsDone(paidOrder));
+        } else if (p.kind === 'document_change' || p.kind === 'document_delete') {
+          const doc = p.document;
+          const invoice = doc.kind === 'invoice';
+          const label = `${invoice ? 'Rechnung' : 'Angebot'} ${doc.number}`;
+          const docOrder = doc.order_id ? guideOrder(doc.order_id) : null;
+          const href = doc.order_id ? `/auftraege/${doc.order_id}` : '/finanzen';
+          await show(
+            documentsSteps(
+              docOrder,
+              `Ich ${p.kind === 'document_delete' ? 'lösche' : 'ändere'} ${invoice ? 'die Rechnung' : 'das Angebot'} ${doc.number}.`,
+            ),
+          );
+          if (p.kind === 'document_delete') {
+            const { error } = await docs.deleteDocument(doc);
+            if (error) return finish(error);
+            results.push({ label, note: 'gelöscht', href });
+          } else {
+            const { data, error } = await docs.changeDocument(doc, p.data, customerOf(doc.customer_id));
+            if (error || !data) return finish(error ?? `${doc.number} konnte nicht geändert werden.`);
+            changedDocuments.set(data.id, data);
+            const pdf = await savePdf(data, await docs.logoFor(data));
+            results.push({ label, note: pdf.error ? `geändert – ${pdf.error}` : 'geändert, neues PDF gespeichert', href });
+          }
+          await show(documentsDone(docOrder));
+        } else if (p.kind === 'vault_change') {
+          const c = p.data;
+          await show(vaultSteps(p));
+          const { error } = c.remove
+            ? await removeVaultFile(p.file)
+            : await updateVaultFile(p.file.id, {
+                title: c.title ?? p.file.title,
+                category: c.category ?? p.file.category,
+                note: c.note === null ? p.file.note : c.note || null,
+                valid_until: c.valid_until === null ? p.file.valid_until : c.valid_until || null,
+              });
+          if (error) return finish(error);
+          results.push({ label: `Dokument ${c.title ?? p.file.title}`, note: c.remove ? 'gelöscht' : 'geändert', href: '/dokumente' });
+        } else if (p.kind === 'number_new') {
+          await show(vaultSteps(p));
+          const { error } = await addNumber(workspaceId, p.data);
+          if (error) return finish(error);
+          results.push({ label: `Nummer ${p.data.title}`, note: 'gespeichert', href: '/dokumente?ansicht=nummern' });
+        } else if (p.kind === 'number_change') {
+          const c = p.data;
+          await show(vaultSteps(p));
+          const { error } = c.remove
+            ? await removeNumber(p.number.id)
+            : await updateNumber(p.number.id, {
+                title: c.title ?? p.number.title,
+                value: c.value ?? p.number.value,
+                note: c.note === null ? p.number.note : c.note || null,
+              });
+          if (error) return finish(error);
+          results.push({
+            label: `Nummer ${c.title ?? p.number.title}`,
+            note: c.remove ? 'gelöscht' : 'geändert',
+            href: '/dokumente?ansicht=nummern',
+          });
         } else if (p.kind === 'customer_change') {
           const c = p.data;
           await show(customerChangeSteps(p));
@@ -822,6 +928,7 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           }
           const { data, error } = await crm.updateCustomer(p.customer.id, input);
           if (error) return finish(error);
+          if (data) changedCustomers.set(p.customer.id, data);
           results.push({ label: `Kunde ${data?.name ?? p.customer.name}`, note: 'geändert', href: `/kunden/${p.customer.id}` });
           await show(customerChangeDone());
         } else if (p.kind === 'customer_note') {
@@ -1019,7 +1126,8 @@ export function NexyProvider({ children }: { children: ReactNode }) {
           stay = true;
           results.push({ label: p.data.label, note: 'geöffnet', href: p.data.href });
         } else if (p.kind === 'existing_pdf') {
-          const doc = docs.documents.find((d) => d.id === p.data.documentId);
+          const doc =
+            changedDocuments.get(p.data.documentId) ?? docs.documents.find((d) => d.id === p.data.documentId);
           if (!doc) return finish(`${p.data.number} gibt es nicht mehr.`);
           const pdfOrder = doc.order_id ? guideOrder(doc.order_id) : null;
           await show(documentsSteps(pdfOrder, `Ich speichere ${doc.number} als PDF.`));

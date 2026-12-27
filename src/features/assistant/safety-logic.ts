@@ -43,10 +43,19 @@ export function needsConfirmation(p: Proposal): boolean {
     // Geld: Rechnung bezahlt/offen, Preis eines Auftrags
     case 'mark_paid':
     case 'order_price':
+    // vorhandene Angebote und Rechnungen: Inhalt ändern, löschen
+    case 'document_change':
+    case 'document_delete':
       return true;
     case 'document':
-      // Rechnungen bekommen eine feste Nummer und lassen sich danach nicht mehr ändern
+      // Rechnungen bekommen eine feste, fortlaufende Nummer
       return p.data.docKind === 'invoice';
+    case 'vault_change':
+      // Dokument der Firma löschen oder „Gültig bis“ ändern (davon hängt die Erinnerung ab)
+      return p.data.remove || p.data.valid_until !== null;
+    case 'number_change':
+      // Nummer der Firma löschen oder überschreiben
+      return p.data.remove || p.data.value !== null;
     case 'customer_change': {
       // Kontaktdaten (Name, Firma, Telefon, E-Mail, Anschrift) – nur Notizen gehen ohne
       const c = p.data;
@@ -91,6 +100,8 @@ export function needsConfirmation(p: Proposal): boolean {
     case 'open':
     // Eintrag im Kundenverlauf: nur eine Notiz
     case 'customer_note':
+    // zusätzliche Nummer der Firma: überschreibt nichts
+    case 'number_new':
       return false;
   }
 }

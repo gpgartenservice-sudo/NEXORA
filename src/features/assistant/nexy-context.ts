@@ -42,7 +42,9 @@ import {
   vatSummary,
   yearTotals,
 } from '../finance/tax-logic';
-import { NOTE_KIND_LABEL, type Briefing, type CustomerNote } from '../crm/notes-logic';
+import { customersMentioned, NOTE_KIND_LABEL, type Briefing, type CustomerNote } from '../crm/notes-logic';
+import type { BusinessNumber } from '../vault/numbers-logic';
+import { CATEGORY_LABEL, dueFiles, type VaultFile } from '../vault/vault-logic';
 import { customerText, neutralize, UNTRUSTED_NOTE } from './safety-logic';
 import { clipWithEllipsis } from '../../lib/text';
 
@@ -65,6 +67,10 @@ type DocLike = {
   total: number;
   paid_at: string | null;
   data: DocumentData;
+  customer_id?: string | null;
+  accepted_at?: string | null;
+  declined_at?: string | null;
+  changed_at?: string | null;
 };
 type PostLike = PostFacts & {
   title: string;
@@ -143,6 +149,11 @@ export type ContextInput = {
   postList?: Record<string, unknown>[];
   /** Kundenakten (Briefing, Verlauf) – siehe nexyCustomerFiles */
   customerFiles?: Record<string, unknown>[];
+  /** Inhalt einzelner Angebote/Rechnungen (Positionen …) zum Ändern – siehe nexyDocuments */
+  documentDetails?: Record<string, unknown>[];
+  /** Dokumente (D1 …) und Nummern (N1 …) der Firma – nur Inhaber/Mitgründer, siehe nexyVault/nexyNumbers */
+  vaultList?: Record<string, unknown>[] | null;
+  numberList?: Record<string, unknown>[] | null;
   /** Steuer-Topf: % vom Gewinn (Firmendaten) */
   taxPercent?: number;
   today?: Date;
@@ -184,6 +195,9 @@ export function buildNexyContext({
   expenseList = [],
   postList = [],
   customerFiles = [],
+  documentDetails = [],
+  vaultList = null,
+  numberList = null,
   taxPercent = DEFAULT_RESERVE_PERCENT,
   today = new Date(),
   ads = null,
@@ -317,6 +331,9 @@ export function buildNexyContext({
         betrag: d.total,
         bezahlt_am: (d.paid_at ?? '').slice(0, 10),
       })),
+    ...(documentDetails.length ? { dokument_details: documentDetails } : {}),
+    ...(vaultList ? { unterlagen: vaultList } : {}),
+    ...(numberList ? { nummern: numberList } : {}),
     finanzen: {
       hinweis:
         'Einnahmen = abgeschlossene Aufträge (monatliche anteilig), Ausgaben = Auftrags- und allgemeine Ausgaben',
@@ -399,8 +416,11 @@ const list = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : []);
 const TRIM_LISTS = [
   'posts',
   'ausgaben',
+  'unterlagen',
+  'nummern',
   'bezahlte_rechnungen',
   'letzte_angebote',
+  'dokument_details',
   'kunden',
   'auftraege',
   'offene_rechnungen',
@@ -531,6 +551,108 @@ export function nexyCustomerFiles(
       text: customerText(cut(n.body, 400)),
     })),
   }));
+}
+
+/**
+ * Angebote und Rechnungen, um die es gerade gehen könnte: im Gespräch genannte (Nummer, „Rechnung 4“,
+ * Kunde) zuerst, dann die neuesten. texts = Nachrichten, die neueste zuerst.
+ */
+export function relevantDocuments<T extends Pick<DocLike, 'kind' | 'number' | 'customer_id'>>(
+  documents: T[],
+  customers: CustomerLike[],
+  texts: string[],
+  max = 8,
+): T[] {
+  const compact = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  const hits = new Set<T>();
+  const add = (list: T[]) => list.forEach((d) => hits.add(d));
+  for (const text of texts) {
+    const c = compact(text);
+    add(documents.filter((d) => c.includes(compact(d.number))));
+    for (const m of text.matchAll(/(rechnung|angebot)(?:e?s|en|e)?\s*(?:nr\.?|nummer|#)?\s*0*(\d{1,4})(?![\d.,-])/gi)) {
+      const kind = m[1].toLowerCase() === 'rechnung' ? 'invoice' : 'offer';
+      add(documents.filter((d) => d.kind === kind && Number(d.number.split('-').pop()) === Number(m[2])));
+    }
+    const named = new Set(customersMentioned(text, customers).map((x) => x.id));
+    if (named.size) add(documents.filter((d) => !!d.customer_id && named.has(d.customer_id)));
+  }
+  add(documents);
+  return [...hits].slice(0, max);
+}
+
+/** Inhalt von Angeboten/Rechnungen für Luna: Positionen (nr zum Ändern), Rabatt, Datum – ohne Anschrift und E-Mail */
+export function nexyDocuments(documents: DocLike[]): Record<string, unknown>[] {
+  return documents
+    .filter((d) => Array.isArray(d.data?.items))
+    .map((d) => {
+      const { data } = d;
+      const invoice = d.kind === 'invoice';
+      return {
+        nummer: d.number,
+        art: invoice ? 'Rechnung' : 'Angebot',
+        kunde: customerText(data.buyer?.name),
+        datum: d.issued_on,
+        [invoice ? 'faellig' : 'gueltig_bis']: d.due_on,
+        ...(data.service_period
+          ? { leistung: `${data.service_period.from} bis ${data.service_period.to}` }
+          : data.service_date
+            ? { leistung: data.service_date }
+            : {}),
+        positionen: data.items.slice(0, 15).map((i, n) => ({
+          nr: n + 1,
+          titel: plainTitle(cut(i.description, 120)),
+          ...(i.details ? { beschreibung: plainTitle(cut(i.details, 160)) } : {}),
+          menge: i.quantity,
+          einheit: i.unit,
+          preis: i.unit_price,
+        })),
+        ...(data.items.length > 15 ? { weitere_positionen: data.items.length - 15 } : {}),
+        ...(data.totals.discount_percent ? { rabatt_prozent: data.totals.discount_percent } : {}),
+        ust_satz: data.totals.vat_rate,
+        gesamt: d.total,
+        stand: d.accepted_at
+          ? 'online angenommen – nicht änderbar'
+          : d.declined_at
+            ? 'abgelehnt'
+            : d.paid_at
+              ? 'bezahlt'
+              : 'offen',
+      };
+    });
+}
+
+/**
+ * Abgelegte Dokumente der Firma mit Kurzzeichen (D1 …): ablaufende zuerst, dann die neuesten.
+ * Nur Name, Bereich und Datum – die Dateien selbst und die Notizen bekommt Luna nicht.
+ */
+export function nexyVault<T extends VaultFile>(files: T[], today: string, max = 30) {
+  const due = dueFiles(files, today) as T[];
+  const list = [...due, ...files.filter((f) => !due.includes(f))].slice(0, max);
+  return {
+    list,
+    entries: list.map((f, i) => ({
+      ref: `D${i + 1}`,
+      titel: plainTitle(f.title),
+      bereich: CATEGORY_LABEL[f.category],
+      ...(f.valid_until ? { gueltig_bis: f.valid_until } : {}),
+      ...(f.note ? { hat_notiz: true } : {}),
+    })),
+    refs: Object.fromEntries(list.map((f, i) => [`D${i + 1}`, f.id])) as Record<string, string>,
+  };
+}
+
+/** Wichtige Nummern der Firma mit Kurzzeichen (N1 …) – nur die Bezeichnung, nie die Nummer selbst */
+export function nexyNumbers<T extends BusinessNumber>(numbers: T[], max = 30) {
+  const list = numbers.slice(0, max);
+  return {
+    list,
+    entries: list.map((n, i) => ({
+      ref: `N${i + 1}`,
+      bezeichnung: plainTitle(n.title),
+      ...(n.note ? { hat_notiz: true } : {}),
+    })),
+    refs: Object.fromEntries(list.map((n, i) => [`N${i + 1}`, n.id])) as Record<string, string>,
+  };
 }
 
 const REPEAT_DE = { once: 'einmalig', monthly: 'monatlich', yearly: 'jährlich' } as const;

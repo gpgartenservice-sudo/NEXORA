@@ -362,6 +362,21 @@ export function documentsDone(order: GuideOrder | null): GuideStep[] {
   return order ? [show({ target: 'auftrag.dokumente' })] : [];
 }
 
+/** Bereich Dokumente der Firma: hingehen und sagen, was Luna macht (die Liste zieht danach nach) */
+export function vaultSteps(p: Of<'vault_change' | 'number_new' | 'number_change'>): GuideStep[] {
+  if (p.kind === 'vault_change')
+    return [go('/dokumente'), show(undefined, `Ich ${p.data.remove ? 'lösche' : 'ändere'} „${p.file.title}“.`)];
+  return [
+    go('/dokumente?ansicht=nummern'),
+    show(
+      undefined,
+      p.kind === 'number_new'
+        ? `Ich speichere die Nummer „${p.data.title}“.`
+        : `Ich ${p.data.remove ? 'lösche' : 'ändere'} die Nummer „${p.number.title}“.`,
+    ),
+  ];
+}
+
 // ——— Eigener Termin ———
 
 export function appointmentSteps(p: Of<'appointment'>): GuideStep[] {

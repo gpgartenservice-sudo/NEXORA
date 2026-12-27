@@ -75,7 +75,7 @@ export type Totals = {
   gross: number;
 };
 
-/** Alles, was auf dem Dokument steht – wird beim Erstellen "eingefroren". */
+/** Alles, was auf dem Dokument steht – wird beim Erstellen "eingefroren" (ändern: document-change.ts). */
 export type DocumentData = {
   kind: DocumentKind;
   seller: Seller;

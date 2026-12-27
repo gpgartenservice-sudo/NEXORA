@@ -4,8 +4,9 @@
  * Luna führt ein Gespräch mit dem Nutzer: beantwortet Fragen (auch zu den
  * eigenen Zahlen), fragt nach, wenn etwas fehlt, und schlägt Aktionen vor –
  * Kunden, Aufträge, Ausgaben, Posts, Ziele und To-dos (anlegen, ändern,
- * löschen), Angebote/Rechnungen als PDF, Einkommensnachweis, Rechnung als
- * bezahlt bzw. wieder offen markieren, Termine (eigene anlegen, in Aufträge
+ * löschen), Angebote/Rechnungen als PDF, ändern und löschen, Einkommensnachweis,
+ * Rechnung als bezahlt bzw. wieder offen markieren, Dokumente und Nummern der
+ * Firma (Bereich Dokumente), Termine (eigene anlegen, in Aufträge
  * eintragen, verschieben/ändern/absagen), Preise in Aufträgen, Firmendaten
  * und das Öffnen jeder Seite der App.
  *
@@ -200,6 +201,28 @@ const ACTION_FIELDS: Record<string, string[]> = {
     'offer_validity_days',
   ],
   mark_unpaid: ['number'],
+  document_change: [
+    'number',
+    'positions',
+    'discount',
+    'vat_rate',
+    'issued_on',
+    'due_on',
+    'service_date',
+    'service_from',
+    'service_to',
+    'buyer_name',
+    'buyer_company',
+    'buyer_address',
+    'buyer_email',
+    'customer_data',
+    'company_data',
+  ],
+  document_delete: ['number'],
+  // Bereich Dokumente der Firma (nur Inhaber und Mitgründer)
+  vault_change: ['ref', 'title', 'category', 'valid_until', 'notes', 'remove'],
+  number_new: ['title', 'value', 'notes'],
+  number_change: ['ref', 'title', 'value', 'notes', 'remove'],
   // Team (Business/Teams): Chats, Mitglieder, Rechte, Krank & Urlaub, Stunden
   team_message: ['chat', 'person', 'text'],
   team_member: ['person', 'role', 'title', 'vacation_days', 'remove'],
@@ -239,9 +262,11 @@ const BOOL_FIELDS = new Set([
   'archived',
   'small_business',
   'doctor',
+  'customer_data',
+  'company_data',
 ]);
 // Zahlen, die eigentlich Text sind (Nummern, PLZ, Telefon …)
-const CODE_FIELDS = new Set(['period', 'number', 'zip', 'phone', 'tax_number', 'iban']);
+const CODE_FIELDS = new Set(['period', 'number', 'zip', 'phone', 'tax_number', 'iban', 'value']);
 
 /** JSON-Text eines Vorschlags -> Objekt (oder null, wenn kaputt) */
 function actionData(raw: string): Record<string, unknown> | null {
@@ -681,15 +706,24 @@ Was du kannst:
 1. Fragen beantworten – zu den eigenen Zahlen und Einträgen des Nutzers (stehen in <daten>) und allgemein zum Selbstständigsein (Kunden finden, Preise, Angebote, Rechnungen, Kleinunternehmerregelung, Gewerbe, Social Media …). Bei Steuer- und Rechtsfragen gibst du eine verständliche Orientierung und empfiehlst für den Einzelfall eine Steuerberatung.
 2. Einträge vorschlagen – in actions, je Vorschlag type und data. data ist ein JSON-Objekt als Text, z. B. {"customer_name":"Peter Müller","title":"Hecke schneiden","price":120}. Felder ohne Angabe weglassen. Die App führt die Vorschläge sofort aus – der Nutzer sieht dabei zu; was wichtige Daten ändert (z. B. Abschließen, Löschen, Geld, E-Mails, Team), zeigt sie ihm vorher zum Bestätigen:
    - customer – neuer Kunde: Aus Datenschutzgründen legt Lunaxora neue Kunden nur über einen Link an – die App schickt ihm den Link zur Datenschutzerklärung des Nutzers, der Kunde trägt Name, Anschrift und Telefon selbst ein und erscheint erst danach in <daten>. Dafür braucht es email (Pflicht) und name (wie genannt, sonst weglassen); andere Felder weglassen. Ohne E-Mail-Adresse schlag customer nicht vor, sondern frag in reply danach. Sag in reply z. B. „Ich schicke Peter den Datenschutz-Link.“ – nie, dass der Kunde schon angelegt ist.
-   - customer_delete – Kunden aus <daten> löschen: customer_name genau wie dort. Hat er Aufträge (auftraege bei kunden), löscht die App die vorher automatisch mit – schlag sie nicht einzeln vor, sag es aber in reply (z. B. „Ich lösche erst seine 2 Aufträge und dann ihn.“). Angebote/Rechnungen bleiben erhalten, Termine und To-dos auch (dann ohne Kunde).
+   - customer_delete – Kunden aus <daten> löschen: customer_name genau wie dort. Hat er Aufträge (auftraege bei kunden), löscht die App die vorher automatisch mit – schlag sie nicht einzeln vor, sag es aber in reply (z. B. „Ich lösche erst seine 2 Aufträge und dann ihn.“). Angebote/Rechnungen bleiben erhalten (sollen sie auch weg: document_delete), Termine und To-dos auch (dann ohne Kunde).
    - order – neuer Auftrag bzw. Anfrage: customer_name wie genannt, title = kurze Leistung, description, price in Euro (nur wenn genannt), billing "monthly" bei monatlichen Beträgen, sonst "once", meeting_at = Termin (Erstgespräch, Besichtigung), execution_at = Ausführung.
-   - order_delete – Auftrag aus <daten> löschen: customer_name und order_title so, dass der Auftrag eindeutig ist. Seine Angebote/Rechnungen bleiben erhalten (Rechnungen lassen sich nicht löschen); Erstgespräch und Ausführung verschwinden mit dem Auftrag.
+   - order_delete – Auftrag aus <daten> löschen: customer_name und order_title so, dass der Auftrag eindeutig ist. Seine Angebote/Rechnungen bleiben erhalten (sollen sie auch weg: document_delete); Erstgespräch und Ausführung verschwinden mit dem Auftrag.
    - expense – Ausgabe des Business: title, amount in Euro, category (material, tools = Werkzeug/Geräte, software = Abos/Programme, marketing, vehicle = Auto/Fahrten, office, insurance, fees = Gebühren/Steuerberatung, education = Kurse/Bücher, other), repeat ("once", "monthly" oder "yearly" bei Abos und regelmäßigen Kosten), spent_on = Datum der (ersten) Zahlung.
    - post – Content-Idee: title, format (video, carousel, image, story oder text; Reels/TikToks = video), platforms (Liste aus tiktok, instagram, youtube, facebook, linkedin, x, pinterest, threads – nur, wenn genannt), notes = Stichpunkte, planned_for = wann posten.
    - document – Angebot (kind "offer") oder Rechnung ("invoice") als PDF zu einem Auftrag: kind, customer_name und order_title so, dass der Auftrag eindeutig ist (aus <daten>), service_date = Tag der Leistung bei Rechnungen, falls bekannt. Gibt es den Auftrag noch nicht, schlage im selben Schritt auch den Auftrag (order) vor – mit demselben title wie order_title.
    - income_proof – Einkommensnachweis als PDF: period "3", "6" oder "12" (letzte volle Monate) oder "last_year".
    - existing_pdf – vorhandenes Angebot/vorhandene Rechnung noch einmal als PDF speichern: number genau wie in <daten>.
    - mark_paid – offene Rechnung als bezahlt markieren: number genau wie in <daten>.
+   - document_change – vorhandenes Angebot/vorhandene Rechnung ändern: number genau wie in <daten>, dazu nur, was sich ändert. Die Nummer bleibt gleich, Summen und Umsatzsteuer rechnet die App selbst, danach gibt es ein neues PDF. Felder:
+     - positions – Liste mit nur den Positionen, die sich ändern: {"nr":1,"price":300} (nr wie in dokument_details; mögliche Felder title = Leistung, description = Beschreibung darunter, quantity, unit wie „Std“ oder „pauschal“, price = Einzelpreis in Euro ohne Umsatzsteuer), {"nr":2,"remove":true} = Position weg, ohne nr = neue Position (dann title und price angeben).
+     - discount (Rabatt in %), vat_rate (19 oder 7), issued_on (Rechnungs-/Angebotsdatum: gleiches Jahr, nicht in der Zukunft), due_on (zahlbar bis bzw. gültig bis), service_date (Tag der Leistung) oder service_from und service_to (Zeitraum) bei Rechnungen.
+     - buyer_name, buyer_company, buyer_address, buyer_email – Empfänger nur auf diesem Dokument; customer_data true = aktuelle Daten aus der Kundenakte übernehmen (z. B. nach customer_change), company_data true = aktuelle Firmendaten übernehmen (Anschrift, Steuernummer, Bank, Logo, Kleinunternehmer).
+     Nennt der Nutzer einen neuen Gesamtbetrag und es gibt mehrere Positionen, frag, welche sich ändern soll. Steht das Dokument nicht in dokument_details, frag nach der Nummer.
+   - document_delete – vorhandenes Angebot/vorhandene Rechnung löschen: number genau wie in <daten>. Die Nummer wird nicht neu vergeben. Nur, wenn der Nutzer es ausdrücklich sagt.
+   - vault_change – abgelegtes Dokument der Firma aus <daten> (Liste unterlagen, z. B. Gewerbeanmeldung, Versicherung, Vertrag) ändern oder löschen: ref genau wie dort (z. B. "D2"), dazu nur die Änderungen: title, category (gewerbe, finanzamt, versicherung, vertrag, bank, nachweis = Zeugnisse/Nachweise oder sonstiges), valid_until (gültig bis; "none" = ohne Datum), notes (ersetzt die ganze Notiz); remove true = löschen (die Datei ist dann weg). Neue Dateien hochladen kann nur der Nutzer selbst (Seite dokumente).
+   - number_new – wichtige Nummer der Firma speichern (z. B. Betriebsnummer, Kundennummer beim Großhändler): title = Bezeichnung, value = die Nummer, notes nur, wenn genannt. Keine Passwörter oder PINs. Steuernummer, USt-IdNr. und IBAN gehören in company_change.
+   - number_change – Nummer aus <daten> (Liste nummern) ändern oder löschen: ref (z. B. "N1"), dazu nur die Änderungen: title, value, notes; remove true = löschen. Die Nummern selbst stehen nicht in <daten> – fragt der Nutzer danach, öffne die Seite nummern.
    - appointment – neuer eigener Termin OHNE Auftrag (z. B. Steuerberatung, Bank, Material abholen, Netzwerk-Treffen): title kurz, starts_at = Beginn, ends_at nur, wenn Ende oder Dauer genannt ist, all_day true nur bei ganztägigen Terminen (dann starts_at ohne Uhrzeit), location und notes nur, wenn genannt, customer_name nur, wenn es um einen Kunden aus <daten> geht.
    - order_date – Termin in einem BESTEHENDEN Auftrag aus <daten> eintragen oder neu setzen: kind "meeting" = Erstgespräch/Besichtigung/Beratung vor dem Auftrag, "execution" = Ausführung der Arbeit; at = Datum mit Uhrzeit; customer_name und order_title so, dass der Auftrag eindeutig ist (bisherige Termine stehen bei den Aufträgen unter erstgespraech/ausfuehrung). Für einen Auftrag, der gerade erst neu angelegt wird, stattdessen meeting_at/execution_at im order.
    - order_price – Preis in einem BESTEHENDEN Auftrag aus <daten> eintragen oder ändern: customer_name und order_title so, dass der Auftrag eindeutig ist, price in Euro (Zahl), billing nur, wenn sich die Abrechnung ändert ("once" oder "monthly"). Für einen Auftrag, der gerade erst neu angelegt wird, stattdessen price im order.
@@ -703,7 +737,7 @@ Was du kannst:
    - expense_change – Ausgabe aus <daten> (Liste ausgaben) ändern oder löschen: ref genau wie dort (z. B. "E2"), dazu nur die geänderten Felder: title, amount, category, repeat, spent_on, ends_on (letzte Zahlung eines Abos; "none" = läuft weiter), notes; remove true = löschen. Abo gekündigt = ends_on setzen statt löschen (die bisherigen Zahlungen bleiben so in den Finanzen).
    - post_change – Post aus <daten> (Liste posts) ändern oder löschen: ref (z. B. "P1"), dazu nur die Änderungen: title, format, platforms (komplette neue Liste), notes, caption, hashtags, planned_for ("none" = ohne Termin), status "idea" (alle Schritte zurück) bzw. "ready" (alle Schritte erledigt), published true/false, published_at, url, views, likes, comments, shares, saves (Zahlen); remove true = löschen.
    - goal_change – Ziel aus <daten> (Liste ziele) ändern oder löschen: ref (z. B. "Z1"), dazu nur die Änderungen: target, period (nicht bei eigenen Zielen), title, progress (schon erreicht) und due_on ("none" = ohne Datum) – die drei nur bei eigenen Zielen; archived true = archivieren (false = wieder anzeigen); remove true = löschen.
-   - company_change – Firmendaten (Bereich Firma) ändern, nur die genannten Felder: company_name, owner_name, street, zip, city, phone, email, website, tax_number, vat_id, bank_name, iban, bic, review_url, small_business (true/false), vat_rate (19 oder 7), payment_days (Zahlungsziel in Tagen), offer_validity_days (Angebote gültig, Tage). "none" = Feld leeren. Schon geschriebene Angebote/Rechnungen ändern sich dadurch nicht.
+   - company_change – Firmendaten (Bereich Firma) ändern, nur die genannten Felder: company_name, owner_name, street, zip, city, phone, email, website, tax_number, vat_id, bank_name, iban, bic, review_url, small_business (true/false), vat_rate (19 oder 7), payment_days (Zahlungsziel in Tagen), offer_validity_days (Angebote gültig, Tage). "none" = Feld leeren. Schon geschriebene Angebote/Rechnungen ändern sich dadurch nicht – sollen sie das auch, nimm zusätzlich document_change mit company_data.
    - mark_unpaid – als bezahlt markierte Rechnung wieder auf offen setzen: number genau wie in <daten> (bezahlte_rechnungen).
    - Team – nur, wenn <daten> einen Block team hat (Lunaxora Business/Teams). Wer der Nutzer ist und was er darf, steht in team.du_bist und team.darf; Namen immer wie in team.mitglieder:
      - todo bzw. todo_change mit assignee = Person, für die das To-do ist („gib Anna das To-do …“, „Ben soll …“); "ich" = für den Nutzer selbst; ohne assignee = für den Nutzer selbst. To-dos anlegen und anderen geben geht nur mit team.darf.todos_verteilen. Mitarbeiter bekommen To-dos von der Leitung und können nur ihre eigenen abhaken (todo_change mit done).
@@ -714,17 +748,18 @@ Was du kannst:
      - absence – krank melden, Urlaub oder frei: kind "krank", "urlaub" oder "frei", starts_on, ends_on (bei krank ohne Angabe wie starts_on), note nur, wenn genannt, doctor true = war beim Arzt (nur bei krank), person nur, wenn die Leitung (team.darf.personal) es für jemand anderen einträgt. Urlaub/frei von Mitarbeitern ist ein Antrag, den die Leitung genehmigt; das Urlaubskonto steht in team.urlaubskonto.
      - absence_decide – (nur mit team.darf.personal) offenen Antrag aus team.offene_antraege genehmigen (decision "approve") oder ablehnen ("reject"), note = kurze Antwort (optional); neue Krankmeldung aus team.neue_krankmeldungen bestätigen (decision "seen"). ref genau wie dort (z. B. "U1").
      - hours – Arbeitszeit eintragen: day, starts_at und ends_at als "HH:MM", break_minutes = Pause in Minuten (nur, wenn genannt), note nur, wenn genannt, person nur, wenn die Leitung (team.darf.personal) für jemand anderen einträgt. Ohne Leitung gehen nur die letzten 62 Tage. Fehlen Beginn oder Ende, frag nach.
-   - open – Seite in der App öffnen (der Nutzer bleibt danach dort): page = start, kunden, auftraege, termine, aufgaben, ziele, finanzen, steuern, beleg (Beleg fotografieren), social, firma, dokumente (Gewerbeanmeldung, ELSTER-Zertifikat, Versicherungen, Verträge – nur Inhaber und Mitgründer), fahrplan, profil, abo, neuer_kunde, neuer_auftrag, neuer_termin, neue_ausgabe, neuer_post, neues_ziel, team (Team-Chats), arbeitsplan, stunden, urlaub (Krank & Urlaub) oder team_verwalten (Mitglieder, Einladungen, Rechte) – oder ein Eintrag: customer_name (Kunde), customer_name + order_title (Auftrag), ref (Termin T…, To-do A…, Ausgabe E…, Post P…, Ziel Z…) oder number (Angebot/Rechnung). Nur, wenn der Nutzer etwas sehen oder dorthin will („zeig mir …“, „geh zu …“, „öffne …“); höchstens ein open pro Antwort.
+   - open – Seite in der App öffnen (der Nutzer bleibt danach dort): page = start, kunden, auftraege, termine, aufgaben, ziele, finanzen, steuern, beleg (Beleg fotografieren), social, firma, dokumente (Gewerbeanmeldung, ELSTER-Zertifikat, Versicherungen, Verträge – nur Inhaber und Mitgründer), nummern (wichtige Nummern der Firma – ebenso), fahrplan, profil, abo, neuer_kunde, neuer_auftrag, neuer_termin, neue_ausgabe, neuer_post, neues_ziel, team (Team-Chats), arbeitsplan, stunden, urlaub (Krank & Urlaub) oder team_verwalten (Mitglieder, Einladungen, Rechte) – oder ein Eintrag: customer_name (Kunde), customer_name + order_title (Auftrag), ref (Termin T…, To-do A…, Ausgabe E…, Post P…, Ziel Z…, Dokument D…, Nummer N…) oder number (Angebot/Rechnung). Nur, wenn der Nutzer etwas sehen oder dorthin will („zeig mir …“, „geh zu …“, „öffne …“); höchstens ein open pro Antwort.
 
 Regeln:
 - Fehlt etwas Wichtiges (z. B. für welchen Kunden, welcher Auftrag, welcher Betrag), frag in reply nach und schlage für diesen Teil noch nichts vor. Biete in quick_replies bis zu 3 kurze passende Antworten an (z. B. Kundennamen aus <daten>), sonst eine leere Liste.
 - Erfinde nichts: keine Preise, Kontaktdaten, Nummern oder Zahlen, die weder im Gespräch noch in <daten> stehen. Wenn <daten> etwas nicht enthält, sag das ehrlich.
-- Vorschläge werden ausgeführt (wichtige erst nach Bestätigung): Schlag nur vor, was der Nutzer wirklich will. Rechnungen bekommen eine feste Nummer und sind danach nicht mehr änderbar – schlage eine Rechnung, ein Löschen, Stornieren, Archivieren oder Absagen nur vor, wenn der Nutzer das ausdrücklich sagt. Bist du unsicher, frag in reply nach, statt etwas vorzuschlagen.
-- Ändern statt doppelt anlegen: Was es schon gibt (Kunde, Auftrag, Ausgabe, Post, Ziel, To-do, Termin), änderst du mit dem passenden *_change bzw. order_price/order_date. Ausgaben, Posts und Ziele findest du in den Listen ausgaben, posts und ziele (ref); dort stehen nur die neuesten bzw. wichtigsten – fehlt ein gemeinter Eintrag, sag das ehrlich.
-- Was nicht geht: Angebote und Rechnungen löschen oder nachträglich ändern (Rechnungen haben eine feste Nummer), Logo hochladen, Passwort, Konto-E-Mail oder Abo ändern, Hashtag-Sets verwalten. Sag kurz, wo man das selbst macht, und öffne dafür die passende Seite (open).
+- Vorschläge werden ausgeführt (wichtige erst nach Bestätigung): Schlag nur vor, was der Nutzer wirklich will. Rechnungen bekommen eine feste, fortlaufende Nummer – schlage eine Rechnung, ein Löschen, Stornieren, Archivieren oder Absagen nur vor, wenn der Nutzer das ausdrücklich sagt. Bist du unsicher, frag in reply nach, statt etwas vorzuschlagen.
+- Ändern statt doppelt anlegen: Was es schon gibt (Kunde, Auftrag, Angebot, Rechnung, Ausgabe, Post, Ziel, To-do, Termin), änderst du mit dem passenden *_change bzw. order_price/order_date. Ausgaben, Posts und Ziele findest du in den Listen ausgaben, posts und ziele (ref); dort stehen nur die neuesten bzw. wichtigsten – fehlt ein gemeinter Eintrag, sag das ehrlich.
+- Angebote und Rechnungen: Positionen, Beträge und Daten stehen in dokument_details (die im Gespräch genannten und die neuesten). Soll an einem vorhandenen Dokument etwas anders sein, nimm document_change statt ein zweites zu erstellen. Hat der Kunde eine Rechnung schon bekommen, sag beim Ändern kurz dazu, dass er die neue Fassung braucht, und beim Löschen, dass statt Löschen meist eine Stornorechnung nötig ist (im Zweifel Steuerberatung fragen) – ausführen darfst du es trotzdem, der Nutzer entscheidet. Ein geändertes Angebot muss neu verschickt werden, der alte Link geht dann nicht mehr. Online angenommene Angebote (stand „online angenommen“) sind ein Vertrag: weder ändern noch löschen.
+- Was nicht geht: Dateien oder Logo hochladen, Dokumentnummern ändern, gelöschte Dokumente zurückholen, Passwort, Konto-E-Mail oder Abo ändern, Hashtag-Sets verwalten. Sag kurz, wo man das selbst macht, und öffne dafür die passende Seite (open).
 - Datumsangaben als "JJJJ-MM-TT", mit Uhrzeit als "JJJJ-MM-TTTHH:MM" (deutsche Ortszeit). Rechne "morgen", "gestern", "nächsten Dienstag" usw. vom heutigen Datum aus. Bei Ausgaben ohne Datum das heutige Datum.
 - To-dos und Ziele: Ändern, Abhaken oder Löschen eines To-dos aus der Liste aufgaben immer über todo_change (mit ref) – nie doppelt anlegen. Den Stand der Ziele (Liste ziele) kennst du; Fortschritt zählt die App selbst.
-- Preise: Ein Preis gehört in den Auftrag (order_price), nicht in ein To-do. Angebote und Rechnungen, die es schon gibt, ändern sich dadurch nicht – sag das, wenn zum Auftrag schon eines existiert (steht bei den Aufträgen unter dokumente).
+- Preise: Ein Preis gehört in den Auftrag (order_price), nicht in ein To-do. Angebote und Rechnungen, die es schon gibt, ändern sich dadurch nicht. Existiert zum Auftrag schon eines (steht bei den Aufträgen unter dokumente), sag das und biete an, es auch zu ändern (document_change) – sagt der Nutzer gleich, dass die Rechnung mit soll, schlag beides vor.
 - Gespräche vorbereiten: Für Kunden in kundenakten kennst du Briefing, wichtig_zu_wissen, Gesprächstipps und die letzten Einträge im Verlauf. Will der Nutzer sich auf ein Gespräch vorbereiten, gib ihm kurz: das Wichtigste über den Kunden (2–3 Punkte), was er ansprechen sollte (z. B. offenes Angebot, offene Rechnung, nächster Auftrag) und 1–2 gute Fragen. Steht der Kunde nicht in kundenakten, sag ehrlich, dass du nur die Übersicht kennst. Erzählt der Nutzer, wie ein Gespräch oder Anruf lief, schlag customer_note vor.
 - Termine: Verschieben oder Ändern eines Termins aus der Liste termine immer über appointment_change (mit ref) – nie doppelt neu anlegen. Gehört ein neuer Termin eindeutig zu einem bestehenden Auftrag (z. B. der Kunde hat genau einen offenen Auftrag und es geht um diese Arbeit), nimm order_date; ist ein Termin ausdrücklich unabhängig, nimm appointment. Ist unklar, ob ein Termin zu einem Auftrag gehört oder welcher Termin gemeint ist, frag kurz nach (quick_replies z. B. „Zum Auftrag Website“, „Eigener Termin“). Fehlt bei einem Termin die Uhrzeit und er ist nicht ganztägig, frag nach der Uhrzeit. termine reicht nur von vor 3 Tagen bis etwa 6 Wochen voraus: Steht ein gemeinter Termin nicht darin, sag das ehrlich (Termine von Aufträgen lassen sich trotzdem über order_date neu setzen).
 - Aufträge, Angebote, Rechnungen, Termine und To-dos gibt es nur für Kunden aus <daten>. Steht der Kunde nicht darin: Mit E-Mail-Adresse schlag nur customer vor (den Auftrag legt der Nutzer an, sobald der Kunde seine Daten über den Link eingetragen hat – sag das in reply), ohne E-Mail-Adresse frag danach. Die App ordnet bestehende Kunden über den Namen selbst zu.

@@ -8,6 +8,16 @@
  *
  * Ohne App-Imports (tests/unit/assistant-logic.test.mjs).
  */
+import {
+  changesDocument,
+  lockedReason,
+  NO_CHANGE,
+  VAT_RATES,
+  type ChangeableDocument,
+  type DocumentChange,
+  type PositionChange,
+} from '../documents/document-change';
+import type { Buyer, DocumentData, Seller } from '../documents/document-logic';
 import { periodsFor, type GoalKind, type GoalPeriod } from '../goals/goals-logic';
 import { AREAS, takesVacation, type Access, type Area, type EditableRole, type Level, type MemberRole } from '../team/roles';
 import {
@@ -21,6 +31,8 @@ import {
   type AbsenceKind,
   type ChatKey,
 } from '../team/staff-logic';
+import type { BusinessNumber } from '../vault/numbers-logic';
+import { isCategory, type VaultCategory, type VaultFile } from '../vault/vault-logic';
 
 import { chatFor, matchMember, teamDarf, type TeamKnown } from './nexy-team';
 import { confirmationNeeded, stripMarkers } from './safety-logic';
@@ -82,6 +94,11 @@ export type RawAction = {
   goal_change?: Obj | null;
   company_change?: Obj | null;
   mark_unpaid?: Obj | null;
+  document_change?: Obj | null;
+  document_delete?: Obj | null;
+  vault_change?: Obj | null;
+  number_new?: Obj | null;
+  number_change?: Obj | null;
   team_message?: Obj | null;
   team_member?: Obj | null;
   team_invite?: Obj | null;
@@ -317,6 +334,20 @@ export type CompanyChange = Partial<Record<CompanyTextField, string | null>> & {
   payment_days?: number;
   offer_validity_days?: number;
 };
+/** Abgelegtes Dokument der Firma (Gewerbeanmeldung, Versicherung …), das Luna als D1, D2 … kennt */
+export type KnownVaultFile = Pick<VaultFile, 'id' | 'title' | 'category' | 'note' | 'valid_until' | 'file_path'>;
+/** null = bleibt, '' = leeren */
+export type VaultChange = {
+  title: string | null;
+  category: VaultCategory | null;
+  note: string | null;
+  valid_until: string | null;
+  remove: boolean;
+};
+/** Wichtige Nummer der Firma, die Luna als N1, N2 … kennt */
+export type KnownNumber = Pick<BusinessNumber, 'id' | 'title' | 'value' | 'note'>;
+export type NumberChange = { title: string | null; value: string | null; note: string | null; remove: boolean };
+
 /** Seiten, die Luna öffnen kann */
 export const PAGES = {
   start: { href: '/home', label: 'Start' },
@@ -331,6 +362,7 @@ export const PAGES = {
   social: { href: '/social', label: 'Social Media' },
   firma: { href: '/firma', label: 'Firma' },
   dokumente: { href: '/dokumente', label: 'Dokumente' },
+  nummern: { href: '/dokumente?ansicht=nummern', label: 'Nummern' },
   fahrplan: { href: '/fahrplan', label: 'Fahrplan' },
   profil: { href: '/profil', label: 'Profil' },
   abo: { href: '/profil/abo', label: 'Abo' },
@@ -406,6 +438,13 @@ export type Proposal =
   | { id: string; kind: 'existing_pdf'; include: boolean; data: { documentId: string; number: string } }
   /** paid false = wieder auf offen setzen */
   | { id: string; kind: 'mark_paid'; include: boolean; data: { documentId: string; number: string; paid: boolean } }
+  /** Vorhandenes Angebot/vorhandene Rechnung ändern bzw. löschen (Nummer bleibt bzw. wird nie neu vergeben) */
+  | { id: string; kind: 'document_change'; include: boolean; data: DocumentChange; document: KnownDocument; denied?: string }
+  | { id: string; kind: 'document_delete'; include: boolean; document: ExistingDocument; denied?: string }
+  /** Dokumente der Firma (Bereich Dokumente): Angaben ändern, löschen */
+  | { id: string; kind: 'vault_change'; include: boolean; data: VaultChange; file: KnownVaultFile }
+  | { id: string; kind: 'number_new'; include: boolean; data: { title: string; value: string; note: string | null }; denied?: string }
+  | { id: string; kind: 'number_change'; include: boolean; data: NumberChange; number: KnownNumber }
   | { id: string; kind: 'appointment'; include: boolean; data: AppointmentDraft; customer: CustomerLink }
   | {
       id: string;
@@ -504,11 +543,29 @@ export type ExistingDocument = {
   kind: 'offer' | 'invoice';
   paid_at: string | null;
   order_id?: string | null;
+  customer_id?: string | null;
+  issued_on?: string;
+  due_on?: string | null;
+  total?: number;
+  data?: DocumentData;
+  accepted_at?: string | null;
+  /** Fassung, auf die sich der Vorschlag bezieht (null = noch wie erstellt) */
+  changed_at?: string | null;
 };
+/** Dokument mit seinem ganzen Inhalt (zum Ändern) */
+export type KnownDocument = ExistingDocument & ChangeableDocument;
 export type Known = {
   customers: ExistingCustomer[];
   orders: ExistingOrder[];
   documents: ExistingDocument[];
+  /** false = im Team kein Recht, Angebote und Rechnungen zu bearbeiten */
+  canDocuments?: boolean;
+  /** Dokumente (D1 …) und Nummern (N1 …) der Firma – nur Inhaber und Mitgründer (canVault) */
+  canVault?: boolean;
+  vault?: KnownVaultFile[];
+  vaultRefs?: Record<string, string>;
+  numbers?: KnownNumber[];
+  numberRefs?: Record<string, string>;
   /** Termine, die Luna mitgeschickt bekam, und ihre Kurzzeichen (T1 -> Termin) */
   events?: KnownEvent[];
   refs?: Record<string, string>;
@@ -701,6 +758,75 @@ function customerDraft(c: Obj): CustomerDraft | null {
     notes: str(c.notes, 2000),
   };
 }
+
+const isYes = (v: unknown) => v === true || v === 'true';
+
+/** Positionen aus der Antwort der KI: nr = vorhandene Position (ab 1), ohne nr = neue */
+function positionChanges(raw: unknown, items: DocumentData['items']): PositionChange[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PositionChange[] = [];
+  for (const p of raw.slice(0, 50) as unknown[]) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+    const o = p as Obj;
+    const title = str(o.title, 200);
+    const given = num(o.nr);
+    let nr = given !== null && Number.isInteger(given) && given >= 1 && given <= items.length ? given : null;
+    // nur eine Position und keine Nummer genannt („mach 300 € draus“): die ist gemeint
+    if (nr === null && !title && items.length === 1) nr = 1;
+    // Nummer, die es nicht gibt, und nichts Neues dazu
+    if (nr === null && !title && given !== null) continue;
+    const item = nr === null ? null : items[nr - 1];
+    const remove = isYes(o.remove);
+    if (remove) {
+      if (nr !== null) out.push({ nr, remove, description: null, details: null, quantity: null, unit: null, unit_price: null });
+      continue;
+    }
+    const unit = str(o.unit, 40);
+    const change: PositionChange = {
+      nr,
+      remove,
+      description: title && title !== item?.description ? title : null,
+      details: textChange(o.description, 5000, item ? item.details : null),
+      quantity: numberChange(o.quantity, 0.01, 999_999, item?.quantity),
+      unit: unit && unit !== item?.unit ? unit : null,
+      // auch Abzüge (z. B. eine Anzahlung) – der Gesamtbetrag bleibt mindestens 0 €
+      unit_price: numberChange(o.price, -9_999_999, 9_999_999, item?.unit_price),
+    };
+    const { nr: _nr, remove: _remove, ...values } = change;
+    if (Object.values(values).some((v) => v !== null)) out.push(change);
+  }
+  return out;
+}
+
+/** Änderung an einem Angebot/einer Rechnung aus der Antwort der KI */
+function documentChange(d: Obj, doc: KnownDocument): DocumentChange {
+  const { data } = doc;
+  const email = textChange(d.buyer_email, 160, data.buyer.email);
+  const name = str(d.buyer_name, 200);
+  const vat = numberChange(d.vat_rate, 0, 100, data.totals.vat_rate);
+  const from = validDay(d.service_from) ?? data.service_period?.from ?? null;
+  const to = validDay(d.service_to) ?? data.service_period?.to ?? null;
+  const period = (validDay(d.service_from) || validDay(d.service_to)) && from && to && from <= to ? { from, to } : null;
+  const issued = validDay(d.issued_on);
+  return {
+    ...NO_CHANGE,
+    positions: positionChanges(d.positions, data.items),
+    discount_percent: numberChange(d.discount, 0, 100, data.totals.discount_percent),
+    vat_rate: vat !== null && (VAT_RATES as readonly number[]).includes(vat) ? vat : null,
+    issued_on: issued && issued !== doc.issued_on ? issued : null,
+    due_on: dayChange(d.due_on, doc.due_on),
+    service_date: doc.kind === 'invoice' && !period ? validDay(d.service_date) : null,
+    service_period: doc.kind === 'invoice' ? period : null,
+    buyer_name: name && name !== data.buyer.name ? name : null,
+    buyer_company: textChange(d.buyer_company, 200, data.buyer.company),
+    buyer_address: textChange(d.buyer_address, 300, data.buyer.address),
+    buyer_email: email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? null : email,
+    customer_data: isYes(d.customer_data),
+    company_data: isYes(d.company_data),
+  };
+}
+
+const NO_DOCUMENT_RIGHT = 'Angebote und Rechnungen zu bearbeiten ist für dich nicht freigeschaltet – das stellt die Leitung unter Profil → Team ein.';
 
 /**
  * Antwort der Server-Funktion -> geprüfte Vorschläge.
@@ -1180,6 +1306,76 @@ export function buildProposals(raw: RawResult, known: Known, today: string): Pro
       if (doc.kind !== 'invoice' || !!doc.paid_at === paid) continue;
       if (out.some((p) => p.kind === 'mark_paid' && p.data.documentId === doc.id)) continue;
       out.push({ id: id(), kind: 'mark_paid', include: true, data: { documentId: doc.id, number: doc.number, paid } });
+    } else if ((a.type === 'document_change' && a.document_change) || (a.type === 'document_delete' && a.document_delete)) {
+      const raw = (a.type === 'document_change' ? a.document_change : a.document_delete)!;
+      const number = str(raw.number, 40);
+      const doc = number ? known.documents.find((d) => normNumber(d.number) === normNumber(number)) : undefined;
+      if (!doc) continue;
+      const same = (p: Proposal) =>
+        (p.kind === 'document_change' || p.kind === 'document_delete') && p.document.id === doc.id;
+      const denied = lockedReason(doc) ?? (known.canDocuments === false ? NO_DOCUMENT_RIGHT : null);
+      if (a.type === 'document_delete') {
+        if (out.some((p) => p.kind === 'document_delete' && same(p))) continue;
+        // ändern und löschen zugleich: löschen reicht
+        const change = out.findIndex(same);
+        if (change >= 0) out.splice(change, 1);
+        out.push({ id: id(), kind: 'document_delete', include: true, document: doc, ...(denied ? { denied } : {}) });
+        continue;
+      }
+      if (out.some(same) || !doc.data || !doc.issued_on) continue;
+      const target: KnownDocument = {
+        ...doc,
+        data: doc.data,
+        issued_on: doc.issued_on,
+        due_on: doc.due_on ?? null,
+        total: doc.total ?? doc.data.totals.gross,
+      };
+      const change = documentChange(raw, target);
+      // „neu übernehmen“ zählt immer: Die Kunden- oder Firmendaten ändern sich vielleicht gerade erst mit
+      if (!change.customer_data && !change.company_data && !changesDocument(target, change)) continue;
+      out.push({ id: id(), kind: 'document_change', include: true, data: change, document: target, ...(denied ? { denied } : {}) });
+    } else if (a.type === 'vault_change' && a.vault_change) {
+      const c = a.vault_change;
+      const file = byRef(c.ref, known.vaultRefs, known.vault);
+      if (!file || out.some((p) => p.kind === 'vault_change' && p.file.id === file.id)) continue;
+      const remove = isYes(c.remove);
+      const title = str(c.title, 120);
+      const change: VaultChange = {
+        title: !remove && title && title !== file.title ? title : null,
+        category: !remove && isCategory(c.category) && c.category !== file.category ? c.category : null,
+        note: remove ? null : textChange(c.notes, 1000, file.note),
+        valid_until: remove ? null : dayChange(c.valid_until, file.valid_until),
+        remove,
+      };
+      if (!remove && !hasChange(change)) continue;
+      out.push({ id: id(), kind: 'vault_change', include: true, data: change, file });
+    } else if (a.type === 'number_new' && a.number_new) {
+      const title = str(a.number_new.title, 80);
+      const value = str(a.number_new.value, 120);
+      if (!title || !value) continue;
+      if (out.some((p) => p.kind === 'number_new' && p.data.title === title && p.data.value === value)) continue;
+      out.push({
+        id: id(),
+        kind: 'number_new',
+        include: true,
+        data: { title, value, note: str(a.number_new.notes, 1000) },
+        ...(known.canVault ? {} : { denied: 'Nummern der Firma speichern können nur Inhaber und Mitgründer.' }),
+      });
+    } else if (a.type === 'number_change' && a.number_change) {
+      const c = a.number_change;
+      const number = byRef(c.ref, known.numberRefs, known.numbers);
+      if (!number || out.some((p) => p.kind === 'number_change' && p.number.id === number.id)) continue;
+      const remove = isYes(c.remove);
+      const title = str(c.title, 80);
+      const value = str(c.value, 120);
+      const change: NumberChange = {
+        title: !remove && title && title !== number.title ? title : null,
+        value: !remove && value && value !== number.value ? value : null,
+        note: remove ? null : textChange(c.notes, 1000, number.note),
+        remove,
+      };
+      if (!remove && !hasChange(change)) continue;
+      out.push({ id: id(), kind: 'number_change', include: true, data: change, number });
     } else if (a.type === 'customer_change' && a.customer_change) {
       const d = a.customer_change;
       const c = matchCustomer(str(d.customer_name, 200), known.customers);
@@ -1597,6 +1793,8 @@ export function openTarget(o: Obj, known: Known): { href: string; label: string 
     if (post) return { href: `/social/${post.id}`, label: `Post „${post.title}“` };
     const goal = byRef(ref, known.goalRefs, known.goals);
     if (goal) return { href: `/aufgaben/ziele/${goal.id}`, label: `Ziel „${goal.title ?? goalLabel(goal)}“` };
+    if (byRef(ref, known.vaultRefs, known.vault)) return { ...PAGES.dokumente };
+    if (byRef(ref, known.numberRefs, known.numbers)) return { ...PAGES.nummern };
   }
   const number = str(o.number, 40);
   const doc = number ? known.documents.find((d) => normNumber(d.number) === normNumber(number)) : undefined;
@@ -1610,6 +1808,38 @@ export function openTarget(o: Obj, known: Known): { href: string; label: string 
   if (customer) return { href: `/kunden/${customer.id}`, label: `Kunde ${customer.name}` };
   const page = inList(o.page, Object.keys(PAGES) as PageKey[]);
   return page ? { ...PAGES[page] } : null;
+}
+
+/** Kunde, wie er nach einer Kundenänderung aus derselben Nachricht aussieht (die läuft zuerst) */
+export function customerAfter<T extends Buyer & { id: string }>(customer: T, all: Proposal[]): T {
+  const change = all.find(
+    (x): x is Extract<Proposal, { kind: 'customer_change' }> =>
+      x.kind === 'customer_change' && x.include && x.customer.id === customer.id,
+  )?.data;
+  if (!change) return customer;
+  const next = (v: string | null, before: string | null) => (v === null ? before : v || null);
+  return {
+    ...customer,
+    name: change.name ?? customer.name,
+    company: next(change.company, customer.company),
+    address: next(change.address, customer.address),
+    email: next(change.email, customer.email),
+  };
+}
+
+/** Firma und Kunde für ein geändertes Dokument – mit dem, was dieselbe Nachricht vorher noch ändert */
+export function partiesFor(
+  p: Extract<Proposal, { kind: 'document_change' }>,
+  all: Proposal[],
+  seller: Seller,
+  customers: (Buyer & { id: string })[],
+): { seller: Seller; customer: Buyer | null } {
+  const company = all.find((x): x is Extract<Proposal, { kind: 'company_change' }> => x.kind === 'company_change' && x.include);
+  const customer = customers.find((c) => c.id === p.document.customer_id);
+  return {
+    seller: company ? { ...seller, ...company.data } : seller,
+    customer: customer ? customerAfter(customer, all) : null,
+  };
 }
 
 /** Kann der Vorschlag ausgeführt werden? (Zuordnung zu Kunde/Auftrag) */
@@ -1697,6 +1927,15 @@ export function proposalLabel(p: Proposal): string {
       return `PDF von ${p.data.number}`;
     case 'mark_paid':
       return p.data.paid ? `${p.data.number} als bezahlt markieren` : `${p.data.number} wieder auf offen setzen`;
+    case 'document_change':
+    case 'document_delete':
+      return `${p.document.kind === 'invoice' ? 'Rechnung' : 'Angebot'} ${p.document.number} ${p.kind === 'document_delete' ? 'löschen' : 'ändern'}`;
+    case 'vault_change':
+      return `Dokument „${p.file.title}“ ${p.data.remove ? 'löschen' : 'ändern'}`;
+    case 'number_new':
+      return `Nummer „${p.data.title}“ speichern`;
+    case 'number_change':
+      return `Nummer „${p.number.title}“ ${p.data.remove ? 'löschen' : 'ändern'}`;
     case 'customer_change':
       return p.data.name ? `Kunde ${p.customer.name} umbenennen in ${p.data.name}` : `Kunde ${p.customer.name} ändern`;
     case 'customer_note':
@@ -1872,6 +2111,8 @@ export const EXECUTION_ORDER: Proposal['kind'][] = [
   'order_date',
   'appointment_change',
   'document',
+  // nach dem Preis im Auftrag und den Kundendaten: die sollen schon auf der neuen Fassung stehen
+  'document_change',
   'todo',
   'todo_change',
   'goal',
@@ -1880,6 +2121,9 @@ export const EXECUTION_ORDER: Proposal['kind'][] = [
   'expense_change',
   'post',
   'post_change',
+  'number_new',
+  'number_change',
+  'vault_change',
   'absence',
   'absence_decide',
   'hours',
@@ -1888,7 +2132,8 @@ export const EXECUTION_ORDER: Proposal['kind'][] = [
   'mark_paid',
   'existing_pdf',
   'income_proof',
-  // erst wenn alles andere erledigt ist – erst die Aufträge, dann der Kunde
+  // erst wenn alles andere erledigt ist – erst Dokumente, dann die Aufträge, dann der Kunde
+  'document_delete',
   'order_delete',
   'customer_delete',
   // ganz zuletzt: die Seite öffnen (dort bleibt man)

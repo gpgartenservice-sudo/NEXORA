@@ -12,8 +12,11 @@ import {
   Clock,
   Download,
   Euro,
+  FileCog,
   FileText,
+  FileX,
   Goal as GoalIcon,
+  Hash,
   HeartPulse,
   KeyRound,
   ListChecks,
@@ -42,6 +45,8 @@ import { GlassBackdrop, glassSurface } from '@/components/ui/glass';
 import { clashes, DEFAULT_MINUTES, timeLabel, type CalendarEvent } from '@/features/appointments/appointment-logic';
 import { useCalendarEvents } from '@/features/appointments/use-calendar-events';
 import { useCrm } from '@/features/crm/crm-provider';
+import { documentChangeRows } from '@/features/documents/document-change';
+import { formatMoney } from '@/features/documents/document-logic';
 import { useDocuments } from '@/features/documents/documents-provider';
 import { formatEuro } from '@/features/crm/order-logic';
 import { NOTE_KIND_LABEL } from '@/features/crm/notes-logic';
@@ -50,11 +55,13 @@ import { shortDateTime } from '@/features/social/post-card';
 import { FORMATS, platformLabel } from '@/features/social/social-logic';
 import { PERIOD_LABEL } from '@/features/goals/goals-logic';
 import { AREA_LABEL, AREAS, ROLE_LABEL, type Area, type Level } from '@/features/team/roles';
+import { CATEGORY_LABEL } from '@/features/vault/vault-logic';
 import { toDate, toMs } from '@/lib/dates';
 
 import {
   COMPANY_FIELD_LABEL,
   goalLabel,
+  partiesFor,
   proposalLabel,
   whenLabel,
   type CompanyChange,
@@ -97,6 +104,16 @@ function head(p: Proposal): { icon: LucideIcon; kind: string; title: string } {
       return p.data.paid
         ? { icon: CircleCheck, kind: 'Rechnung bezahlt', title: p.data.number }
         : { icon: RotateCcw, kind: 'Rechnung wieder offen', title: p.data.number };
+    case 'document_change':
+      return { icon: FileCog, kind: p.document.kind === 'invoice' ? 'Rechnung ändern' : 'Angebot ändern', title: p.document.number };
+    case 'document_delete':
+      return { icon: FileX, kind: p.document.kind === 'invoice' ? 'Rechnung löschen' : 'Angebot löschen', title: p.document.number };
+    case 'vault_change':
+      return { icon: p.data.remove ? Trash : FileCog, kind: p.data.remove ? 'Dokument löschen' : 'Dokument ändern', title: p.file.title };
+    case 'number_new':
+      return { icon: Hash, kind: 'Neue Nummer', title: p.data.title };
+    case 'number_change':
+      return { icon: p.data.remove ? Trash : Hash, kind: p.data.remove ? 'Nummer löschen' : 'Nummer ändern', title: p.number.title };
     case 'customer_change':
       return { icon: Pencil, kind: 'Kunde ändern', title: p.customer.name };
     case 'customer_note':
@@ -267,6 +284,28 @@ function rows(p: Proposal): [string, string][] {
     r.push(['Zeitraum', `${monthLabel(m[0])} bis ${monthLabel(m[m.length - 1])}`]);
   } else if (p.kind === 'mark_paid') {
     r.push(['Status', p.data.paid ? 'wird als bezahlt markiert' : 'wird wieder auf offen gesetzt']);
+  } else if (p.kind === 'document_delete') {
+    const d = p.document;
+    if (d.data?.buyer?.name) r.push(['Kunde', d.data.buyer.name]);
+    if (d.issued_on) r.push(['Datum', day(d.issued_on)]);
+    if (d.total !== undefined) r.push(['Betrag', formatMoney(d.total)]);
+    if (d.paid_at) r.push(['Status', 'bezahlt']);
+  } else if (p.kind === 'vault_change') {
+    const c = p.data;
+    if (c.remove) r.push(['Bereich', CATEGORY_LABEL[p.file.category]]);
+    if (c.title) r.push(['Neuer Name', c.title]);
+    if (c.category) r.push(['Bereich', CATEGORY_LABEL[c.category]]);
+    if (c.valid_until !== null) r.push(['Gültig bis', c.valid_until ? day(c.valid_until) : 'ohne Datum']);
+    if (c.note !== null) r.push(['Notiz', c.note || 'wird geleert']);
+  } else if (p.kind === 'number_new') {
+    r.push(['Nummer', p.data.value]);
+    if (p.data.note) r.push(['Notiz', p.data.note]);
+  } else if (p.kind === 'number_change') {
+    const c = p.data;
+    if (c.remove) r.push(['Nummer', p.number.value]);
+    if (c.title) r.push(['Neue Bezeichnung', c.title]);
+    if (c.value) r.push(['Bisher', p.number.value], ['Neu', c.value]);
+    if (c.note !== null) r.push(['Notiz', c.note || 'wird geleert']);
   } else if (p.kind === 'customer_change') {
     const c = p.data;
     const put = (label: string, v: string | null) => v !== null && r.push([label, v || 'wird geleert']);
@@ -440,6 +479,18 @@ function rows(p: Proposal): [string, string][] {
   return r;
 }
 
+/** Was man vor dem Ändern bzw. Löschen eines Angebots/einer Rechnung wissen sollte */
+function documentHint(p: Extract<Proposal, { kind: 'document_change' | 'document_delete' }>): string {
+  const invoice = p.document.kind === 'invoice';
+  if (p.kind === 'document_delete')
+    return invoice
+      ? 'Die Nummer wird nicht neu vergeben. Hat dein Kunde die Rechnung schon, reicht Löschen nicht: Dann braucht er eine Stornorechnung – frag im Zweifel deine Steuerberatung.'
+      : 'Die Nummer wird nicht neu vergeben. Ein Link, den dein Kunde schon hat, geht danach nicht mehr.';
+  return invoice
+    ? 'Die Nummer bleibt gleich, die bisherige Fassung bleibt gesichert. Hat dein Kunde die Rechnung schon, schick ihm die neue Fassung.'
+    : 'Die Nummer bleibt gleich. Ein Link, den dein Kunde schon hat, geht danach nicht mehr – schick ihm das Angebot neu.';
+}
+
 /** Vorschläge einer Luna-Nachricht: an-/abwählen, fehlende Zuordnung wählen, ausführen. */
 export function NexyProposals({ message }: { message: NexyMessage }) {
   // Meist ohne Knopf: Luna legt von selbst los (nexy-screen), sobald nichts mehr fehlt.
@@ -447,7 +498,7 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
   const { updateProposal, executing, blockers, dismiss } = useNexy();
   const runProposals = useRunProposals();
   const { customers, orders } = useCrm();
-  const { documents } = useDocuments();
+  const { documents, seller } = useDocuments();
   const events = useCalendarEvents();
   const all = message.proposals ?? [];
   const done = new Set(message.doneIds ?? []);
@@ -481,11 +532,26 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
             p.kind === 'order_change') &&
           !p.order.existingId &&
           !p.order.newRef;
-        // Angebote/Rechnungen eines Auftrags, der gelöscht wird (sie bleiben)
+        // Angebote/Rechnungen eines Auftrags, der gelöscht wird (sie bleiben – außer Luna löscht sie gleich mit)
         const keptDocs =
           p.kind === 'order_delete' && !isDone && p.order.existingId
-            ? documents.filter((d) => d.order_id === p.order.existingId).map((d) => d.number)
+            ? documents
+                .filter((d) => d.order_id === p.order.existingId)
+                .filter((d) => !all.some((x) => x.kind === 'document_delete' && x.include && x.document.id === d.id))
+                .map((d) => d.number)
             : [];
+        // neuer Preis im Auftrag: Dokumente, die Luna in derselben Nachricht nicht mit ändert
+        const oldPriceDocs =
+          p.kind === 'order_price' && !isDone
+            ? p.data.documents.filter(
+                (n) =>
+                  !all.some(
+                    (x) => (x.kind === 'document_change' || x.kind === 'document_delete') && x.include && x.document.number === n,
+                  ),
+              )
+            : [];
+        const denied = 'denied' in p ? p.denied : undefined;
+        const lines = p.kind === 'document_change' ? documentChangeRows(p.document, p.data, partiesFor(p, all, seller, customers)) : rows(p);
         const orderChoices = needsOrder
           ? orders
               .filter(
@@ -524,7 +590,7 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
                 </Pressable>
               ) : null}
             </View>
-            {rows(p).map(([k, v]) => (
+            {lines.map(([k, v]) => (
               <View key={k} style={styles.row}>
                 <Text style={styles.rowKey}>{k}</Text>
                 <Text style={styles.rowValue}>{v}</Text>
@@ -544,12 +610,17 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
             )}
             {keptDocs.length > 0 && (
               <Text style={styles.small}>
-                {keptDocs.join(', ')} {keptDocs.length === 1 ? 'bleibt' : 'bleiben'} erhalten (Rechnungen lassen sich nicht
-                löschen).
+                {keptDocs.join(', ')} {keptDocs.length === 1 ? 'bleibt' : 'bleiben'} erhalten.
               </Text>
             )}
+            {(p.kind === 'document_change' || p.kind === 'document_delete') && open && !isDone && p.include && !denied && (
+              <Text style={styles.small}>{documentHint(p)}</Text>
+            )}
+            {p.kind === 'vault_change' && p.data.remove && open && !isDone && p.include && (
+              <Text style={styles.warn}>Die Datei wird endgültig gelöscht.</Text>
+            )}
             {p.kind === 'document' && p.data.docKind === 'invoice' && open && p.include && (
-              <Text style={styles.small}>Bekommt eine feste Rechnungsnummer und ist danach nicht mehr änderbar.</Text>
+              <Text style={styles.small}>Bekommt eine feste, fortlaufende Rechnungsnummer.</Text>
             )}
             {needsCustomer && (
               <Picker
@@ -616,16 +687,16 @@ export function NexyProposals({ message }: { message: NexyMessage }) {
               </Text>
             )}
             {clash.length > 0 && <Text style={styles.warn}>{clashText(clash)}</Text>}
-            {p.kind === 'order_price' && p.data.documents.length > 0 && !isDone && (
+            {oldPriceDocs.length > 0 && (
               <Text style={styles.small}>
-                {p.data.documents.join(', ')} {p.data.documents.length === 1 ? 'bleibt' : 'bleiben'} unverändert – für
-                den neuen Preis ggf. ein neues Angebot erstellen.
+                {oldPriceDocs.join(', ')} {oldPriceDocs.length === 1 ? 'bleibt' : 'bleiben'} unverändert – sag mir, wenn
+                der neue Preis auch dort stehen soll.
               </Text>
             )}
             {problems.length > 0 && !needsCustomer && !needsOrder && p.kind !== 'customer_delete' && (
               <View style={styles.problem}>
-                <Notice>Dafür fehlt noch: {problems.join(', ')}.</Notice>
-                {sellerIssue && (
+                <Notice>{denied ?? `Dafür fehlt noch: ${problems.join(', ')}.`}</Notice>
+                {sellerIssue && !denied && p.kind !== 'document_change' && (
                   <TextLink label="Firmendaten ergänzen →" emphasis onPress={() => router.push('/firma')} />
                 )}
               </View>

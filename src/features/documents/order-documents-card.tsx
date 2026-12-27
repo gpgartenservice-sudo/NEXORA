@@ -215,7 +215,7 @@ export function OrderDocumentsCard({ order, customer, dirty, offerSent, onMarkOf
           ) : (
             composing === 'invoice' && (
               <Text style={styles.hint}>
-                Rechnungen bekommen eine feste Nummer und sind dann fix.
+                Rechnungen bekommen eine feste Nummer. Stimmt danach etwas nicht, ändert oder löscht Luna sie für dich.
               </Text>
             )
           )}

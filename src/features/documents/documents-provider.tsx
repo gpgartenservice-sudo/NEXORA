@@ -19,6 +19,7 @@ import {
   type LineItem,
   type Seller,
 } from './document-logic';
+import { applyDocumentChange, documentChangeError, type DocumentChange } from './document-change';
 import type { LogoImage } from './logo-logic';
 import { offerToken } from './offer-link';
 
@@ -44,6 +45,8 @@ export type StoredDocument = {
   withdrawn_at?: string | null;
   withdrawal?: { name?: string; contract?: string; email?: string } | null;
   withdrawal_mailed_at?: string | null;
+  /** zuletzt geändert (Skript 20261227090000_dokumente_aendern.sql), null = noch wie erstellt */
+  changed_at?: string | null;
 };
 
 export type ServiceInfo = {
@@ -52,6 +55,9 @@ export type ServiceInfo = {
   /** Arbeit an Haus oder Grundstück (nur Rechnungen mit USt an Privatkunden); fehlt = wie bei der letzten Rechnung */
   property?: boolean;
 };
+
+/** Ein Dokument in einer bestimmten Fassung */
+export type DocumentVersion = { id: string; changed_at?: string | null };
 
 export type StoredLogo = LogoImage & { id: string };
 
@@ -65,6 +71,18 @@ type State = {
   saveSeller: (values: Partial<Seller>) => Promise<{ error?: string }>;
   issue: (kind: DocumentKind, order: Order, customer: Customer, service?: ServiceInfo) => Promise<{ data?: StoredDocument; error?: string }>;
   setPaid: (id: string, paid: boolean) => Promise<{ error?: string }>;
+  /**
+   * Inhalt ändern (Luna): Die Nummer bleibt, die bisherige Fassung hebt die Datenbank auf.
+   * version = Fassung, die der Nutzer gesehen hat (hat sie sich geändert, passiert nichts);
+   * customer = aktueller Kunde, falls seine Daten neu übernommen werden sollen.
+   */
+  changeDocument: (
+    version: DocumentVersion,
+    change: DocumentChange,
+    customer?: Customer | null,
+  ) => Promise<{ data?: StoredDocument; error?: string }>;
+  /** Löschen (Luna): Die Nummer wird nicht neu vergeben, die Fassung hebt die Datenbank auf. */
+  deleteDocument: (version: DocumentVersion) => Promise<{ error?: string }>;
   documentsFor: (orderId: string) => StoredDocument[];
   /** Aktuelles Firmenlogo */
   logo: StoredLogo | null;
@@ -274,6 +292,54 @@ export function DocumentsProvider({ userId, children }: { userId: string; childr
     return {};
   }, []);
 
+  const reload = useCallback(async () => {
+    const { data, error: err } = await supabase.from('documents').select('*').order('created_at', { ascending: false });
+    if (!err) setDocuments((data ?? []).map(toDocument));
+  }, []);
+
+  /** Ändern/Löschen hat nicht geklappt: Text dazu; war der Stand hier veraltet, gleich neu laden */
+  const changeFailed = useCallback(
+    async (err: { code?: string; message?: string }, number: string, fallback: string) => {
+      console.warn('[Dokument ändern]', err);
+      if (/document_changed|document_not_found|offer_accepted/.test(err.message ?? '')) await reload();
+      return { error: documentChangeError(err, number) ?? errorText(err, fallback) };
+    },
+    [reload],
+  );
+
+  const changeDocument = useCallback<State['changeDocument']>(
+    async ({ id, changed_at }, change, customer) => {
+      const doc = documentsNow.current.find((d) => d.id === id);
+      if (!doc) return { error: 'Dieses Dokument gibt es nicht mehr.' };
+      const next = applyDocumentChange(doc, change, { seller: sellerNow.current, customer });
+      const { data: row, error: err } = await supabase.rpc('change_document', {
+        p_id: id,
+        p_changed_at: changed_at ?? null,
+        p_data: next.data,
+        p_total: next.total,
+        p_issued_on: next.issued_on,
+        p_due_on: next.due_on,
+      });
+      if (err) return changeFailed(err, doc.number, `${doc.number} konnte nicht geändert werden.`);
+      const changed = toDocument(row as Record<string, unknown>);
+      setDocuments((list) => list.map((d) => (d.id === id ? changed : d)));
+      return { data: changed };
+    },
+    [changeFailed],
+  );
+
+  const deleteDocument = useCallback<State['deleteDocument']>(
+    async ({ id, changed_at }) => {
+      const doc = documentsNow.current.find((d) => d.id === id);
+      if (!doc) return { error: 'Dieses Dokument gibt es nicht mehr.' };
+      const { error: err } = await supabase.rpc('delete_document', { p_id: id, p_changed_at: changed_at ?? null });
+      if (err) return changeFailed(err, doc.number, `${doc.number} konnte nicht gelöscht werden.`);
+      setDocuments((list) => list.filter((d) => d.id !== id));
+      return {};
+    },
+    [changeFailed],
+  );
+
   const shareOffer = useCallback(
     async (id: string) => {
       const doc = documents.find((d) => d.id === id);
@@ -300,11 +366,6 @@ export function DocumentsProvider({ userId, children }: { userId: string; childr
     },
     [documents],
   );
-
-  const reload = useCallback(async () => {
-    const { data, error: err } = await supabase.from('documents').select('*').order('created_at', { ascending: false });
-    if (!err) setDocuments((data ?? []).map(toDocument));
-  }, []);
 
   const logoFor = useCallback(async (doc: { data: DocumentData }) => {
     const id = doc.data.seller?.logo_id;
@@ -377,6 +438,8 @@ export function DocumentsProvider({ userId, children }: { userId: string; childr
       saveSeller,
       issue,
       setPaid,
+      changeDocument,
+      deleteDocument,
       documentsFor: (orderId) => documents.filter((d) => d.order_id === orderId),
       logo,
       uploadLogo,
@@ -394,6 +457,8 @@ export function DocumentsProvider({ userId, children }: { userId: string; childr
       saveSeller,
       issue,
       setPaid,
+      changeDocument,
+      deleteDocument,
       logo,
       uploadLogo,
       removeLogo,

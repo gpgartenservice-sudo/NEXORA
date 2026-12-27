@@ -39,16 +39,53 @@ export type PreparedVaultFile = {
 
 type Result<T = undefined> = { data?: T; error?: string };
 
+/** Wer die Liste anzeigt, zieht nach, wenn anderswo (z. B. von Luna) etwas geändert oder gelöscht wird */
+type VaultEvent = { saved: VaultFile } | { removed: string };
+const listeners = new Set<(e: VaultEvent) => void>();
+const changed = (e: VaultEvent) => listeners.forEach((l) => l(e));
+
+const queryFiles = (companyId: string) =>
+  supabase.from(TABLE).select('*').eq('user_id', companyId).order('created_at', { ascending: false });
+
+/** Dokumente der Firma einmal laden (für Luna); null = geht nicht (kein Recht, Skript fehlt, offline) */
+export async function fetchVaultFiles(companyId: string): Promise<VaultFile[] | null> {
+  const { data, error } = await queryFiles(companyId);
+  return error ? null : (data ?? []).map((r) => parseVaultFile(r as Record<string, unknown>));
+}
+
+export async function updateVaultFile(id: string, meta: VaultMeta): Promise<Result<VaultFile>> {
+  const clean = cleanMeta(meta);
+  if (!clean.meta) return { error: clean.error };
+  const { data, error: err } = await supabase.from(TABLE).update(clean.meta).eq('id', id).select().single();
+  if (err || !data) {
+    console.warn('[Dokument ändern]', err);
+    return { error: vaultErrorText(err) };
+  }
+  const saved = parseVaultFile(data as Record<string, unknown>);
+  changed({ saved });
+  return { data: saved };
+}
+
+/** Eintrag löschen, dann die Datei (bleibt sie hängen, räumt „Konto löschen“ sie mit auf) */
+export async function removeVaultFile(file: Pick<VaultFile, 'id' | 'file_path'>): Promise<Result> {
+  const { error: err } = await supabase.from(TABLE).delete().eq('id', file.id);
+  if (err) {
+    console.warn('[Dokument löschen]', err);
+    return { error: vaultErrorText(err) };
+  }
+  changed({ removed: file.id });
+  const { error: storageError } = await supabase.storage.from(BUCKET).remove([file.file_path]);
+  if (storageError) console.warn('[Dokument löschen: Datei]', storageError);
+  return {};
+}
+
 /** Dokumente der offenen Firma laden und ändern */
 export function useVault(companyId: string) {
   const [files, setFiles] = useState<VaultFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchFiles = useCallback(
-    () => supabase.from(TABLE).select('*').eq('user_id', companyId).order('created_at', { ascending: false }),
-    [companyId],
-  );
+  const fetchFiles = useCallback(() => queryFiles(companyId), [companyId]);
   const apply = useCallback(({ data, error: err }: Awaited<ReturnType<typeof fetchFiles>>) => {
     if (err) {
       console.warn('[Dokumente]', err);
@@ -66,8 +103,14 @@ export function useVault(companyId: string) {
     fetchFiles().then((r) => {
       if (active) apply(r);
     });
+    const listener = (e: VaultEvent) =>
+      setFiles((list) =>
+        'saved' in e ? list.map((f) => (f.id === e.saved.id ? e.saved : f)) : list.filter((f) => f.id !== e.removed),
+      );
+    listeners.add(listener);
     return () => {
       active = false;
+      listeners.delete(listener);
     };
   }, [fetchFiles, apply]);
 
@@ -108,33 +151,8 @@ export function useVault(companyId: string) {
     [companyId],
   );
 
-  const update = useCallback(async (id: string, meta: VaultMeta): Promise<Result<VaultFile>> => {
-    const clean = cleanMeta(meta);
-    if (!clean.meta) return { error: clean.error };
-    const { data, error: err } = await supabase.from(TABLE).update(clean.meta).eq('id', id).select().single();
-    if (err || !data) {
-      console.warn('[Dokument ändern]', err);
-      return { error: vaultErrorText(err) };
-    }
-    const saved = parseVaultFile(data as Record<string, unknown>);
-    setFiles((list) => list.map((f) => (f.id === id ? saved : f)));
-    return { data: saved };
-  }, []);
-
-  /** Eintrag löschen, dann die Datei (bleibt sie hängen, räumt „Konto löschen“ sie mit auf) */
-  const remove = useCallback(async (file: VaultFile): Promise<Result> => {
-    const { error: err } = await supabase.from(TABLE).delete().eq('id', file.id);
-    if (err) {
-      console.warn('[Dokument löschen]', err);
-      return { error: vaultErrorText(err) };
-    }
-    setFiles((list) => list.filter((f) => f.id !== file.id));
-    const { error: storageError } = await supabase.storage.from(BUCKET).remove([file.file_path]);
-    if (storageError) console.warn('[Dokument löschen: Datei]', storageError);
-    return {};
-  }, []);
-
-  return { files, loading, error, reload, add, update, remove };
+  // ändern und löschen: die Liste zieht über den listener nach
+  return { files, loading, error, reload, add, update: updateVaultFile, remove: removeVaultFile };
 }
 
 /** Zeitlich begrenzter Link (5 Minuten) */

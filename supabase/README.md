@@ -37,7 +37,7 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261102120000_profiles.sql` | Profil & Onboarding-Antworten (jeder sieht nur sein eigenes) |
 | `20261103090000_roadmap_progress.sql` | Fortschritt im Gründer-Fahrplan (erledigte Schritte) |
 | `20261103120000_customers_orders.sql` | Kunden und Aufträge (Aufträge nur mit eigenen Kunden verknüpfbar) |
-| `20261104090000_business_documents.sql` | Firmendaten, Angebote & Rechnungen mit fortlaufenden Nummern (Rechnungen sind nach dem Erstellen unveränderbar) |
+| `20261104090000_business_documents.sql` | Firmendaten, Angebote & Rechnungen mit fortlaufenden Nummern (ändern und löschen: `20261227090000_dokumente_aendern.sql`) |
 | `20261105090000_business_logo.sql` | Firmenlogo für Angebote und Rechnungen (jede Version bleibt erhalten, damit alte Rechnungen ihr Logo behalten) |
 | `20261106090000_finances.sql` | Finanzen: Ausgaben (einmalig, monatlich, jährlich) und automatisches Abschlussdatum bei Aufträgen |
 | `20261107090000_social.sql` | Social Media: Posts (Board, Wochenplan, Zahlen) und Hashtag-Sets |
@@ -67,12 +67,13 @@ Die Skripte im Ordner [`migrations/`](migrations) legen die Tabellen der App an.
 | `20261224090000_rechtsformen_wachstum.sql` | Alle Rechtsformen (e.K., OHG, KG, GmbH & Co. KG, PartG, AG, eG, e.V. …) und der Wachstums-Fahrplan von Luna (Tabelle `growth_plans`); dazu die Funktion `assistant` neu einspielen (Abschnitt 34) |
 | `20261225090000_windows_geraet.sql` | Windows-PC als eigenes Gerät (Abschnitt 35) – **entfällt**, wenn du gleich das nächste Skript ausführst |
 | `20261226090000_fuenf_geraete.sql` | Fünf Geräte je Konto: Handy, iPad, Android-Tablet, Mac, Windows-PC (Abschnitt 37); enthält das Skript davor |
+| `20261227090000_dokumente_aendern.sql` | Angebote und Rechnungen ändern und löschen (auch durch Luna), jede bisherige Fassung bleibt in `document_history`; danach die Funktion `assistant` neu einspielen (Abschnitt 38) |
 
 Ein Skript versehentlich zweimal auszuführen schadet nicht.
 
 ## 4. Luna (KI-Assistentin) einrichten
 
-Luna schickt deine Nachricht – zusammen mit dem bisherigen Gespräch und einer kurzen Übersicht deiner Kunden (nur Namen), Aufträge, offenen Rechnungen und Zahlen – an **Claude** (Anthropic). Zurück kommen eine Antwort, ggf. eine Rückfrage und Vorschläge: Kunden und Aufträge (anlegen, löschen – beim Kunden erst seine Aufträge; Angebote/Rechnungen bleiben), Ausgaben, Post-Ideen, Angebote/Rechnungen als PDF, Einkommensnachweis, Rechnung als bezahlt markieren, Termine (eigene anlegen, in Aufträge eintragen, verschieben, ändern, absagen), Preise in Aufträgen, To-dos (anlegen, ändern, abhaken) und Ziele, außerdem Ändern und Löschen von allem, was die App kann (Kundendaten, Aufträge mit Status und Storno, Ausgaben, Posts, Ziele, Firmendaten, Rechnung wieder auf offen) und das Öffnen jeder Seite. Damit Luna Ausgaben, Posts und Ziele findet, bekommt sie davon die neuesten bzw. wichtigsten mit Kurzzeichen (E1, P1, Z1 …). Das passiert in einer kleinen **Server-Funktion** bei Supabase, damit der API-Schlüssel nie in der App steht. Die Funktion speichert nichts; gespeichert wird in der App – und zwar sofort, ohne Rückfrage: Luna öffnet die Formulare, tippt alles sichtbar ein und speichert (mit Esc überspringst du die Vorführung). Nur wenn noch etwas fehlt (z. B. Anschrift für eine Rechnung), wartet der Vorschlag – sobald es geklärt ist, legt Luna los. Im Sprachmodus macht Luna es genauso vor und hört danach weiter zu.
+Luna schickt deine Nachricht – zusammen mit dem bisherigen Gespräch und einer kurzen Übersicht deiner Kunden (nur Namen), Aufträge, offenen Rechnungen und Zahlen – an **Claude** (Anthropic). Zurück kommen eine Antwort, ggf. eine Rückfrage und Vorschläge: Kunden und Aufträge (anlegen, löschen – beim Kunden erst seine Aufträge; Angebote/Rechnungen bleiben), Ausgaben, Post-Ideen, Angebote/Rechnungen als PDF, ändern und löschen (Abschnitt 38), Dokumente und Nummern der Firma, Einkommensnachweis, Rechnung als bezahlt markieren, Termine (eigene anlegen, in Aufträge eintragen, verschieben, ändern, absagen), Preise in Aufträgen, To-dos (anlegen, ändern, abhaken) und Ziele, außerdem Ändern und Löschen von allem, was die App kann (Kundendaten, Aufträge mit Status und Storno, Ausgaben, Posts, Ziele, Firmendaten, Rechnung wieder auf offen) und das Öffnen jeder Seite. Damit Luna Ausgaben, Posts und Ziele findet, bekommt sie davon die neuesten bzw. wichtigsten mit Kurzzeichen (E1, P1, Z1 …). Das passiert in einer kleinen **Server-Funktion** bei Supabase, damit der API-Schlüssel nie in der App steht. Die Funktion speichert nichts; gespeichert wird in der App – und zwar sofort, ohne Rückfrage: Luna öffnet die Formulare, tippt alles sichtbar ein und speichert (mit Esc überspringst du die Vorführung). Nur wenn noch etwas fehlt (z. B. Anschrift für eine Rechnung), wartet der Vorschlag – sobald es geklärt ist, legt Luna los. Im Sprachmodus macht Luna es genauso vor und hört danach weiter zu.
 
 **1. API-Schlüssel holen**
 
@@ -108,7 +109,7 @@ Fertig – in der App links **Luna** öffnen und losschreiben.
 
 **Kosten:** Standardmäßig nutzt Luna **Claude Sonnet 5.5** – grob 2–3 Cent pro Nachricht, Folgenachrichten innerhalb von 5 Minuten sind dank Cache günstiger. Die Abo-Preise sind darauf gerechnet. Ein Geheimnis `ASSISTANT_MODEL` überschreibt das Modell (z. B. `claude-opus-5-5`: gründlicher, etwa doppelt so teuer – dann passen die Abo-Preise nicht mehr; `claude-haiku-5-5`: ein Bruchteil eines Cents, bei kniffligen Fragen weniger genau). Den Verbrauch jeder Anfrage siehst du unter Edge Functions → assistant → Logs (Zeilen `usage`). Gründlicher (langsamer, teurer) antwortet Luna mit `ASSISTANT_EFFORT` = `medium`.
 
-**Datenschutz:** Nachricht, Gesprächsverlauf und die Übersicht (Kundennamen ohne Telefon/E-Mail/Anschrift, Aufträge, Rechnungsnummern und Beträge, Finanzzahlen, Termine der nächsten Wochen mit Ort, offene To-dos, Ziele mit Stand) werden zur Auswertung an Anthropic übertragen. Das gehört später in die Datenschutzerklärung.
+**Datenschutz:** Nachricht, Gesprächsverlauf und die Übersicht (Kundennamen ohne Telefon/E-Mail/Anschrift, Aufträge, Rechnungsnummern und Beträge, Positionen der neuesten bzw. genannten Angebote/Rechnungen, Finanzzahlen, Termine der nächsten Wochen mit Ort, offene To-dos, Ziele mit Stand, bei Inhabern und Mitgründern Namen und Ablaufdaten der abgelegten Dokumente und Bezeichnungen der Nummern – nie die Dateien oder Nummern selbst) werden zur Auswertung an Anthropic übertragen. Das gehört später in die Datenschutzerklärung.
 
 ### Sprachmodus (mit Luna sprechen)
 
@@ -1277,13 +1278,6 @@ Mit Abo läuft ein Konto jetzt auf **drei** Geräten gleichzeitig: einem iPhone 
 
 ## 36. Unternehmens-Analyse als Mindmap (seit 20. Dezember 2026)
 
-<<<<<<< HEAD
-**Was neu ist:** Der Knopf **Unternehmen analysieren** bei Luna liefert nicht mehr nur Text. Luna bewertet jeden wichtigen Bereich mit **1–10 Punkten** (Kunden, Aufträge, Rechnungen, Umsatz & Gewinn, Termine, To-dos & Ziele, Social Media, Werbung; 0 = keine Daten). Nach der Analyse-Animation erscheint eine Mindmap: in der Mitte die Gesamtnote, rundherum die Bereiche. Antippen zeigt Probleme und einen kurzen Lösungsweg, dazu „Zu …“ und „Mit Luna angehen“. Unter Lunas Antwort im Chat öffnet eine Karte die Mindmap erneut. Mitarbeiter bekommen nur Bereiche bewertet, für die sie Rechte haben. Das zählt wie **eine** Luna-Nachricht.
-
-**Einspielen:** Funktion `assistant` neu einspielen (neuer Modus `analysis`), kein Skript, keine neuen Secrets. Solange die alte Funktion läuft, beantwortet sie die Analyse wie im Chat – die App zeigt dann wie bisher nur Lunas Text (keine Fehlermeldung).
-
-**Testen:** Luna → Unternehmen analysieren → Animation → „Analyse fertig“ → Mindmap mit Punkten → einen Bereich antippen → Probleme und Lösungsweg → schließen → Karte „Unternehmens-Check · Mindmap“ im Chat öffnet sie wieder.
-=======
 **Was neu ist:** Der Knopf **Unternehmen analysieren** bei Luna liefert nicht mehr nur Text. Luna bewertet jeden wichtigen Bereich mit **1–10 Punkten** (Kunden, Aufträge, Rechnungen, Umsatz & Gewinn, Termine, To-dos & Ziele, Social Media, Werbung; 0 = keine Daten). Die Mindmap steht schon da, während Luna rechnet: in der Mitte die Firma, daran die Bereiche mit je einer Skala. Mit der Antwort füllen sich die Skalen. Antippen zeigt, was hakt und was man tun kann, dazu „… öffnen“ und „Mit Luna besprechen“. Unter Lunas Antwort im Chat öffnet „Analyse ansehen“ die Mindmap erneut. Mitarbeiter bekommen nur Bereiche bewertet, für die sie Rechte haben. Das zählt wie **eine** Luna-Nachricht.
 
 **Einspielen:** Funktion `assistant` neu einspielen (neuer Modus `analysis`), kein Skript, keine neuen Secrets. Solange die alte Funktion läuft, beantwortet sie die Analyse wie im Chat – die App zeigt dann wie bisher nur Lunas Text (keine Fehlermeldung).
@@ -1299,7 +1293,31 @@ Mit Abo (Pro, Business, Teams, Testphase) läuft ein Konto jetzt auf **fünf Ger
 3. So erkennt die App die Art (`src/lib/device-logic.ts`): iPad über `Platform.isPad`; Android-Tablet ab 600 dp kürzerer Bildschirmseite (Falt-Handys zählen aufgeklappt gestartet deshalb als Tablet); im Browser am User-Agent, das iPad zusätzlich am Touchscreen, weil Safari sich dort als Mac ausgibt.
 
 **Testen:** Skript ausführen → mit einem Pro-Konto auf Handy, iPad und Mac anmelden → alle laufen gleichzeitig, Profil → Geräte zeigt fünf Zeilen. Am Mac beim iPad „Abmelden“ → das iPad meldet sich spätestens nach einer Minute ab.
->>>>>>> a777132c5a31a1a92b8d9aade41cf5e2caab71f5
+
+## 38. Angebote und Rechnungen ändern und löschen (seit 27. Dezember 2026)
+
+**Was neu ist:** „Luna, mach bei Rechnung 4 aus 40 € pro Stunde 45 €“ oder „Lösch das Angebot AN-2026-0002“. Luna zeigt vorher eine Karte mit den Änderungen und dem Betrag bisher → neu, erst nach deiner Bestätigung passiert etwas. Danach speichert die App ein neues PDF. Dazu ändert und löscht Luna abgelegte Dokumente und Nummern der Firma (Bereich **Dokumente**, nur Inhaber und Mitgründer).
+
+- Die **Nummer** bleibt beim Ändern gleich und wird nach dem Löschen nie neu vergeben. Das Rechnungsdatum bleibt im selben Jahr.
+- Jede bisherige Fassung steht in `document_history` (nur lesbar) – auch gelöschte Dokumente. So lässt sich eine Lücke in den Nummern erklären.
+- Ein geändertes **Angebot** muss neu verschickt werden: Der alte Kunden-Link gilt nicht mehr. **Online angenommene** Angebote lassen sich weder ändern noch löschen (Vertrag).
+- Im Team braucht es das Recht „Angebote & Rechnungen“ (bearbeiten).
+- **Rechnung schon beim Kunden?** Dann reicht Löschen nicht, er braucht eine Stornorechnung bzw. die berichtigte Fassung. Luna weist darauf hin; im Zweifel die Steuerberatung fragen.
+
+**Einspielen** (in dieser Reihenfolge – ältere Apps ignorieren die neuen Vorschläge von Luna):
+
+1. Skript [`migrations/20261227090000_dokumente_aendern.sql`](migrations/20261227090000_dokumente_aendern.sql) im SQL Editor ausführen (darf mehrfach laufen). Ohne das Skript sagt die App, dass es fehlt.
+2. Neue App-Version bauen und installieren (Windows: `npm run win:exe`).
+3. Funktion `assistant` neu einspielen (Inhalt von [`functions/assistant/index.ts`](functions/assistant/index.ts) komplett ersetzen → Deploy). Keine neuen Secrets.
+4. Datenschutzerklärung neu hochladen (`bash scripts/web-hochladen.sh recht`).
+
+**Gelöschtes oder geändertes Dokument nachsehen** (SQL Editor):
+```sql
+select created_at, action, number, document ->> 'total' as betrag, document -> 'data' as inhalt
+  from public.document_history order by created_at desc limit 20;
+```
+
+**Testen:** Test-Rechnung erstellen → Luna: „Gib auf die letzte Rechnung 10 % Rabatt“ → Karte prüfen → bestätigen → neues PDF, Betrag in der App neu → „Lösch sie wieder“ → bestätigen → weg, die nächste Rechnung bekommt die folgende Nummer.
 
 ## Sicherheit
 
